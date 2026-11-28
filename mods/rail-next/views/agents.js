@@ -16,7 +16,6 @@ import {
   shared,
   setShared,
   setAgentOrder,
-  window,
   layout,
   appHome,
   readTextFile,
@@ -27,7 +26,7 @@ import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the rail (on macOS wide enough for the traffic lights), or back to the width it had.
+// To the compact 47px rail, or back to the width it had.
 function toggleSidebar() {
   const width = findNode(layout(), "sidebar")?.size?.px;
   if (!narrow()) setShared("sidebar.width", width);
@@ -35,7 +34,7 @@ function toggleSidebar() {
   setShared("sidebar.collapsed", !narrow());
   run("layout.resize", {
     id: "sidebar",
-    px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44,
+    px: narrow() ? (shared("sidebar.width") ?? 268) : 47,
   });
 }
 

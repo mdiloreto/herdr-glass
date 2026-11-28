@@ -18,7 +18,6 @@ import {
   spaces,
   terminals,
   theme,
-  window,
 } from "herdr";
 
 // The herdr-github checkout path is install-specific, so ask herdr where it is.
@@ -251,11 +250,7 @@ function toggleSidebarRail() {
     setShared("sidebar.width", width);
   }
   setShared("sidebar.collapsed", !isNarrow);
-  const nextPx = isNarrow
-    ? (shared("sidebar.width") ?? 268)
-    : window()?.platform === "macos"
-      ? 76
-      : 44;
+  const nextPx = isNarrow ? (shared("sidebar.width") ?? 268) : 47;
   run("layout.resize", { id: "sidebar", px: nextPx });
 }
 

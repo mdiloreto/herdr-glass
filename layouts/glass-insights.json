@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "link_handlers": [
     "markdown-browser",
     "web-browser"
@@ -90,7 +90,7 @@
         }
       ],
       "size": {
-        "px": 268
+        "px": 47
       },
       "min": 44,
       "max": 480,

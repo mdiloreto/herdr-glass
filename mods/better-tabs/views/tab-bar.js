@@ -1,4 +1,4 @@
-// The bar: tabs that wrap onto more lines, the + after them, then the toolbar and ⋮.
+// The bar: one line of tabs that scrolls sideways, the + after them, then the toolbar and ⋮.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
@@ -133,14 +133,12 @@ export const tabBarMethods = {
       .child(div().min_w(0).truncate().child(drag.label));
   },
 
-  // Tabs wrap, and only the layout can make the bar taller. Sizes reach us scaled by
-  // zoom, while layout sizes are written as at zoom 1.
-  fitHeight(size) {
-    const rows = Math.round(size.height / (settings().zoom || 1));
-    const height = Math.max(BAR_HEIGHT, rows + BAR_PADDING);
-    if (height === this.barHeight) return;
-    this.barHeight = height;
-    run("layout.resize", { id: find(layout(), "tabs-row") ? "tabs-row" : "tabs", px: height });
+  // The bar keeps one height: resizing the layout resizes every terminal under it, and a
+  // full-screen program redraws on each. The layout remembers the size an older version
+  // grew the bar to, so this puts it back.
+  fixHeight() {
+    const id = find(layout(), "tabs-row") ? "tabs-row" : "tabs";
+    if (find(layout(), id)?.size?.px !== BAR_HEIGHT) run("layout.resize", { id, px: BAR_HEIGHT });
   },
 
   // Room for the macOS traffic lights when the sidebar doesn't already clear them.
@@ -200,15 +198,26 @@ export const tabBarMethods = {
     const space = spaces().find((s) => s.active);
     const tabs = space?.tabs ?? [];
     const ps = panes();
+    const shown = tabs.findIndex((tab) => tab.active);
+    if (shown >= 0 && tabs[shown].id !== this.revealedTab) {
+      this.revealedTab = tabs[shown].id;
+      this.tabScroll.scroll_to_item(shown);
+    }
     return h_flex()
-      .id("tab-scroll")
       .flex_1()
       .min_w(0)
-      .flex_wrap()
       .items_center()
       .gap(TAB_GAP)
-      .on_size_change((size) => this.fitHeight(size))
-      .children(tabs.map((tab) => this.tabItem(tab, space, ps, t)))
+      .child(
+        h_flex()
+          .id("tab-scroll")
+          .min_w(0)
+          .overflow_x_scroll()
+          .track_scroll(this.tabScroll)
+          .items_center()
+          .gap(TAB_GAP)
+          .children(tabs.map((tab) => this.tabItem(tab, space, ps, t))),
+      )
       .child(this.newTabButton(tabs));
   },
 

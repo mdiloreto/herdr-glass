@@ -134,11 +134,11 @@ export const tabBarMethods = {
   },
 
   // The bar keeps one height: resizing the layout resizes every terminal under it, and a
-  // full-screen program redraws on each. The layout remembers the size an older version
-  // grew the bar to, so this puts it back.
+  // full-screen program redraws on each. The layout keeps the last height it was given, so
+  // the bar sets its own when it loads.
   fixHeight() {
-    const id = find(layout(), "tabs-row") ? "tabs-row" : "tabs";
-    if (find(layout(), id)?.size?.px !== BAR_HEIGHT) run("layout.resize", { id, px: BAR_HEIGHT });
+    const node = find(layout(), "tabs-row") ?? find(layout(), "tabs");
+    if (node && node.size?.px !== BAR_HEIGHT) run("layout.resize", { id: node.id, px: BAR_HEIGHT });
   },
 
   // Room for the macOS traffic lights when the sidebar doesn't already clear them.
@@ -212,6 +212,7 @@ export const tabBarMethods = {
         h_flex()
           .id("tab-scroll")
           .min_w(0)
+          .px(4) // Room inside the scroll area for the drop line beside the first and last tab.
           .overflow_x_scroll()
           .track_scroll(this.tabScroll)
           .items_center()

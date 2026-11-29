@@ -66,7 +66,7 @@ class Tabs extends View {
     }
     if (this.config().mode !== "overflow") {
       this.tabScroll = ScrollHandle.new();
-      // Synchronization can issue layout commands, so it must not run in render.
+      // Sizing the bar and synchronization issue layout commands, so they must not run in render.
       this.fixHeight();
       this.syncPanel();
       cx.timer.every(300, () => {

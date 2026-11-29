@@ -1,9 +1,10 @@
 // The bar: tabs that wrap onto more lines, the + after them, then the toolbar and ⋮.
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 import { find } from "../actions/engine.js";
 import { TEXT, Icon, IconButton, DropLine } from "./ui.js";
+import { buildTerminalIndex, paneCountBadge, tabTooltip } from "./tab-meta.js";
 
 const CHAR_WIDTH = 8; // Roughly, to size the drag preview.
 const TAB_HEIGHT = 29;
@@ -44,8 +45,10 @@ export const tabBarMethods = {
     return modIcon ? svg(modIcon).size(14).text_color(t.muted) : null;
   },
 
-  tabItem(tab, space, ps, t) {
+  tabItem(tab, space, ps, termMap, t) {
     const icon = this.tabIcon(tab, ps, t);
+    const mine = ps.filter((pane) => pane.tab === tab.id);
+    const count = paneCountBadge(mine);
     const drag = this.tabDrag;
     return h_flex()
       .id(`tab-${tab.id}`)
@@ -81,8 +84,20 @@ export const tabBarMethods = {
         div()
           .max_w(this.settings.tabs.max_width)
           .truncate()
-          .tooltip(tab.name)
+          .tooltip(tabTooltip(tab, mine, termMap, space))
           .child(tab.zoomed ? `${tab.name} Z` : tab.name),
+      )
+      .when(Boolean(count), (el) =>
+        el.child(
+          div()
+            .flex_none()
+            .px(5)
+            .rounded(4)
+            .bg(t.raised)
+            .text_size(10)
+            .text_color(t.muted)
+            .child(count),
+        ),
       )
       .when(tab.status === "working", (el) =>
         el.child(Icon("spinner", 12).text_color(t.working).spin(900)),
@@ -200,6 +215,7 @@ export const tabBarMethods = {
     const space = spaces().find((s) => s.active);
     const tabs = space?.tabs ?? [];
     const ps = panes();
+    const termMap = buildTerminalIndex(terminals());
     return h_flex()
       .id("tab-scroll")
       .flex_1()
@@ -208,7 +224,7 @@ export const tabBarMethods = {
       .items_center()
       .gap(TAB_GAP)
       .on_size_change((size) => this.fitHeight(size))
-      .children(tabs.map((tab) => this.tabItem(tab, space, ps, t)))
+      .children(tabs.map((tab) => this.tabItem(tab, space, ps, termMap, t)))
       .child(this.newTabButton(tabs));
   },
 

@@ -155,9 +155,14 @@ test("overlays/linux.json restores the pre-#15 glass on both glass layouts", () 
 
     assert.deepEqual(Object.keys(entry).sort(), ["main", "panel", "root"], `${name}: only root, main and panel are patched`);
     assert.deepEqual(entry.root.background, { gradient: ["#2b3550b3", "#3a2b45b3"] }, `${name}: root gradient`);
-    assert.deepEqual(entry.root.colors, { background: "#0a0c148c", chrome: "#ffffff0f" }, `${name}: root colors`);
+    assert.deepEqual(
+      entry.root.colors,
+      { background: "#0a0c148c", border: "#ffffff1f", chrome: "#ffffff0f", popover: "#231e30", raised: null },
+      `${name}: root colors`,
+    );
+    assert.equal(entry.root.theme, null, `${name}: theme is removed`);
     assert.deepEqual(entry.main, { content: { pane: { background: "background" } } }, `${name}: main pane fills with colors.background`);
-    assert.deepEqual(entry.panel, { background: null }, `${name}: panel background is removed`);
+    assert.deepEqual(entry.panel, { background: null, radius: null }, `${name}: panel background and radius are removed`);
 
     for (const [id, patch] of Object.entries(entry)) {
       const node = findNode(layout, id);

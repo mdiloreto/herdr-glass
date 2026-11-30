@@ -11,7 +11,7 @@ const COLORS = {
   border: "#444", foreground: "#eee", muted: "#aaa", dim: "#777", accent: "#78a9ff",
 };
 const BUILDERS = [
-  "size_full", "h_full", "w_full", "w", "h", "flex", "flex_1", "flex_none", "min_w", "min_h",
+  "size", "size_full", "h_full", "w_full", "w", "h", "flex", "flex_1", "flex_none", "min_w", "min_h",
   "items_center", "gap", "p", "px", "py", "pt", "pb", "mx", "mt", "rounded", "bg",
   "border_1", "border_b", "border_t", "border_color", "text_size", "text_color", "text_right",
   "truncate", "font_semibold", "overflow_hidden", "overflow_y_scrollbar", "cursor_pointer",
@@ -99,6 +99,7 @@ function makeCx() {
 
 function install(overrides = {}) {
   const state = {
+    props: {},
     spaces: [{ id: "space-1", active: true, folder: "/repo", machine: null }],
     panes: [{ pane: "pane-term", tab: "tab-1", terminal: "term-1", cwd: "/repo", focused: true }],
     focused: { tab: "tab-1", pane: "pane-term", cwd: "/repo" },
@@ -108,6 +109,9 @@ function install(overrides = {}) {
     notifications: [],
     execCalls: [],
     execHandler: null,
+    shared: {},
+    setSharedCalls: [],
+    nextCommand: null,
     ...overrides,
   };
   globalThis.__herdr = {
@@ -117,6 +121,22 @@ function install(overrides = {}) {
     focused: () => state.focused,
     terminals: () => state.terminals,
     checking: () => state.checking,
+    props: () => (typeof state.props === "function" ? state.props() : (state.props ?? {})),
+    nextCommand: () => {
+      if (typeof state.nextCommand === "function") return state.nextCommand();
+      return new Promise(() => {});
+    },
+    shared: (key) => {
+      if (typeof state.shared === "function") return state.shared(key);
+      if (state.shared && typeof state.shared === "object") return state.shared[key];
+      return undefined;
+    },
+    setShared: (key, value) => {
+      state.setSharedCalls.push({ key, value });
+      if (state.shared && typeof state.shared === "object" && !Array.isArray(state.shared)) {
+        state.shared[key] = value;
+      }
+    },
     notify: (note) => { state.notifications.push(note); },
     run: (action, payload) => { state.runs.push({ action, payload }); },
     exec: async (cmd, args, opts) => {
@@ -163,6 +183,7 @@ before(async () => {
     ].join("\n"),
     herdr: [
       "theme", "spaces", "panes", "focused", "exec", "checking", "run", "notify", "terminals",
+      "props", "nextCommand", "shared", "setShared",
     ].map((name) => `export const ${name} = (...args) => globalThis.__herdr.${name}(...args);`).join("\n"),
   };
   for (const [name, content] of Object.entries(packages)) {
@@ -450,4 +471,82 @@ test("checking mode renders without querying ports", async () => {
   assert.ok(byId(tree, "web-browser"));
   assert.equal(state.execCalls.length, 0);
   assert.equal(state.runs.length, 0);
+});
+
+async function settle() {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test("handleLink passes a public URL with no arm and runs nothing", async () => {
+  const state = install();
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "https://example.com/" },
+    source: { pane: "pane-term", machine: null, tab: "tab-1" },
+  }), "pass");
+  assert.deepEqual(state.runs, []);
+});
+
+test("handleLink uses a future arm to open a public URL in terminal-browser", async () => {
+  const future = Date.now() + 10000;
+  const state = install({ shared: () => future });
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "https://example.com/" },
+    source: { pane: "pane-term", machine: null, tab: "tab-1" },
+  }), "handled");
+  assert.deepEqual(state.runs, [{
+    action: "pane.split",
+    payload: {
+      direction: "right",
+      pane: "pane-term",
+      argv: ["env", "-u", "TERM_PROGRAM", "terminal-browser", "open", "--no-merge", "https://example.com/"],
+    },
+  }]);
+  assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
+});
+
+test("handleLink passes hosts that only look like loopback when unarmed", async () => {
+  const state = install();
+  for (const raw of ["http://localhost.evil.com/", "http://localhost@evil.com/", "http://127.0.0.1.evil.com/"]) {
+    assert.equal(await handleLink({ link: { kind: "url", raw }, source: { pane: "pane-term", machine: null, tab: "tab-1" } }), "pass", raw);
+  }
+  assert.deepEqual(state.runs, []);
+});
+
+test("a loopback click while armed uses the arm up", async () => {
+  const state = install({ shared: { "web-browser.armed-until": Date.now() + 10000 } });
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "http://localhost:3000/" },
+    source: { pane: "pane-term", machine: null, tab: "tab-1" },
+  }), "handled");
+  assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
+});
+
+test("handleLink passes a public URL when the arm is in the past", async () => {
+  const state = install({ shared: () => Date.now() - 1000 });
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "https://example.com/" },
+    source: { pane: "pane-term", machine: null, tab: "tab-1" },
+  }), "pass");
+  assert.deepEqual(state.runs, []);
+});
+
+test("daemon arms the next link, notifies once, renders its element, and runs no exec", async () => {
+  let ncalls = 0;
+  const state = install({
+    props: () => ({ daemon: true }),
+    nextCommand: () => (ncalls++ === 0 ? Promise.resolve("arm") : new Promise(() => {})),
+  });
+  const mod = new Mod(), cx = makeCx();
+  mod.init({}, cx);
+  await settle();
+  const tree = mod.render(cx);
+
+  const armed = state.shared["web-browser.armed-until"];
+  assert.ok(typeof armed === "number" && armed > Date.now(), "arm is in the future");
+  assert.ok(armed <= Date.now() + 30001, "arm is about 30s ahead");
+  assert.equal(state.notifications.length, 1);
+  assert.equal(state.notifications[0].title, "Web");
+  assert.equal(state.notifications[0].level, "info");
+  assert.ok(byId(tree, "web-browser-daemon"), "daemon element rendered");
+  assert.equal(state.execCalls.length, 0);
 });

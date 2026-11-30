@@ -2,8 +2,8 @@
 // in terminal-browser (see open.js).
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { theme, spaces, panes, focused, exec, checking } from "herdr";
-import { openUrl } from "./open.js";
+import { theme, spaces, panes, focused, exec, checking, props, nextCommand, notify, setShared } from "herdr";
+import { openUrl, ARMED_KEY, ARM_DURATION_MS } from "./open.js";
 
 const TIMEOUT = 5000;
 const HIDDEN = [
@@ -90,6 +90,27 @@ async function listeningPorts(machine) {
 
 export default class WebBrowser extends View {
   init(_props, cx) {
+    this.isDaemon = Boolean(props()?.daemon);
+    if (this.isDaemon) {
+      if (!checking()) {
+        cx.spawn(async (cx) => {
+          for (;;) {
+            const c = await nextCommand();
+            if (!c) continue;
+            try {
+              if (c === "arm") {
+                setShared(ARMED_KEY, Date.now() + ARM_DURATION_MS);
+                notify({ title: "Web", body: "Next link opens in terminal-browser", level: "info" });
+              }
+            } catch (err) {
+              console.log(`web-browser: command "${c}" failed: ${err?.stack ?? err}`);
+            }
+            cx.notify();
+          }
+        });
+      }
+      return;
+    }
     this.url = InputState.new({ placeholder: "URL or port: 3000, localhost:5173, example.com" });
     this.url.on("submit", (_e, cx) => {
       const input = this.url.value();
@@ -139,6 +160,9 @@ export default class WebBrowser extends View {
   }
 
   render(cx) {
+    if (this.isDaemon) {
+      return div().id("web-browser-daemon").size(0);
+    }
     const t = theme();
     const { machine, tab } = this.target();
     const key = JSON.stringify([machine, tab]);

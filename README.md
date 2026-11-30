@@ -36,7 +36,7 @@ Lists the repository's Markdown files (outside a repository, those up to three f
 
 ### Web
 
-Lists listening ports, leaving out those of agents and some other apps. Pick one, type a URL, or click a localhost link in a terminal to open it with [terminal-browser](https://terminal-browser.sh) in a pane beside your agent.
+Lists listening ports, leaving out those of agents and some other apps. Pick one, type a URL, or click a localhost link in a terminal to open it with [terminal-browser](https://terminal-browser.sh) in a pane beside your agent. Any other link opens in the system browser, unless you press Cmd+Shift+U (Ctrl+Shift+U on Linux) first: then the next link you click within 30 seconds opens in terminal-browser.
 
 <img src="docs/images/web.webp" alt="Web panel listing a local development server on port 5173" width="380">
 

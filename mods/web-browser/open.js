@@ -2,6 +2,9 @@
 // new pane split beside the agent.
 import { exec, run, notify, panes, terminals } from "herdr";
 
+export const ARMED_KEY = "web-browser.armed-until";
+export const ARM_DURATION_MS = 30000;
+
 const INSTALL = "curl -fsSL https://terminal-browser.sh/install | bash";
 const TIMEOUT = 5000;
 const LOOPBACK = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:[/?#].*)?$/i;

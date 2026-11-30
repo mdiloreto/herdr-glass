@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "link_handlers": [
     "markdown-browser",
     "web-browser"
@@ -401,6 +401,19 @@
           "type": "block",
           "content": {
             "mod": "tui-prefix",
+            "props": {
+              "daemon": true
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
+          "id": "web-browser-daemon",
+          "type": "block",
+          "content": {
+            "mod": "web-browser",
             "props": {
               "daemon": true
             }

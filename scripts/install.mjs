@@ -333,7 +333,7 @@ function overlaySources(o) {
   const sources = [];
   for (const [file, name] of files) {
     // Only nothing at all means "no overlay": an unreadable file is a failure.
-    if (!lstat(file)) continue;
+    if (absent(file)) continue;
     let text;
     try {
       text = fs.readFileSync(file, "utf8");

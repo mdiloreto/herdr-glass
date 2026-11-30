@@ -704,14 +704,12 @@ test("a __proto__ patch neither pollutes objects nor claims a foreign layout", (
   const r = run(f, ["--apply"]);
   assert.match(r.out, /skip\s+layouts\/glass\.json: not installed by herdr-glass/);
   assert.equal(read(f.app, "layouts", "glass.json"), foreign);
-  assert.equal(Object.hasOwn(JSON.parse(foreign), "layouts"), false);
 
   fs.rmSync(path.join(f.app, "layouts", "glass.json"));
   run(f, ["--apply"]);
-  const installed = JSON.parse(read(f.app, "layouts", "glass.json"));
-  assert.equal(Object.hasOwn(installed, "layouts"), false);
-  assert.equal(Object.hasOwn(installed, "polluted"), false);
-  assert.equal(installed.colors.background, "#0a0c1499");
+  const text = read(f.app, "layouts", "glass.json");
+  assert.doesNotMatch(text, /__proto__|"constructor"|"prototype"|polluted/);
+  assert.equal(JSON.parse(text).colors.background, "#0a0c1499");
 });
 
 test("a glass.local.json that cannot be read fails once and leaves layouts alone", (t) => {

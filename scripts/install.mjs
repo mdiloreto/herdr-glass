@@ -290,10 +290,20 @@ const LOCAL_OVERRIDES = "glass.local.json";
 const shaText = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
 // Merge patch in place: objects merge, null deletes, any other value replaces.
+// JSON.parse makes "__proto__" an own key, so it must never reach the target.
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 function patchNode(target, patch) {
   for (const [k, v] of Object.entries(patch)) {
+    if (UNSAFE_KEYS.has(k)) continue;
     const both =
-      v && typeof v === "object" && !Array.isArray(v) && target[k] && typeof target[k] === "object" && !Array.isArray(target[k]);
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      Object.hasOwn(target, k) &&
+      target[k] &&
+      typeof target[k] === "object" &&
+      !Array.isArray(target[k]);
     if (v === null) delete target[k];
     else if (both) patchNode(target[k], v);
     else target[k] = structuredClone(v);
@@ -322,8 +332,14 @@ function overlaySources(o) {
   ];
   const sources = [];
   for (const [file, name] of files) {
-    const text = readText(file);
-    if (text === null) continue;
+    // Only nothing at all means "no overlay": an unreadable file is a failure.
+    if (!lstat(file)) continue;
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      return { error: `${name} cannot be read` };
+    }
     let obj;
     try {
       obj = JSON.parse(text);
@@ -358,7 +374,7 @@ function composeLayout(key, layouts) {
   const layout = JSON.parse(readText(path.join(packRoot, key)));
   const files = [];
   for (const [file, all] of layouts.sources) {
-    const nodes = all[name];
+    const nodes = Object.hasOwn(all, name) ? all[name] : null;
     if (!nodes || typeof nodes !== "object" || Array.isArray(nodes)) continue;
     let applied = 0;
     for (const [id, patch] of Object.entries(nodes)) {

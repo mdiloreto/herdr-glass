@@ -1,5 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -687,4 +688,44 @@ test("a null patch deletes a key and button ids inside content are not patched",
   assert.equal(Object.hasOwn(panel, "background"), false);
   assert.equal(panel.radius, 4);
   assert.equal(findNode(installed, "main").content.props.buttons[0].label, "Files");
+});
+
+test("a __proto__ patch neither pollutes objects nor claims a foreign layout", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  const foreign = '{"mine":true}\n';
+  const hash = crypto.createHash("sha256").update(foreign).digest("hex");
+  write(path.join(f.app, "layouts", "glass.json"), foreign);
+  write(
+    path.join(f.app, "glass.local.json"),
+    `{"glass":{"root":{"__proto__":{"layouts/glass.json":{"type":"file","sha256":"${hash}"}},"constructor":{"prototype":{"polluted":{"a":1}}},"colors":{"background":"#0a0c1499"}}}}`,
+  );
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /skip\s+layouts\/glass\.json: not installed by herdr-glass/);
+  assert.equal(read(f.app, "layouts", "glass.json"), foreign);
+  assert.equal(Object.hasOwn(JSON.parse(foreign), "layouts"), false);
+
+  fs.rmSync(path.join(f.app, "layouts", "glass.json"));
+  run(f, ["--apply"]);
+  const installed = JSON.parse(read(f.app, "layouts", "glass.json"));
+  assert.equal(Object.hasOwn(installed, "layouts"), false);
+  assert.equal(Object.hasOwn(installed, "polluted"), false);
+  assert.equal(installed.colors.background, "#0a0c1499");
+});
+
+test("a glass.local.json that cannot be read fails once and leaves layouts alone", (t) => {
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  write(path.join(f.app, "glass.local.json"), JSON.stringify({ glass: { root: { colors: { background: "#11223344" } } } }));
+  run(f, ["--apply"]);
+  const before = read(f.app, "layouts", "glass.json");
+  assert.match(before, /#11223344/);
+
+  fs.rmSync(path.join(f.app, "glass.local.json"));
+  fs.mkdirSync(path.join(f.app, "glass.local.json"));
+  const r = run(f, ["--apply"]);
+  assert.equal(r.status, 1);
+  assert.equal(r.out.match(/failed\s+glass\.local\.json cannot be read/g).length, 1);
+  assert.equal(read(f.app, "layouts", "glass.json"), before);
 });

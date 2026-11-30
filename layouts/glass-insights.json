@@ -410,6 +410,19 @@
           }
         },
         {
+          "id": "web-browser-daemon",
+          "type": "block",
+          "content": {
+            "mod": "web-browser",
+            "props": {
+              "daemon": true
+            }
+          },
+          "size": {
+            "px": 0
+          }
+        },
+        {
           "id": "agent-names-daemon",
           "type": "block",
           "content": {

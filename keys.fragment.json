@@ -111,7 +111,9 @@
     "ctrl-space shift-m": "goto.move-space",
     "cmd-shift-b": "better-tabs.button:web",
     "ctrl-space B": "better-tabs.button:web",
-    "ctrl-space shift-b": "better-tabs.button:web"
+    "ctrl-space shift-b": "better-tabs.button:web",
+    "cmd-shift-u": "web-browser.arm",
+    "ctrl-shift-u": "web-browser.arm"
   },
   "layout:glass-insights": {
     "alt-down": "space-folders-next.next",
@@ -125,7 +127,9 @@
     "ctrl-space shift-m": "goto.move-space",
     "cmd-shift-b": "better-tabs.button:web",
     "ctrl-space B": "better-tabs.button:web",
-    "ctrl-space shift-b": "better-tabs.button:web"
+    "ctrl-space shift-b": "better-tabs.button:web",
+    "cmd-shift-u": "web-browser.arm",
+    "ctrl-shift-u": "web-browser.arm"
   },
   "mod:tui-prefix": {
     "ctrl-space": "tui-prefix.send-prefix"

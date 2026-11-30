@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 const SIGILS = {
   "folder-create": "+",
@@ -72,8 +72,7 @@ function collects(f, path) {
 
 function localSpaces(lsData) { return (lsData?.spaces ?? []).filter((s) => s.machine === null); }
 function findSpecFolder(spec, name) { return spec.folders.find((f) => f.name.toLowerCase() === String(name).toLowerCase()) || null; }
-function findFileFolder(foldersData, name) { return (foldersData.list ?? []).find((f) => f.name.toLowerCase() === String(name).toLowerCase()) || null; }
-function adoptedFolder(foldersData, specFolder) { return (foldersData.list ?? []).find((f) => f.name.toLowerCase() === specFolder.name.toLowerCase()) || null; }
+function folderNamed(foldersData, name) { return (foldersData.list ?? []).find((f) => f.name.toLowerCase() === String(name).toLowerCase()) || null; }
 function prefixMatch(spec, spaceName) {
   for (const f of spec.folders) {
     if (!f.prefix) continue;
@@ -108,7 +107,7 @@ export function planActions(spec, lsData, foldersData) {
   const zeroLocal = locals.length === 0;
 
   for (const sf of spec.folders) {
-    const af = adoptedFolder(foldersData, sf);
+    const af = folderNamed(foldersData, sf.name);
     if (!af) actions.push({ id: `folder-create:${sf.name}`, kind: "folder-create", level: "safe", text: `create folder "${sf.name}"` });
     else {
       let differs = false;
@@ -128,7 +127,7 @@ export function planActions(spec, lsData, foldersData) {
     if (pm) {
       const canon = canonicalName(pm, s.name);
       if (s.name !== canon) actions.push({ id: `rename:${s.id}`, kind: "rename", level: "safe", text: `rename space "${s.name}" to "${canon}"` });
-      const af = adoptedFolder(foldersData, pm);
+      const af = folderNamed(foldersData, pm.name);
       const prefixFolderId = af ? af.id : null;
       if (lf === KEEP_OUT) actions.push({ id: `refile:${s.id}`, kind: "refile", level: "confirm", text: `move space "${s.name}" into "${pm.name}"; it was kept out of folders` });
       else if (lf === null) actions.push({ id: `file:${s.id}`, kind: "file", level: "safe", text: `file space "${s.name}" into folder "${pm.name}"` });
@@ -150,15 +149,13 @@ export function planActions(spec, lsData, foldersData) {
 }
 
 export async function plan(spec, host) {
-  if (typeof spec === "string") spec = JSON.parse(spec);
   spec = validateSpec(spec);
   let lsData;
   try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
-  const foldersData = host.readFolders ? host.readFolders() : { list: [], of: {}, at: 0 };
-  const normalized = foldersData ?? { list: [], of: {}, at: 0 };
-  const base = { list: normalized.list ?? [], of: normalized.of ?? {}, at: normalized.at ?? 0 };
+  const foldersData = host.readFolders();
+  const base = { list: foldersData.list ?? [], of: foldersData.of ?? {}, at: foldersData.at ?? 0 };
   const actions = planActions(spec, lsData, base);
-  return { at: base.at, actions, lsData, foldersData: base };
+  return { at: base.at, actions };
 }
 
 function uniqueFolderId(list) {
@@ -169,14 +166,21 @@ function uniqueFolderId(list) {
   return id;
 }
 
+function newFolder(list, specFolder) {
+  const id = uniqueFolderId(list);
+  const nf = { id, name: specFolder.name, folded: false };
+  if (specFolder.color !== undefined) nf.color = specFolder.color;
+  if (specFolder.match !== undefined) nf.match = specFolder.match;
+  if (specFolder.path !== undefined) nf.path = specFolder.path;
+  return nf;
+}
+
 export async function apply(spec, host, opts = {}) {
-  if (typeof spec === "string") spec = JSON.parse(spec);
   spec = validateSpec(spec);
   let lsData;
   try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
-  const initialFolders = host.readFolders ? host.readFolders() : { list: [], of: {}, at: 0 };
-  const foldersData = initialFolders ?? { list: [], of: {}, at: 0 };
-  const base = { list: [...(foldersData.list ?? [])], of: { ...(foldersData.of ?? {}) }, at: foldersData.at ?? 0 };
+  const initialFolders = host.readFolders();
+  const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
 
   const actions = planActions(spec, lsData, { list: base.list, of: base.of, at: base.at });
 
@@ -193,7 +197,7 @@ export async function apply(spec, host, opts = {}) {
 
   const folderIdMap = new Map();
   for (const sf of spec.folders) {
-    const af = adoptedFolder(base, sf);
+    const af = folderNamed(base, sf.name);
     if (af) folderIdMap.set(sf.name.toLowerCase(), af.id);
   }
 
@@ -209,13 +213,9 @@ export async function apply(spec, host, opts = {}) {
     if (a.kind === "folder-create") {
       const name = a.id.slice("folder-create:".length);
       const sf = findSpecFolder(spec, name);
-      const id = uniqueFolderId(base.list);
-      const nf = { id, name: sf.name, folded: false };
-      if (sf.color !== undefined) nf.color = sf.color;
-      if (sf.match !== undefined) nf.match = sf.match;
-      if (sf.path !== undefined) nf.path = sf.path;
+      const nf = newFolder(base.list, sf);
       base.list.push(nf);
-      folderIdMap.set(sf.name.toLowerCase(), id);
+      folderIdMap.set(sf.name.toLowerCase(), nf.id);
     } else if (a.kind === "folder-update") {
       const name = a.id.slice("folder-update:".length);
       const sf = findSpecFolder(spec, name);
@@ -242,7 +242,7 @@ export async function apply(spec, host, opts = {}) {
           const id = folderIdMap.get(pm.name.toLowerCase());
           if (id) folderId = id;
           else {
-            const af = adoptedFolder(base, pm);
+            const af = folderNamed(base, pm.name);
             if (af) folderId = af.id;
           }
         }
@@ -255,10 +255,10 @@ export async function apply(spec, host, opts = {}) {
       }
       applied.push(a);
     }
-    const latest = host.readFolders ? host.readFolders() : { at: base.at };
+    const latest = host.readFolders();
     if ((latest?.at ?? 0) !== (initialFolders?.at ?? 0)) throw err("folders file changed during apply", 4);
     const out = { list: base.list, of: base.of, at: Date.now() };
-    if (host.writeFolders) host.writeFolders(out);
+    host.writeFolders(out);
     base.at = out.at;
   }
 
@@ -276,7 +276,6 @@ export async function apply(spec, host, opts = {}) {
       if (sf && sf.prefix && space) newName = sf.prefix + space.name;
     }
     if (!newName) { failed.push(a); continue; }
-    if (!host.run) { applied.push(a); continue; }
     const res = host.run("space.rename", { id: spaceId, name: newName });
     if (res && res.code !== 0) {
       process.stderr.write(`action ${a.id} failed: ${res.stderr || "space.rename failed"}\n`);
@@ -292,7 +291,6 @@ export async function apply(spec, host, opts = {}) {
 }
 
 export async function ensure(opts, spec, host) {
-  if (typeof spec === "string") spec = JSON.parse(spec);
   spec = validateSpec(spec);
 
   const name = opts.name;
@@ -306,18 +304,14 @@ export async function ensure(opts, spec, host) {
 
   let lsData;
   try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
-  const initialFolders = host.readFolders ? host.readFolders() : { list: [], of: {}, at: 0 };
+  const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
 
   const specFolder = findSpecFolder(spec, folderName);
-  let fileFolder = findFileFolder(base, folderName);
+  let fileFolder = folderNamed(base, folderName);
   if (!fileFolder) {
     if (specFolder) {
-      const id = uniqueFolderId(base.list);
-      const nf = { id, name: specFolder.name, folded: false };
-      if (specFolder.color !== undefined) nf.color = specFolder.color;
-      if (specFolder.match !== undefined) nf.match = specFolder.match;
-      if (specFolder.path !== undefined) nf.path = specFolder.path;
+      const nf = newFolder(base.list, specFolder);
       base.list.push(nf);
       fileFolder = nf;
     } else throw err(`folder "${folderName}" not in file or spec`, 1);
@@ -334,18 +328,16 @@ export async function ensure(opts, spec, host) {
     const lf = liveFolderId(base, spaceId);
     if (lf === null) base.of[spaceId] = folderId;
     else if (lf !== folderId) {
-      if (typeof process !== "undefined") process.stderr.write(`warning: space "${name}" is already in another folder; not moved\n`);
+      process.stderr.write(`warning: space "${name}" is already in another folder; not moved\n`);
     }
   } else {
     const cwd = opts.cwd ?? process.cwd();
     const beforeIds = new Set(locals.map((s) => s.id));
-    if (host.run) {
-      const res = host.run("space.new", { name, folder: cwd, focus: false });
-      if (res && res.code !== 0) throw err(`space.new failed for "${name}": ${res.stderr || "unknown error"}`, 1);
-    }
+    const res = host.run("space.new", { name, folder: cwd, focus: false });
+    if (res && res.code !== 0) throw err(`space.new failed for "${name}": ${res.stderr || "unknown error"}`, 1);
     created = true;
     let newId = null;
-    const sleep = host.sleep ? host.sleep.bind(host) : (ms) => new Promise((r) => setTimeout(r, ms));
+    const sleep = host.sleep.bind(host);
     for (let i = 0; i < 10; i++) {
       await sleep(500);
       let after;
@@ -359,10 +351,10 @@ export async function ensure(opts, spec, host) {
     base.of[spaceId] = folderId;
   }
 
-  const latest = host.readFolders ? host.readFolders() : { at: base.at };
+  const latest = host.readFolders();
   if ((latest?.at ?? 0) !== (initialFolders?.at ?? 0)) throw err("folders file changed during ensure", 4);
   const out = { list: base.list, of: base.of, at: Date.now() };
-  if (host.writeFolders) host.writeFolders(out);
+  host.writeFolders(out);
 
   return { id: spaceId, name, folder: folderName, created };
 }

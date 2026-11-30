@@ -72,7 +72,33 @@ function build(t) {
     write(path.join(pack, "mods", m, "mod.json"), JSON.stringify({ name: m }));
     write(path.join(pack, "mods", m, "main.js"), `// ${m} v1\n`);
   }
-  write(path.join(pack, "layouts", "glass.json"), JSON.stringify({ panes: [{ mod: "alpha" }, { mod: "nope" }], link_handlers: ["alpha"] }));
+  write(
+    path.join(pack, "layouts", "glass.json"),
+    JSON.stringify({
+      id: "root",
+      link_handlers: ["alpha"],
+      background: { gradient: ["#13182696", "#1c142896"], angle: 135 },
+      colors: { canvas: "#00000000", background: "#0a0c1400", chrome: "#090c1412", accent: "#9ad0ff" },
+      children: [
+        {
+          id: "main",
+          type: "block",
+          content: {
+            mod: "alpha",
+            props: { buttons: [{ id: "files", label: "Files" }] },
+            pane: { background: "#07091030", radius: 12 },
+          },
+        },
+        {
+          id: "panel",
+          type: "column",
+          background: "#07091030",
+          radius: 10,
+          children: [{ id: "nope", type: "block", content: { mod: "nope" } }],
+        },
+      ],
+    }),
+  );
   write(path.join(pack, "layouts", "glass.svg"), "<svg/>");
   write(path.join(pack, "themes", "glass.json"), JSON.stringify({ name: "glass" }));
   write(
@@ -121,6 +147,38 @@ const stampHelper = (f) => {
   write(path.join(f.app, "mods", "branch-pr", "bin", "herdr-pr"), "#!/bin/sh\n", 0o755);
   write(path.join(f.app, "mods", "branch-pr", "bin", ".herdr-pr.rev"), `${COMMIT}\n`);
 };
+
+// ---- overlays --------------------------------------------------------------
+
+function linuxOnly(t) {
+  if (process.platform === "linux") return true;
+  t.skip("overlays are read from overlays/<platform>.json");
+  return false;
+}
+
+function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const k of ["children", "floating"]) {
+    if (!Array.isArray(node[k])) continue;
+    for (const child of node[k]) {
+      const hit = findNode(child, id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+const LINUX_OVERLAY = {
+  $comment: "fixture",
+  glass: {
+    root: { background: { gradient: ["#2b3550b3", "#3a2b45b3"] }, colors: { background: "#0a0c148c", chrome: "#ffffff0f" } },
+    main: { content: { pane: { background: "background" } } },
+    panel: { background: null },
+  },
+};
+
+const overlay = (f, obj) => write(path.join(f.pack, "overlays", "linux.json"), JSON.stringify(obj));
 
 test("default check reports installs and writes nothing", (t) => {
   const f = build(t);
@@ -505,4 +563,128 @@ test("a symlink inside a pack mod is installed as a symlink and stays ok", (t) =
   assert.match(two.out, /ok\s+mods\/alpha/);
   assert.doesNotMatch(two.out, /^ +skip /m);
   assert.equal(fs.readlinkSync(path.join(f.app, "mods", "alpha", "c")), "a.js");
+});
+
+// ---- layout overlays -------------------------------------------------------
+
+test("apply composes a layout with overlays/linux.json and changes only what it patches", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /install\s+layouts\/glass\.json \(overlays\/linux\.json\)/);
+
+  const packLayout = JSON.parse(read(f.pack, "layouts", "glass.json"));
+  const installed = JSON.parse(read(f.app, "layouts", "glass.json"));
+  assert.deepEqual(installed.background.gradient, ["#2b3550b3", "#3a2b45b3"]);
+  assert.equal(installed.background.angle, 135);
+  assert.equal(installed.colors.background, "#0a0c148c");
+  assert.equal(installed.colors.chrome, "#ffffff0f");
+  assert.equal(findNode(installed, "main").content.pane.background, "background");
+  assert.equal(findNode(installed, "panel").background, undefined);
+  assert.equal(findNode(installed, "panel").radius, 10);
+  assert.equal(read(f.app, "layouts", "glass.json"), `${JSON.stringify(installed, null, 2)}\n`);
+
+  const strip = (layout) => {
+    const copy = structuredClone(layout);
+    delete copy.background.gradient;
+    delete copy.colors.background;
+    delete copy.colors.chrome;
+    delete findNode(copy, "main").content.pane.background;
+    delete findNode(copy, "panel").background;
+    return copy;
+  };
+  assert.deepEqual(strip(installed), strip(packLayout));
+});
+
+test("without an overlays dir the installed layout is the pack file byte for byte", (t) => {
+  const f = build(t);
+  run(f, ["--apply"]);
+  assert.equal(read(f.app, "layouts", "glass.json"), read(f.pack, "layouts", "glass.json"));
+});
+
+test("glass.local.json wins on the next apply and its removal restores the overlay", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  run(f, ["--apply"]);
+  assert.equal(JSON.parse(read(f.app, "layouts", "glass.json")).colors.background, "#0a0c148c");
+
+  write(path.join(f.app, "glass.local.json"), JSON.stringify({ $comment: "mine", glass: { root: { colors: { background: "#11223344" } } } }));
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /layouts\/glass\.json \(overlays\/linux\.json, glass\.local\.json\)/);
+  assert.equal(JSON.parse(read(f.app, "layouts", "glass.json")).colors.background, "#11223344");
+
+  fs.rmSync(path.join(f.app, "glass.local.json"));
+  run(f, ["--apply"]);
+  assert.equal(JSON.parse(read(f.app, "layouts", "glass.json")).colors.background, "#0a0c148c");
+  assert.match(run(f, ["--check"]).out, /ok\s+layouts\/glass\.json \(overlays\/linux\.json\)/);
+});
+
+test("an invalid glass.local.json fails once and leaves the installed layouts alone", (t) => {
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  run(f, ["--apply"]);
+  const before = dump(path.join(f.app, "layouts"));
+
+  write(path.join(f.app, "glass.local.json"), "{ nope");
+  fs.rmSync(path.join(f.app, "themes", "glass.json"));
+  const bad = run(f, ["--apply"]);
+  assert.equal(bad.status, 1);
+  assert.equal(bad.out.match(/failed\s+glass\.local\.json does not parse/g).length, 1);
+  assert.deepEqual(dump(path.join(f.app, "layouts")), before);
+  assert.ok(fs.existsSync(path.join(f.app, "themes", "glass.json")), "themes still install");
+
+  write(path.join(f.app, "glass.local.json"), "[]");
+  const notObject = run(f, ["--apply"]);
+  assert.equal(notObject.status, 1);
+  assert.equal(notObject.out.match(/failed\s+glass\.local\.json is not an object/g).length, 1);
+  assert.deepEqual(dump(path.join(f.app, "layouts")), before);
+});
+
+test("an unknown layout name or node id warns and the rest still applies", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, { glass: { root: { colors: { background: "#01020304" } }, ghost: { x: {} } }, "no-such-layout": { root: {} } });
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /warn\s+overlays\/linux\.json: no-such-layout is not a layout in the pack/);
+  assert.match(r.out, /warn\s+overlays\/linux\.json: glass has no node ghost/);
+  assert.equal(JSON.parse(read(f.app, "layouts", "glass.json")).colors.background, "#01020304");
+});
+
+test("an unowned installed layout identical to the pack file is adopted and composed", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  write(path.join(f.app, "layouts", "glass.json"), read(f.pack, "layouts", "glass.json"));
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /update\s+layouts\/glass\.json \(overlays\/linux\.json\): adopted from the pack file/);
+  assert.equal(JSON.parse(read(f.app, "layouts", "glass.json")).colors.background, "#0a0c148c");
+});
+
+test("a hand-edited installed layout stays skipped as edited locally with an overlay", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, LINUX_OVERLAY);
+  run(f, ["--apply"]);
+  const mine = JSON.parse(read(f.app, "layouts", "glass.json"));
+  mine.link_handlers.push("mine");
+  write(path.join(f.app, "layouts", "glass.json"), `${JSON.stringify(mine, null, 2)}\n`);
+  overlay(f, { glass: { root: { colors: { background: "#0a0c1499" } } } });
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /skip\s+layouts\/glass\.json: edited locally/);
+  assert.deepEqual(JSON.parse(read(f.app, "layouts", "glass.json")).link_handlers, ["alpha", "mine"]);
+});
+
+test("a null patch deletes a key and button ids inside content are not patched", (t) => {
+  if (!linuxOnly(t)) return;
+  const f = build(t);
+  overlay(f, { glass: { panel: { background: null, radius: 4 }, files: { label: "Patched" } } });
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /warn\s+overlays\/linux\.json: glass has no node files/);
+  const installed = JSON.parse(read(f.app, "layouts", "glass.json"));
+  const panel = findNode(installed, "panel");
+  assert.equal(Object.hasOwn(panel, "background"), false);
+  assert.equal(panel.radius, 4);
+  assert.equal(findNode(installed, "main").content.props.buttons[0].label, "Files");
 });

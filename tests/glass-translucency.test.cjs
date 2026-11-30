@@ -141,3 +141,30 @@ for (const relPath of GLASS_LAYOUTS) {
     }
   });
 }
+
+// Linux blends each layer normally, so it gets the pre-#15 glass through the installer's
+// overlay; the pack layouts keep the macOS/Windows-safe base.
+test("overlays/linux.json restores the pre-#15 glass on both glass layouts", () => {
+  const overlay = JSON.parse(fs.readFileSync(path.join(root, "overlays", "linux.json"), "utf8"));
+  assert.deepEqual(Object.keys(overlay).sort(), ["$comment", "glass", "glass-insights"]);
+
+  for (const name of ["glass", "glass-insights"]) {
+    const entry = overlay[name];
+    const relPath = `layouts/${name}.json`;
+    const layout = JSON.parse(fs.readFileSync(path.join(root, relPath), "utf8"));
+
+    assert.deepEqual(Object.keys(entry).sort(), ["main", "panel", "root"], `${name}: only root, main and panel are patched`);
+    assert.deepEqual(entry.root.background, { gradient: ["#2b3550b3", "#3a2b45b3"] }, `${name}: root gradient`);
+    assert.deepEqual(entry.root.colors, { background: "#0a0c148c", chrome: "#ffffff0f" }, `${name}: root colors`);
+    assert.deepEqual(entry.main, { content: { pane: { background: "background" } } }, `${name}: main pane fills with colors.background`);
+    assert.deepEqual(entry.panel, { background: null }, `${name}: panel background is removed`);
+
+    for (const [id, patch] of Object.entries(entry)) {
+      const node = findNode(layout, id);
+      assert.ok(node, `${name}: overlay names node "${id}", which is not in ${relPath}`);
+      for (const key of Object.keys(patch)) {
+        assert.ok(key in node, `${name}: ${relPath} node "${id}" has no "${key}"`);
+      }
+    }
+  }
+});

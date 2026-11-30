@@ -210,6 +210,20 @@ Herdr App 0.1.16 or later, on Linux or macOS. The installer reports most missing
 - **Layouts.** `glass-insights` is `glass` with a shorter sidebar footer. It also mounts the fleet quota bar, `usage-limits-fleet-canary`, in place of `usage-limits`; it shows quotas for every machine Herdr knows.
 - **Themes.** The pack adds `omarchy` and `catppuccin`: `herdr-app do app.theme --name catppuccin`.
 - **Your own copy.** `herdr-app do layout.clone --name glass --as my-glass`, then edit `layouts/my-glass.json` in `~/.config/herdr-app`: colors, gradient, `window_blur`, panel buttons. To keep the layout's own keys, copy the `layout:glass` section of `keys.json` to `layout:my-glass`.
+- **Your own glass values.** `~/.config/herdr-app/glass.local.json` patches the installed `glass` and `glass-insights` layouts on the next `scripts/install.sh --apply`, and wins over the pack. Patches are per node id (`root`, `main`, `panel`): objects merge, `null` deletes.
+
+  ```json
+  {
+    "glass": {
+      "root": {
+        "background": { "gradient": ["#2b3550b3", "#3a2b45b3"] },
+        "colors": { "background": "#0a0c148c" }
+      }
+    }
+  }
+  ```
+
+  On Linux [`overlays/linux.json`](./overlays/linux.json) is applied the same way automatically: the pack's layouts hold the values macOS and Windows need, and the overlay restores the more transparent pre-#15 glass.
 - **Hide a block.** `herdr-app do layout.hide --id usage-limits`.
 - **Keys.** [`keys.fragment.json`](./keys.fragment.json) lists every binding the pack adds. It also hands `ctrl-n` to the terminal program, so a `keys.json` that binds `ctrl-n` to the next agent no longer does that while a terminal has focus, and binds `ctrl-left` and `ctrl-right` to cycle the focused agent and its sub-agents. Your own bindings win. On Linux, Herdr App's default `keys.json` already binds both arrow keys in its `terminal` section to move by words, so inside a terminal they keep doing that. Where your `terminal` section does not bind them, the pack adds them there too, and terminal programs no longer get those keys. To cycle from a terminal too, set `ctrl-left` to `tui-prefix.prev-subagent` and `ctrl-right` to `tui-prefix.next-subagent` in the `terminal` section of `keys.json`; programs then no longer get those keys. The GitHub keys `ctrl-space alt-o` and `alt-p` need the Herdr terminal app with its `herdr-github` plugin.
 

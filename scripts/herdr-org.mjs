@@ -20,6 +20,12 @@ const SIGILS = {
 
 function err(msg, code) { const e = new Error(msg); e.exitCode = code; return e; }
 
+function lsOrUnreachable(host) {
+  try { return host.ls(); } catch (e) { throw typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3); }
+}
+
+function foldersState(base) { return JSON.stringify([base.list, base.of]); }
+
 function printable(s) { return String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, "?"); }
 
 export function validateSpec(spec) {
@@ -154,8 +160,7 @@ export function planActions(spec, lsData, foldersData) {
 
 export async function plan(spec, host) {
   spec = validateSpec(spec);
-  let lsData;
-  try { lsData = host.ls(); } catch (e) { throw (typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3)); }
+  let lsData = lsOrUnreachable(host);
   const foldersData = host.readFolders();
   const base = { list: foldersData.list ?? [], of: foldersData.of ?? {}, at: foldersData.at ?? 0 };
   const actions = planActions(spec, lsData, base);
@@ -181,12 +186,10 @@ function newFolder(list, specFolder) {
 
 export async function apply(spec, host, opts = {}) {
   spec = validateSpec(spec);
-  let lsData;
-  try { lsData = host.ls(); } catch (e) { throw (typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3)); }
+  let lsData = lsOrUnreachable(host);
   const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
-  const beforeList = JSON.stringify(base.list);
-  const beforeOf = JSON.stringify(base.of);
+  const stateBefore = foldersState(base);
 
   const actions = planActions(spec, lsData, { list: base.list, of: base.of, at: base.at });
 
@@ -263,7 +266,7 @@ export async function apply(spec, host, opts = {}) {
     }
     const latest = host.readFolders();
     if ((latest?.at ?? 0) !== (initialFolders?.at ?? 0)) throw err("folders file changed during apply", 4);
-    if (JSON.stringify(base.list) !== beforeList || JSON.stringify(base.of) !== beforeOf) {
+    if (foldersState(base) !== stateBefore) {
       const out = { list: base.list, of: base.of, at: Math.max(Date.now(), base.at + 1) };
       host.writeFolders(out);
       base.at = out.at;
@@ -310,12 +313,10 @@ export async function ensure(opts, spec, host) {
     else throw err("ensure requires --folder or a matching spec prefix", 1);
   }
 
-  let lsData;
-  try { lsData = host.ls(); } catch (e) { throw (typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3)); }
+  let lsData = lsOrUnreachable(host);
   const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
-  const beforeList = JSON.stringify(base.list);
-  const beforeOf = JSON.stringify(base.of);
+  const stateBefore = foldersState(base);
 
   const specFolder = findSpecFolder(spec, folderName);
   let fileFolder = folderNamed(base, folderName);
@@ -340,10 +341,7 @@ export async function ensure(opts, spec, host) {
     if (lf === null) base.of[spaceId] = folderId;
     else if (lf !== folderId) {
       process.stderr.write(`warning: space "${printable(name)}" is already in another folder; not moved\n`);
-      if (createdFolder) {
-        const idx = base.list.indexOf(createdFolder);
-        if (idx !== -1) base.list.splice(idx, 1);
-      }
+      if (createdFolder) base.list.splice(base.list.indexOf(createdFolder), 1);
     }
   } else {
     const cwd = opts.cwd ?? process.cwd();
@@ -374,7 +372,7 @@ export async function ensure(opts, spec, host) {
 
   const latest = host.readFolders();
   if ((latest?.at ?? 0) !== (initialFolders?.at ?? 0)) throw err("folders file changed during ensure", 4);
-  if (JSON.stringify(base.list) !== beforeList || JSON.stringify(base.of) !== beforeOf) {
+  if (foldersState(base) !== stateBefore) {
     const out = { list: base.list, of: base.of, at: Math.max(Date.now(), base.at + 1) };
     host.writeFolders(out);
   }

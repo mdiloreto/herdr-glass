@@ -406,6 +406,7 @@ test("main CLI plan json exit code, apply, and unreachable", async () => {
     "#!/bin/sh",
     'if [ "$1" = "ls" ]; then',
     '  if [ "${HERDR_APP_LS_STATUS:-0}" != "0" ]; then echo "herdr-app: window not found" >&2; exit 1; fi',
+    '  if [ -n "${HERDR_APP_LS_RAW+x}" ]; then printf \'%s\' "$HERDR_APP_LS_RAW"; exit 0; fi',
     "  printf '%s' \"$HERDR_APP_LS_JSON\"",
     "  exit 0",
     "fi",
@@ -472,8 +473,24 @@ test("main CLI plan json exit code, apply, and unreachable", async () => {
   assert.equal(ctrlJsonRun.status, 2);
   assert.ok(ctrlJsonRun.stdout.includes("\\u001b"));
 
+  const nonJsonRun = runCli(["plan"], { HERDR_APP_LS_RAW: "not json" });
+  assert.equal(nonJsonRun.status, 1);
+  assert.ok(nonJsonRun.stderr.includes("non-JSON"), nonJsonRun.stderr);
+
+  const noSpacesRun = runCli(["plan"], { HERDR_APP_LS_RAW: "{}" });
+  assert.equal(noSpacesRun.status, 1);
+  assert.ok(noSpacesRun.stderr.includes("no spaces array"), noSpacesRun.stderr);
+
+  const noAppRun = spawnSync(process.execPath, [modPath, "plan"], {
+    env: { ...childEnv, PATH: path.join(tmpDir, "no-app-path") },
+    encoding: "utf8",
+  });
+  assert.equal(noAppRun.status, 1);
+  assert.ok(noAppRun.stderr.includes("not found"), noAppRun.stderr);
+
   const missingRun = runCli(["plan", "--json"], { HERDR_APP_LS_STATUS: "1" });
   assert.equal(missingRun.status, 3);
+  assert.ok(missingRun.stderr.includes("Herdr unreachable"), missingRun.stderr);
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
   fs.rmSync(stubDir, { recursive: true, force: true });
@@ -498,6 +515,8 @@ test("invalid folders file shapes fail before writing", async () => {
     ["array", "[]"],
     ["null", "null"],
     ["list", JSON.stringify({ list: {} })],
+    ["empty", ""],
+    ["truncated", '{"list": ['],
   ]) {
     const foldersPath = path.join(tmpDir, `${label}.json`);
     fs.writeFileSync(foldersPath, body);
@@ -520,7 +539,7 @@ test("invalid folders file shapes fail before writing", async () => {
   fs.rmSync(stubDir, { recursive: true, force: true });
 });
 
-test("a folders path that is a directory fails without leaving a temp file", async () => {
+test("a folders path that is a directory fails at the read (EISDIR) before any write", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-wfail-"));
   const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-stub-"));
   const stubPath = path.join(stubDir, "herdr-app");

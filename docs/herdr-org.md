@@ -73,9 +73,9 @@ is not moved and a warning is printed. Otherwise a new space is created and file
 ## Exit codes
 
 - 0: nothing to do (plan) / done (apply, ensure)
-- 1: usage, spec, or app command error (for example an action the app refused)
+- 1: usage, spec, or app error (missing `herdr-app`, output it cannot parse, or an action the app refused)
 - 2: plan has actions
-- 3: Herdr unreachable
+- 3: Herdr App did not answer (nonzero exit, timeout, or a signal)
 - 4: folders file changed between read and write (nothing written)
 
 ## Safety rules

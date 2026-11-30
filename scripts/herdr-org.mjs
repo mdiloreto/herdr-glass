@@ -155,7 +155,7 @@ export function planActions(spec, lsData, foldersData) {
 export async function plan(spec, host) {
   spec = validateSpec(spec);
   let lsData;
-  try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
+  try { lsData = host.ls(); } catch (e) { throw (typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3)); }
   const foldersData = host.readFolders();
   const base = { list: foldersData.list ?? [], of: foldersData.of ?? {}, at: foldersData.at ?? 0 };
   const actions = planActions(spec, lsData, base);
@@ -182,7 +182,7 @@ function newFolder(list, specFolder) {
 export async function apply(spec, host, opts = {}) {
   spec = validateSpec(spec);
   let lsData;
-  try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
+  try { lsData = host.ls(); } catch (e) { throw (typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3)); }
   const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
   const beforeList = JSON.stringify(base.list);
@@ -311,7 +311,7 @@ export async function ensure(opts, spec, host) {
   }
 
   let lsData;
-  try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
+  try { lsData = host.ls(); } catch (e) { throw (typeof e.exitCode === "number" ? e : err("Herdr unreachable", 3)); }
   const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
   const beforeList = JSON.stringify(base.list);
@@ -416,26 +416,28 @@ function makeHost(foldersPath) {
   return {
     ls() {
       const r = spawnSync("herdr-app", ["ls"], { encoding: "utf8", timeout: 10000 });
-      if (r.status !== 0) throw new Error(r.stderr || "herdr-app ls failed");
+      if (r.error && r.error.code === "ENOENT") throw err("herdr-app not found on PATH", 1);
+      if (r.error || r.signal || r.status !== 0) throw new Error(r.stderr || "herdr-app ls failed");
       let data;
-      try { data = JSON.parse(r.stdout); } catch (e) { throw new Error("herdr-app ls returned non-JSON"); }
-      if (!data || !Array.isArray(data.spaces)) throw new Error("herdr-app ls bad shape");
+      try { data = JSON.parse(r.stdout); } catch (e) { throw err("herdr-app ls returned non-JSON", 1); }
+      if (!data || !Array.isArray(data.spaces)) throw err("herdr-app ls returned no spaces array", 1);
       return data;
     },
     readFolders() {
-      try {
-        const raw = readFileSync(foldersPath, "utf8");
-        const d = JSON.parse(raw);
-        const notFolders = () => err(`folders file is not a folders file: ${foldersPath}`, 1);
-        if (!d || typeof d !== "object" || Array.isArray(d)) throw notFolders();
-        if (d.list !== undefined && !Array.isArray(d.list)) throw notFolders();
-        if (d.of !== undefined && (!d.of || typeof d.of !== "object" || Array.isArray(d.of))) throw notFolders();
-        if (d.at !== undefined && typeof d.at !== "number") throw notFolders();
-        return { list: d.list ?? [], of: d.of ?? {}, at: d.at ?? 0 };
-      } catch (e) {
+      let raw;
+      try { raw = readFileSync(foldersPath, "utf8"); }
+      catch (e) {
         if (e.code === "ENOENT") return { list: [], of: {}, at: 0 };
         throw e;
       }
+      const notFolders = () => err(`folders file is not a folders file: ${foldersPath}`, 1);
+      let d;
+      try { d = JSON.parse(raw); } catch (e) { throw notFolders(); }
+      if (!d || typeof d !== "object" || Array.isArray(d)) throw notFolders();
+      if (d.list !== undefined && !Array.isArray(d.list)) throw notFolders();
+      if (d.of !== undefined && (!d.of || typeof d.of !== "object" || Array.isArray(d.of))) throw notFolders();
+      if (d.at !== undefined && typeof d.at !== "number") throw notFolders();
+      return { list: d.list ?? [], of: d.of ?? {}, at: d.at ?? 0 };
     },
     writeFolders(data) {
       const dir = dirname(foldersPath);

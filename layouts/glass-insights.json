@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "link_handlers": [
     "markdown-browser",
     "web-browser"

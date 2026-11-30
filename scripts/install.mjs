@@ -18,7 +18,7 @@ const USAGE = `Usage: scripts/install.sh [--check | --apply | --yes] [--link] [-
   --yes       --apply, then install missing programs, then report again.
   --link      Mods become symlinks to the checkout's mods/<name> instead of copies.
   --no-keys   Leave keys.json alone.
-  --app-home  Herdr App home. Default: $HERDR_APP_HOME or ~/.config/herdr-app.
+  --app-home  Herdr App home. Default: $HERDR_APP_HOME or ~/.config/herdr-app; layout overrides come from <home>/glass.local.json.
   -h, --help  Usage.
 `;
 
@@ -280,11 +280,124 @@ function packItems() {
 
 const ownedRecord = (it, s) => (it.type === "dir" ? { type: "dir", files: s } : { type: "file", sha256: s[""] });
 
+// ---- 3b. layout overrides --------------------------------------------------
+// Layouts carry one set of values for every platform. overlays/<platform>.json
+// and <app-home>/glass.local.json patch them per node with an RFC 7386 merge
+// patch, so Linux can undo the extra alpha that macOS and Windows stack up.
+
+const LOCAL_OVERRIDES = "glass.local.json";
+
+const shaText = (text) => crypto.createHash("sha256").update(text).digest("hex");
+
+// Merge patch in place: objects merge, null deletes, any other value replaces.
+// JSON.parse makes "__proto__" an own key, so it must never reach the target.
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function patchNode(target, patch) {
+  for (const [k, v] of Object.entries(patch)) {
+    if (UNSAFE_KEYS.has(k)) continue;
+    const both =
+      v &&
+      typeof v === "object" &&
+      !Array.isArray(v) &&
+      Object.hasOwn(target, k) &&
+      target[k] &&
+      typeof target[k] === "object" &&
+      !Array.isArray(target[k]);
+    if (v === null) delete target[k];
+    else if (both) patchNode(target[k], v);
+    else target[k] = structuredClone(v);
+  }
+}
+
+// Layout nodes only: content holds mod props, whose button ids reuse node ids.
+function findNode(node, id) {
+  if (!node || typeof node !== "object") return null;
+  if (node.id === id) return node;
+  for (const k of ["children", "floating"]) {
+    if (!Array.isArray(node[k])) continue;
+    for (const child of node[k]) {
+      const hit = findNode(child, id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+// Both overlays have the same format and are read once per run.
+function overlaySources(o) {
+  const files = [
+    [path.join(packRoot, "overlays", `${process.platform}.json`), `overlays/${process.platform}.json`],
+    [path.join(o.appHome, LOCAL_OVERRIDES), LOCAL_OVERRIDES],
+  ];
+  const sources = [];
+  for (const [file, name] of files) {
+    // Only nothing at all means "no overlay": an unreadable file is a failure.
+    if (absent(file)) continue;
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      return { error: `${name} cannot be read` };
+    }
+    let obj;
+    try {
+      obj = JSON.parse(text);
+    } catch {
+      return { error: `${name} does not parse` };
+    }
+    if (!obj || typeof obj !== "object" || Array.isArray(obj)) return { error: `${name} is not an object` };
+    sources.push([name, obj]);
+  }
+  return { sources };
+}
+
+function layoutSources(o) {
+  const c = overlaySources(o);
+  if (c.error) {
+    say("failed", `${c.error}; layouts left as they are`);
+    return { error: true };
+  }
+  for (const [file, all] of c.sources) {
+    for (const name of Object.keys(all)) {
+      if (!name.startsWith("$") && absent(path.join(packRoot, "layouts", `${name}.json`))) {
+        say("warn", `${file}: ${name} is not a layout in the pack`);
+      }
+    }
+  }
+  return c;
+}
+
+// The composed bytes for one layout, or null when no overlay touches it.
+function composeLayout(key, layouts) {
+  const name = path.basename(key, ".json");
+  const layout = JSON.parse(readText(path.join(packRoot, key)));
+  const files = [];
+  for (const [file, all] of layouts.sources) {
+    const nodes = Object.hasOwn(all, name) ? all[name] : null;
+    if (!nodes || typeof nodes !== "object" || Array.isArray(nodes)) continue;
+    let applied = 0;
+    for (const [id, patch] of Object.entries(nodes)) {
+      const node = findNode(layout, id);
+      if (!node) say("warn", `${file}: ${name} has no node ${id}`);
+      else if (!patch || typeof patch !== "object" || Array.isArray(patch)) say("warn", `${file}: ${name}.${id} is not an object`);
+      else if (Object.keys(patch).length) {
+        patchNode(node, patch);
+        applied++;
+      }
+    }
+    if (applied) files.push(file);
+  }
+  return files.length ? { text: `${JSON.stringify(layout, null, 2)}\n`, files } : null;
+}
+
 // Decide what to do with one item; `act` performs it (apply only).
-function syncItem(it, o, items) {
+function syncItem(it, o, items, layouts) {
   const S = path.join(packRoot, it.key);
   const T = path.join(o.appHome, it.key);
-  const s = snap(S, it.type);
+  const composed = layouts && it.type === "file" && it.key.endsWith(".json") ? composeLayout(it.key, layouts) : null;
+  const s = composed ? { "": shaText(composed.text) } : snap(S, it.type);
+  const label = composed ? `${it.key} (${composed.files.join(", ")})` : it.key;
   const asLink = o.link && it.type === "dir";
   const put = (have = {}) => {
     if (asLink) {
@@ -292,6 +405,11 @@ function syncItem(it, o, items) {
       fs.mkdirSync(path.dirname(T), { recursive: true });
       fs.symlinkSync(S, T);
       items[it.key] = { type: "link" };
+      return;
+    }
+    if (composed) {
+      atomicWrite(T, composed.text, fs.statSync(S).mode & 0o777);
+      items[it.key] = ownedRecord(it, s);
       return;
     }
     for (const rel of Object.keys(s)) {
@@ -318,7 +436,7 @@ function syncItem(it, o, items) {
   const l = lstat(T);
   // A layout this installer put in place and the person then deleted stays deleted.
   if (!l && it.section === "Layouts" && items[it.key] && absent(T)) return { status: "removed", msg: `${it.key}: deleted locally, left out` };
-  if (!l) return { status: "install", msg: asLink ? `${it.key} (symlink)` : it.key, act: put };
+  if (!l) return { status: "install", msg: asLink ? `${it.key} (symlink)` : label, act: put };
   if (l.isSymbolicLink()) {
     if (realOr(T) === realOr(S)) return { status: "ok", msg: `${it.key} (linked)`, act: () => (items[it.key] = { type: "link" }) };
     return { status: "skip", msg: `${it.key}: links elsewhere` };
@@ -328,30 +446,40 @@ function syncItem(it, o, items) {
   const t = snap(T, it.type);
   if (isDeepStrictEqual(t, s)) {
     if (asLink) return { status: "update", msg: `${it.key}: replace identical copy by symlink`, act: put };
-    return { status: "ok", msg: it.key, act: () => (items[it.key] = ownedRecord(it, s)) };
+    return { status: "ok", msg: label, act: () => (items[it.key] = ownedRecord(it, s)) };
   }
   const own = items[it.key];
   const base = own?.type === it.type ? (it.type === "dir" ? own.files : { "": own.sha256 }) : null;
-  if (!base) return { status: "skip", msg: `${it.key}: not installed by herdr-glass` };
+  if (!base) {
+    // An older pack or the owner's dotfiles sync put the raw pack file there: adopt and compose it.
+    if (composed && t[""] === sha(S)) return { status: "update", msg: `${label}: adopted from the pack file`, act: () => put(t) };
+    return { status: "skip", msg: `${it.key}: not installed by herdr-glass` };
+  }
   const edited = Object.keys({ ...t, ...base }).filter((k) => t[k] !== base[k]);
   if (edited.length) return { status: "skip", msg: `${it.key}: edited locally: ${edited.map((k) => k || path.basename(T)).join(", ")}` };
-  return { status: "update", msg: it.key, act: () => put(t) };
+  return { status: "update", msg: label, act: () => put(t) };
 }
 
 function syncItems(o, shipped, manifest) {
   const usable = new Set();
   const touched = new Set();
   let section = "";
+  let layouts = null;
   for (const it of packItems()) {
-    if (it.section !== section) head((section = it.section));
+    if (it.section !== section) {
+      head((section = it.section));
+      if (section === "Layouts") layouts = layoutSources(o);
+    }
     const isShipped = it.section === "Mods" ? shipped.has(it.name) : it.section === "Layouts" && shipped.has(`layout:${it.name}`);
     if (isShipped) {
       line("ok", `${it.key}: shipped by Herdr, left alone`);
       continue;
     }
+    const overlays = it.section === "Layouts" ? layouts : null;
+    if (overlays?.error) continue;
     let r;
     try {
-      r = syncItem(it, o, manifest.items);
+      r = syncItem(it, o, manifest.items, overlays);
     } catch (e) {
       say("failed", `${it.key}: ${e.message}`);
       continue;

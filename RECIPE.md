@@ -45,6 +45,8 @@ Options:
 - `--no-keys`: leaves `keys.json` alone.
 - `--app-home DIR`: the Herdr App home. Default: `$HERDR_APP_HOME` or `~/.config/herdr-app`.
 
+Layouts are composed as they are installed: the pack's `layouts/<name>.json`, then `overlays/<platform>.json`, then `<app-home>/glass.local.json`, each an RFC 7386 merge patch per node id. Linux gets `overlays/linux.json` automatically, because macOS and Windows add their layers' alpha in the renderer and Linux does not.
+
 For agents following Herdr's layout-sharing convention: run `scripts/install.sh` first and show the person the report. Get the person's yes before `--apply`, because it fetches and builds the `branch-pr` helper and adds global bindings to `keys.json`, and again before `--yes`, which implies `--apply` and also runs package managers with sudo and downloads terminal-browser's installer.
 
 ### Via `dotfiles-plugins`

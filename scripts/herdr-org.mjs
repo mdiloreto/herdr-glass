@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,6 +20,8 @@ const SIGILS = {
 
 function err(msg, code) { const e = new Error(msg); e.exitCode = code; return e; }
 
+function printable(s) { return String(s).replace(/[\u0000-\u001f\u007f-\u009f]/g, "?"); }
+
 export function validateSpec(spec) {
   if (!spec || typeof spec !== "object" || Array.isArray(spec)) throw err("spec must be an object", 1);
   if (!Array.isArray(spec.folders)) throw err("spec.folders is required and must be an array", 1);
@@ -35,6 +38,7 @@ export function validateSpec(spec) {
     for (const opt of ["prefix", "color", "match", "path"]) {
       if (f[opt] !== undefined && typeof f[opt] !== "string") throw err(`folder.${opt} must be a string`, 1);
     }
+    if (typeof f.prefix === "string" && !f.prefix.trim()) throw err(`folder "${f.name}" prefix must not be empty`, 1);
     folders.push({ name: f.name, prefix: f.prefix, color: f.color, match: f.match, path: f.path });
   }
   const prefs = folders.map((f) => f.prefix).filter(Boolean);
@@ -181,6 +185,8 @@ export async function apply(spec, host, opts = {}) {
   try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
   const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
+  const beforeList = JSON.stringify(base.list);
+  const beforeOf = JSON.stringify(base.of);
 
   const actions = planActions(spec, lsData, { list: base.list, of: base.of, at: base.at });
 
@@ -247,7 +253,7 @@ export async function apply(spec, host, opts = {}) {
           }
         }
         if (!folderId) {
-          process.stderr.write(`cannot apply ${a.id}: target folder not found; create it first\n`);
+          process.stderr.write(`cannot apply ${printable(a.id)}: target folder not found; create it first\n`);
           failed.push(a);
           continue;
         }
@@ -257,9 +263,11 @@ export async function apply(spec, host, opts = {}) {
     }
     const latest = host.readFolders();
     if ((latest?.at ?? 0) !== (initialFolders?.at ?? 0)) throw err("folders file changed during apply", 4);
-    const out = { list: base.list, of: base.of, at: Date.now() };
-    host.writeFolders(out);
-    base.at = out.at;
+    if (JSON.stringify(base.list) !== beforeList || JSON.stringify(base.of) !== beforeOf) {
+      const out = { list: base.list, of: base.of, at: Math.max(Date.now(), base.at + 1) };
+      host.writeFolders(out);
+      base.at = out.at;
+    }
   }
 
   for (const a of renameActs) {
@@ -278,7 +286,7 @@ export async function apply(spec, host, opts = {}) {
     if (!newName) { failed.push(a); continue; }
     const res = host.run("space.rename", { id: spaceId, name: newName });
     if (res && res.code !== 0) {
-      process.stderr.write(`action ${a.id} failed: ${res.stderr || "space.rename failed"}\n`);
+      process.stderr.write(`action ${printable(a.id)} failed: ${printable(res.stderr || "space.rename failed")}\n`);
       failed.push(a);
       continue;
     }
@@ -306,14 +314,17 @@ export async function ensure(opts, spec, host) {
   try { lsData = host.ls(); } catch (e) { throw err("Herdr unreachable", 3); }
   const initialFolders = host.readFolders();
   const base = { list: [...(initialFolders.list ?? [])], of: { ...(initialFolders.of ?? {}) }, at: initialFolders.at ?? 0 };
+  const beforeList = JSON.stringify(base.list);
+  const beforeOf = JSON.stringify(base.of);
 
   const specFolder = findSpecFolder(spec, folderName);
   let fileFolder = folderNamed(base, folderName);
+  let createdFolder = null;
   if (!fileFolder) {
     if (specFolder) {
-      const nf = newFolder(base.list, specFolder);
-      base.list.push(nf);
-      fileFolder = nf;
+      createdFolder = newFolder(base.list, specFolder);
+      base.list.push(createdFolder);
+      fileFolder = createdFolder;
     } else throw err(`folder "${folderName}" not in file or spec`, 1);
   }
   const folderId = fileFolder.id;
@@ -328,50 +339,64 @@ export async function ensure(opts, spec, host) {
     const lf = liveFolderId(base, spaceId);
     if (lf === null) base.of[spaceId] = folderId;
     else if (lf !== folderId) {
-      process.stderr.write(`warning: space "${name}" is already in another folder; not moved\n`);
+      process.stderr.write(`warning: space "${printable(name)}" is already in another folder; not moved\n`);
+      if (createdFolder) {
+        const idx = base.list.indexOf(createdFolder);
+        if (idx !== -1) base.list.splice(idx, 1);
+      }
     }
   } else {
     const cwd = opts.cwd ?? process.cwd();
     const beforeIds = new Set(locals.map((s) => s.id));
     const res = host.run("space.new", { name, folder: cwd, focus: false });
-    if (res && res.code !== 0) throw err(`space.new failed for "${name}": ${res.stderr || "unknown error"}`, 1);
+    if (res && res.code !== 0) throw err(printable(`space.new failed for "${name}": ${res.stderr || "unknown error"}`), 1);
     created = true;
     let newId = null;
-    const sleep = host.sleep.bind(host);
-    for (let i = 0; i < 10; i++) {
-      await sleep(500);
-      let after;
-      try { after = host.ls(); } catch (e) { after = null; }
-      if (!after) continue;
-      const cand = localSpaces(after).find((s) => !beforeIds.has(s.id));
-      if (cand) { newId = cand.id; lsData = after; break; }
+    try {
+      const parsed = JSON.parse(res.stdout);
+      if (parsed && typeof parsed.space === "string" && parsed.space) newId = parsed.space;
+    } catch (e) { /* fall back to polling */ }
+    if (!newId) {
+      const sleep = host.sleep.bind(host);
+      for (let i = 0; i < 10; i++) {
+        await sleep(500);
+        let after;
+        try { after = host.ls(); } catch (e) { after = null; }
+        if (!after) continue;
+        const cand = localSpaces(after).find((s) => !beforeIds.has(s.id) && s.name === name);
+        if (cand) { newId = cand.id; lsData = after; break; }
+      }
     }
-    if (!newId) throw err(`new space "${name}" did not appear`, 1);
+    if (!newId) throw err(printable(`new space "${name}" did not appear`), 1);
     spaceId = newId;
     base.of[spaceId] = folderId;
   }
 
   const latest = host.readFolders();
   if ((latest?.at ?? 0) !== (initialFolders?.at ?? 0)) throw err("folders file changed during ensure", 4);
-  const out = { list: base.list, of: base.of, at: Date.now() };
-  host.writeFolders(out);
+  if (JSON.stringify(base.list) !== beforeList || JSON.stringify(base.of) !== beforeOf) {
+    const out = { list: base.list, of: base.of, at: Math.max(Date.now(), base.at + 1) };
+    host.writeFolders(out);
+  }
 
   return { id: spaceId, name, folder: folderName, created };
 }
 
 function parseArgs(argv) {
   const out = { _: [], only: [] };
+  const valueOpts = new Set(["--spec", "--only", "--name", "--folder", "--cwd"]);
   let i = 0;
   while (i < argv.length) {
     const a = argv[i];
-    if (a === "--spec") out.spec = argv[++i];
-    else if (a === "--json") out.json = true;
-    else if (a === "--only") out.only.push(argv[++i]);
-    else if (a === "--name") out.name = argv[++i];
-    else if (a === "--folder") out.folder = argv[++i];
-    else if (a === "--cwd") out.cwd = argv[++i];
-    else if (a.startsWith("--")) throw err(`unknown option ${a}`, 1);
-    else out._.push(a);
+    if (a === "--json") out.json = true;
+    else if (a.startsWith("--")) {
+      if (!valueOpts.has(a)) throw err(`unknown option ${a}`, 1);
+      const v = argv[i + 1];
+      if (v === undefined || v.startsWith("--")) throw err(`option ${a} requires a value`, 1);
+      i++;
+      if (a === "--only") out.only.push(v);
+      else out[a.slice(2)] = v;
+    } else out._.push(a);
     i++;
   }
   return out;
@@ -410,9 +435,14 @@ function makeHost(foldersPath) {
     writeFolders(data) {
       const dir = dirname(foldersPath);
       mkdirSync(dir, { recursive: true });
-      const tmp = foldersPath + `.tmp-${process.pid}`;
-      writeFileSync(tmp, JSON.stringify(data));
-      renameSync(tmp, foldersPath);
+      const tmp = `${foldersPath}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
+      try {
+        writeFileSync(tmp, JSON.stringify(data) + "\n", { flag: "wx" });
+        renameSync(tmp, foldersPath);
+      } catch (e) {
+        try { unlinkSync(tmp); } catch (e2) { /* already gone */ }
+        throw e;
+      }
     },
     run(cmd, args) {
       const r = spawnSync("herdr-app", ["do", cmd, JSON.stringify(args ?? {})], { encoding: "utf8", timeout: 10000 });
@@ -422,7 +452,7 @@ function makeHost(foldersPath) {
   };
 }
 
-function printAction(a) { console.log(`${SIGILS[a.kind] ?? "~"} ${a.id} ${a.text}`); }
+function printAction(a) { console.log(printable(`${SIGILS[a.kind] ?? "~"} ${a.id} ${a.text}`)); }
 function summaryCounts(actions) {
   let safe = 0, confirm = 0, note = 0;
   for (const a of actions) {
@@ -435,7 +465,7 @@ function summaryCounts(actions) {
 
 export async function main(argv = process.argv.slice(2)) {
   let opts;
-  try { opts = parseArgs(argv); } catch (e) { return e.exitCode ?? 1; }
+  try { opts = parseArgs(argv); } catch (e) { console.error(printable(e.message)); return e.exitCode ?? 1; }
   const cmd = opts._[0];
   if (!cmd || !["plan", "apply", "ensure"].includes(cmd)) {
     console.error("usage: herdr-org plan|apply|ensure ...");
@@ -446,21 +476,21 @@ export async function main(argv = process.argv.slice(2)) {
 
   let spec;
   try { spec = loadSpecFromFile(resolveSpecPath(opts)); }
-  catch (e) { console.error(e.message); return e.exitCode ?? 1; }
+  catch (e) { console.error(printable(e.message)); return e.exitCode ?? 1; }
 
   if (cmd === "plan") {
     let result;
     try { result = await plan(spec, host); }
     catch (e) {
       if (e.exitCode === 3) { console.error("Herdr unreachable"); return 3; }
-      console.error(e.message); return e.exitCode ?? 1;
+      console.error(printable(e.message)); return e.exitCode ?? 1;
     }
     const { actions, at } = result;
     if (opts.json) console.log(JSON.stringify({ at, actions }));
     else {
       for (const a of actions) printAction(a);
       const c = summaryCounts(actions);
-      console.log(`Plan: ${c.safe} safe, ${c.confirm} to confirm, ${c.note} note.`);
+      console.log(printable(`Plan: ${c.safe} safe, ${c.confirm} to confirm, ${c.note} note.`));
     }
     return actions.length === 0 ? 0 : 2;
   }
@@ -471,7 +501,7 @@ export async function main(argv = process.argv.slice(2)) {
     catch (e) {
       if (e.exitCode === 3) { console.error("Herdr unreachable"); return 3; }
       if (e.exitCode === 4) { console.error("folders file changed during apply"); return 4; }
-      console.error(e.message); return e.exitCode ?? 1;
+      console.error(printable(e.message)); return e.exitCode ?? 1;
     }
     if (opts.json) console.log(JSON.stringify({ applied: result.applied, remaining: result.remaining }));
     else {
@@ -487,10 +517,10 @@ export async function main(argv = process.argv.slice(2)) {
     catch (e) {
       if (e.exitCode === 3) { console.error("Herdr unreachable"); return 3; }
       if (e.exitCode === 4) { console.error("folders file changed during ensure"); return 4; }
-      console.error(e.message); return e.exitCode ?? 1;
+      console.error(printable(e.message)); return e.exitCode ?? 1;
     }
     if (opts.json) console.log(JSON.stringify(result));
-    else console.log(`ensured ${result.name} -> ${result.id} (${result.folder})`);
+    else console.log(printable(`ensured ${result.name} -> ${result.id} (${result.folder})`));
     return 0;
   }
 

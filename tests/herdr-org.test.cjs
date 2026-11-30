@@ -250,8 +250,7 @@ test("ensure existing, new, filed-elsewhere", async () => {
   const { host: host3, state: state3 } = makeHost({ ls: ls3, folders: folders3 });
   const r3 = await m.ensure({ name: "Work: foo", folder: "Work" }, spec, host3);
   assert.equal(r3.created, false);
-  const lastWrite3 = state3.writes[state3.writes.length - 1];
-  assert.equal(lastWrite3.of.s1, "f2");
+  assert.equal(state3.writes.length, 0);
 });
 
 test("remote spaces ignored", async () => {
@@ -290,6 +289,103 @@ test("ensure fails fast when space.new fails", async () => {
   host.run = () => ({ code: 1, stdout: "", stderr: "nope" });
   await assert.rejects(async () => { await m.ensure({ name: "Work: bar" }, spec, host); }, (e) => e.exitCode === 1);
   assert.equal(state.lsCalls, 1);
+});
+
+test("ensure takes the space id from space.new stdout", async () => {
+  const m = await load();
+  const spec = { folders: [{ name: "Work", prefix: "Work:" }] };
+  const { host, state } = makeHost({ ls: { spaces: [] }, folders: { list: [{ id: "f1", name: "Work", folded: false }], of: {}, at: 1 } });
+  let runs = 0;
+  host.run = () => { runs++; return { code: 0, stdout: JSON.stringify({ space: "sp-new", tab: "tb-1", terminal: "t-1" }), stderr: "" }; };
+  const res = await m.ensure({ name: "Work: bar" }, spec, host);
+  assert.equal(res.id, "sp-new");
+  assert.equal(res.created, true);
+  assert.equal(runs, 1);
+  assert.equal(state.lsCalls, 1);
+  const lastWrite = state.writes[state.writes.length - 1];
+  assert.equal(lastWrite.of["sp-new"], "f1");
+});
+
+test("ensure polling accepts only the requested name and fails when it never appears", async () => {
+  const m = await load();
+  const spec = { folders: [{ name: "Work", prefix: "Work:" }] };
+  const { host } = makeHost({ ls: { spaces: [] }, folders: { list: [{ id: "f1", name: "Work", folded: false }], of: {}, at: 1 } });
+  let calls = 0;
+  host.ls = () => {
+    calls++;
+    if (calls === 1) return { spaces: [] };
+    return { spaces: [
+      { id: "s-other", name: "Work: other", machine: null, folder: "/tmp" },
+      { id: "s-want", name: "Work: want", machine: null, folder: "/tmp" },
+    ] };
+  };
+  host.run = () => ({ code: 0, stdout: "", stderr: "" });
+  const res = await m.ensure({ name: "Work: want" }, spec, host);
+  assert.equal(res.id, "s-want");
+
+  const { host: host2 } = makeHost({ ls: { spaces: [] }, folders: { list: [{ id: "f1", name: "Work", folded: false }], of: {}, at: 1 } });
+  host2.ls = () => ({ spaces: [{ id: "s-other", name: "Work: other", machine: null, folder: "/tmp" }] });
+  host2.run = () => ({ code: 0, stdout: "", stderr: "" });
+  await assert.rejects(async () => { await m.ensure({ name: "Work: want" }, spec, host2); },
+    (e) => e.exitCode === 1 && /did not appear/.test(e.message));
+});
+
+test("no write when nothing changed", async () => {
+  const m = await load();
+  const spec = { folders: [{ name: "Work", prefix: "Work:" }] };
+  const ls = { spaces: [{ id: "s1", name: "Work: foo", machine: null, folder: "/tmp" }] };
+  // apply: the selected file action cannot find its target folder, so list and of stay unchanged
+  const { host, state } = makeHost({ ls, folders: { list: [], of: {}, at: 5 } });
+  const res = await m.apply(spec, host, { only: ["file:s1"] });
+  assert.equal(res.failed.length, 1);
+  assert.equal(state.writes.length, 0);
+  // ensure: already filed in the right folder
+  const { host: host2, state: state2 } = makeHost({ ls, folders: { list: [{ id: "f1", name: "Work", folded: false }], of: { s1: "f1" }, at: 5 } });
+  await m.ensure({ name: "Work: foo" }, spec, host2);
+  assert.equal(state2.writes.length, 0);
+  // ensure: spec folder created but the space stays in another folder
+  const { host: host3, state: state3 } = makeHost({ ls, folders: { list: [{ id: "f2", name: "Side", folded: false }], of: { s1: "f2" }, at: 5 } });
+  const r3 = await m.ensure({ name: "Work: foo", folder: "Work" }, spec, host3);
+  assert.equal(r3.created, false);
+  assert.equal(state3.writes.length, 0);
+});
+
+test("write bumps at past a future stamp", async () => {
+  const m = await load();
+  const spec = { folders: [{ name: "Work", prefix: "Work:" }] };
+  const at = Date.now() + 60000;
+  const ls = { spaces: [{ id: "s1", name: "Work: foo", machine: null, folder: "/tmp" }] };
+  const { host, state } = makeHost({ ls, folders: { list: [], of: {}, at } });
+  await m.apply(spec, host);
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.writes[0].at, at + 1);
+  const { host: host2, state: state2 } = makeHost({ ls, folders: { list: [{ id: "f1", name: "Work", folded: false }], of: {}, at } });
+  await m.ensure({ name: "Work: foo" }, spec, host2);
+  assert.equal(state2.writes.length, 1);
+  assert.equal(state2.writes[0].at, at + 1);
+});
+
+test("spec rejects an empty or whitespace prefix naming the folder", async () => {
+  const m = await load();
+  for (const prefix of ["", "   ", "\t"]) {
+    assert.throws(() => m.validateSpec({ folders: [{ name: "Blank", prefix }] }),
+      (e) => e.exitCode === 1 && /Blank/.test(e.message));
+  }
+});
+
+test("control characters are sanitized in stderr", async () => {
+  const m = await load();
+  const spec = { folders: [{ name: "Work", prefix: "Work:" }] };
+  const ls = { spaces: [{ id: "s1", name: "work: foo", machine: null, folder: "/tmp" }] };
+  const { host } = makeHost({ ls, folders: { list: [{ id: "f1", name: "Work", folded: false }], of: {}, at: 5 } });
+  host.run = () => ({ code: 1, stdout: "", stderr: "bad\u001b[31mrefused\u007f" });
+  const chunks = [];
+  const origWrite = process.stderr.write;
+  process.stderr.write = (chunk) => { chunks.push(String(chunk)); return true; };
+  try { await m.apply(spec, host); } finally { process.stderr.write = origWrite; }
+  const text = chunks.join("");
+  assert.ok(text.includes("bad?[31mrefused?"));
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(text));
 });
 
 test("rule matches mod", async () => {
@@ -349,11 +445,32 @@ test("main CLI plan json exit code, apply, and unreachable", async () => {
   assert.ok(after.at > before.at);
   assert.equal(after.of.dead, undefined);
   assert.equal(after.of.s2, "f1");
+  assert.ok(fs.readFileSync(foldersPath, "utf8").endsWith("\n"));
   const entries = fs.readdirSync(tmpDir);
   assert.ok(!entries.some((e) => e.includes(".tmp-")));
   const doLog = fs.readFileSync(logPath, "utf8");
   assert.ok(doLog.includes("space.rename"));
   assert.ok(doLog.includes("Work: foo"));
+
+  for (const [args, opt] of [
+    [["plan", "--spec"], "--spec"],
+    [["plan", "--spec", "--json"], "--spec"],
+    [["apply", "--only"], "--only"],
+    [["ensure", "--name"], "--name"],
+  ]) {
+    const run = runCli(args);
+    assert.equal(run.status, 1);
+    assert.ok(run.stderr.includes(opt), `stderr for ${args.join(" ")}: ${run.stderr}`);
+  }
+
+  const ctrlLs = JSON.stringify({ spaces: [{ id: "s9", name: "Work: bad\u001b[31m", machine: null, folder: "/tmp" }] });
+  const ctrlRun = runCli(["plan"], { HERDR_APP_LS_JSON: ctrlLs });
+  assert.equal(ctrlRun.status, 2);
+  assert.ok(ctrlRun.stdout.includes("bad?[31m"));
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(ctrlRun.stdout));
+  const ctrlJsonRun = runCli(["plan", "--json"], { HERDR_APP_LS_JSON: ctrlLs });
+  assert.equal(ctrlJsonRun.status, 2);
+  assert.ok(ctrlJsonRun.stdout.includes("\\u001b"));
 
   const missingRun = runCli(["plan", "--json"], { HERDR_APP_LS_STATUS: "1" });
   assert.equal(missingRun.status, 3);

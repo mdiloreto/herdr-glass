@@ -426,6 +426,11 @@ function makeHost(foldersPath) {
       try {
         const raw = readFileSync(foldersPath, "utf8");
         const d = JSON.parse(raw);
+        const notFolders = () => err(`folders file is not a folders file: ${foldersPath}`, 1);
+        if (!d || typeof d !== "object" || Array.isArray(d)) throw notFolders();
+        if (d.list !== undefined && !Array.isArray(d.list)) throw notFolders();
+        if (d.of !== undefined && (!d.of || typeof d.of !== "object" || Array.isArray(d.of))) throw notFolders();
+        if (d.at !== undefined && typeof d.at !== "number") throw notFolders();
         return { list: d.list ?? [], of: d.of ?? {}, at: d.at ?? 0 };
       } catch (e) {
         if (e.code === "ENOENT") return { list: [], of: {}, at: 0 };

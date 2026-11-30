@@ -91,9 +91,11 @@ is not moved and a warning is printed. Otherwise a new space is created and file
 ## Concurrency
 
 `herdr-org` re-checks the folders file's `at` stamp right before it writes and exits 4 if another
-writer changed it. The space-folders mod keeps folders in memory and rereads the file every 15 s, so a
-change made in the sidebar within those seconds can replace what an `apply` wrote; running `apply`
-again redoes it. When `ensure` exits 4 after it created a space, running it again files that space.
+writer changed it. The check sees only writes that reached the file, so a sidebar change the mod has
+not written yet is not detected. Exit 4 means `herdr-org` wrote nothing; when `ensure` exits 4 after it
+created a space, that space stays unfiled until the rerun. The space-folders mod keeps folders in
+memory and rereads the file every 15 s, so a change made in the sidebar within those seconds can
+replace what an `apply` wrote; running `apply` again redoes it.
 
 ## Neutral example
 

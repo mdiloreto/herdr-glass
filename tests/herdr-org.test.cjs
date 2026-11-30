@@ -478,3 +478,116 @@ test("main CLI plan json exit code, apply, and unreachable", async () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
   fs.rmSync(stubDir, { recursive: true, force: true });
 });
+
+test("invalid folders file shapes fail before writing", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-bad-"));
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-stub-"));
+  const stubPath = path.join(stubDir, "herdr-app");
+  fs.writeFileSync(stubPath, [
+    "#!/bin/sh",
+    'if [ "$1" = "ls" ]; then printf \'%s\' "$HERDR_APP_LS_JSON"; exit 0; fi',
+    "exit 0",
+    "",
+  ].join("\n"));
+  fs.chmodSync(stubPath, 0o755);
+  const specPath = path.join(tmpDir, "spec.json");
+  fs.writeFileSync(specPath, JSON.stringify({ folders: [{ name: "Work", prefix: "Work:" }] }));
+  const binPath = path.join(__dirname, "..", "bin", "herdr-org");
+  const lsJson = JSON.stringify({ spaces: [{ id: "s1", name: "Work: foo", machine: null, folder: "/tmp" }] });
+  for (const [label, body] of [
+    ["array", "[]"],
+    ["null", "null"],
+    ["list", JSON.stringify({ list: {} })],
+  ]) {
+    const foldersPath = path.join(tmpDir, `${label}.json`);
+    fs.writeFileSync(foldersPath, body);
+    const env = {
+      ...process.env,
+      PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+      HERDR_ORG_SPEC: specPath,
+      HERDR_SPACE_FOLDERS: foldersPath,
+      HERDR_APP_LS_JSON: lsJson,
+    };
+    for (const cmd of ["plan", "apply"]) {
+      const run = spawnSync(binPath, [cmd], { env, encoding: "utf8" });
+      assert.equal(run.status, 1, `${cmd} ${label}: ${run.stderr}`);
+      assert.ok(run.stderr.includes(foldersPath), `${cmd} ${label}: ${run.stderr}`);
+      assert.ok(run.stderr.includes("not a folders file"), `${cmd} ${label}: ${run.stderr}`);
+      assert.equal(fs.readFileSync(foldersPath, "utf8"), body);
+    }
+  }
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(stubDir, { recursive: true, force: true });
+});
+
+test("a folders path that is a directory fails without leaving a temp file", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-wfail-"));
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-stub-"));
+  const stubPath = path.join(stubDir, "herdr-app");
+  fs.writeFileSync(stubPath, [
+    "#!/bin/sh",
+    'if [ "$1" = "ls" ]; then printf \'%s\' "$HERDR_APP_LS_JSON"; exit 0; fi',
+    "exit 0",
+    "",
+  ].join("\n"));
+  fs.chmodSync(stubPath, 0o755);
+  const specPath = path.join(tmpDir, "spec.json");
+  fs.writeFileSync(specPath, JSON.stringify({ folders: [{ name: "Work", prefix: "Work:" }] }));
+  const foldersPath = path.join(tmpDir, "folders-dir");
+  fs.mkdirSync(foldersPath);
+  const env = {
+    ...process.env,
+    PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+    HERDR_ORG_SPEC: specPath,
+    HERDR_SPACE_FOLDERS: foldersPath,
+    HERDR_APP_LS_JSON: JSON.stringify({ spaces: [{ id: "s1", name: "Work: foo", machine: null, folder: "/tmp" }] }),
+  };
+  const binPath = path.join(__dirname, "..", "bin", "herdr-org");
+  const run = spawnSync(binPath, ["apply"], { env, encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.ok(!fs.readdirSync(tmpDir).some((e) => e.includes(".tmp-")));
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(stubDir, { recursive: true, force: true });
+});
+
+test("writeFolders removes its temp file when the rename fails", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-rfail-"));
+  const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "ho-stub-"));
+  const stubPath = path.join(stubDir, "herdr-app");
+  fs.writeFileSync(stubPath, [
+    "#!/bin/sh",
+    'if [ "$1" = "ls" ]; then printf \'%s\' "$HERDR_APP_LS_JSON"; exit 0; fi',
+    "exit 0",
+    "",
+  ].join("\n"));
+  fs.chmodSync(stubPath, 0o755);
+  const preload = path.join(tmpDir, "fail-rename.cjs");
+  fs.writeFileSync(preload, [
+    'const fs = require("node:fs");',
+    "const orig = fs.renameSync;",
+    'fs.renameSync = (from, to) => { if (String(to) === process.env.HERDR_FAIL_RENAME) { const e = new Error("rename refused"); e.code = "EIO"; throw e; } return orig(from, to); };',
+    "",
+  ].join("\n"));
+  const specPath = path.join(tmpDir, "spec.json");
+  fs.writeFileSync(specPath, JSON.stringify({ folders: [{ name: "Work", prefix: "Work:" }] }));
+  const foldersPath = path.join(tmpDir, "folders.json");
+  const before = JSON.stringify({ list: [], of: {}, at: 1 });
+  fs.writeFileSync(foldersPath, before);
+  const env = {
+    ...process.env,
+    PATH: `${stubDir}:${process.env.PATH ?? ""}`,
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require ${preload}`.trim(),
+    HERDR_ORG_SPEC: specPath,
+    HERDR_SPACE_FOLDERS: foldersPath,
+    HERDR_FAIL_RENAME: foldersPath,
+    HERDR_APP_LS_JSON: JSON.stringify({ spaces: [{ id: "s1", name: "Work: foo", machine: null, folder: "/tmp" }] }),
+  };
+  const binPath = path.join(__dirname, "..", "bin", "herdr-org");
+  const run = spawnSync(binPath, ["apply"], { env, encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.ok(run.stderr.includes("rename refused"), run.stderr);
+  assert.ok(!fs.readdirSync(tmpDir).some((e) => e.includes(".tmp-")));
+  assert.equal(fs.readFileSync(foldersPath, "utf8"), before);
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  fs.rmSync(stubDir, { recursive: true, force: true });
+});

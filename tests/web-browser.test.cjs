@@ -504,6 +504,23 @@ test("handleLink uses a future arm to open a public URL in terminal-browser", as
   assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
 });
 
+test("handleLink passes hosts that only look like loopback when unarmed", async () => {
+  const state = install();
+  for (const raw of ["http://localhost.evil.com/", "http://localhost@evil.com/", "http://127.0.0.1.evil.com/"]) {
+    assert.equal(await handleLink({ link: { kind: "url", raw }, source: { pane: "pane-term", machine: null, tab: "tab-1" } }), "pass", raw);
+  }
+  assert.deepEqual(state.runs, []);
+});
+
+test("a loopback click while armed uses the arm up", async () => {
+  const state = install({ shared: { "web-browser.armed-until": Date.now() + 10000 } });
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "http://localhost:3000/" },
+    source: { pane: "pane-term", machine: null, tab: "tab-1" },
+  }), "handled");
+  assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
+});
+
 test("handleLink passes a public URL when the arm is in the past", async () => {
   const state = install({ shared: () => Date.now() - 1000 });
   assert.equal(await handleLink({

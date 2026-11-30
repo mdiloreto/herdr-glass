@@ -8,15 +8,10 @@ export async function handleLink({ link, source }) {
   if (link?.kind !== "url") return "pass";
   if (!source?.pane || !panes().some((p) => p.pane === source.pane)) return "pass";
   const raw = link.raw ?? "";
-  if (LOOPBACK.test(raw)) {
-    await openUrl({ url: raw, machine: source.machine, pane: source.pane, tab: source.tab });
-    return "handled";
-  }
   const armedUntil = shared(ARMED_KEY);
-  if (typeof armedUntil === "number" && armedUntil > Date.now()) {
-    setShared(ARMED_KEY, 0);
-    await openUrl({ url: raw, machine: source.machine, pane: source.pane, tab: source.tab });
-    return "handled";
-  }
-  return "pass";
+  const armed = typeof armedUntil === "number" && armedUntil > Date.now();
+  if (!armed && !LOOPBACK.test(raw)) return "pass";
+  if (armed) setShared(ARMED_KEY, 0);
+  await openUrl({ url: raw, machine: source.machine, pane: source.pane, tab: source.tab });
+  return "handled";
 }

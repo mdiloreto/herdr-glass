@@ -12,7 +12,7 @@ const LOG = ".local/state/herdr-tab-cleanup.log";
 
 // tabs: [{ id, name, named, space }]; emptyIds: Set of tab ids that are empty now;
 // stale: { tabId: { since, checked, base, named } }; tabCountBySpace: { spaceId: n }.
-export function planCleanup({ tabs, emptyIds, stale, now, focusedTab, tabCountBySpace }) {
+export function planCleanup({ tabs, emptyIds, stale, now, focusedTab, tabCountBySpace, staleMs = STALE_MS, maxUncheckedMs = MAX_UNCHECKED_MS }) {
   const byId = new Map(tabs.map((t) => [t.id, t]));
   const counts = { ...tabCountBySpace };
   const plan = { mark: [], unmark: [], close: [], reset: [], drop: [] };
@@ -23,9 +23,9 @@ export function planCleanup({ tabs, emptyIds, stale, now, focusedTab, tabCountBy
     else if (!emptyIds.has(id) || tab.name !== entry.base + STALE_SUFFIX) {
       // Used again, or a person renamed it: give the name back only if it is still ours.
       plan.unmark.push({ id, base: entry.base, named: entry.named !== false, rename: tab.name === entry.base + STALE_SUFFIX });
-    } else if (now - (entry.checked ?? 0) > MAX_UNCHECKED_MS) {
+    } else if (now - (entry.checked ?? 0) > maxUncheckedMs) {
       plan.reset.push(id);
-    } else if (entry.since + STALE_MS <= now && counts[tab.space] > 1 && id !== focusedTab) {
+    } else if (entry.since + staleMs <= now && counts[tab.space] > 1 && id !== focusedTab) {
       plan.close.push(id);
       counts[tab.space]--;
     }
@@ -75,6 +75,8 @@ export function screenIsEmpty(result) {
 // started this run was replaced, which ends the run before any side effect.
 // Returns { notEmpty }: quiet tabs whose screens showed use, so naming may take them.
 export async function runCleanup(env) {
+  const staleMs = env.staleMs ?? STALE_MS;
+  const maxUncheckedMs = 3 * (env.checkEveryMs ?? CLEANUP_EVERY_MS);
   const byAddress = new Map(env.terminals().map((t) => [t.address, t]));
   const spaces = env.spaces().filter((s) => s.machine == null);
   const allPanes = env.panes();
@@ -99,7 +101,7 @@ export async function runCleanup(env) {
   const stale = env.shared(STALE_KEY) ?? {};
   const now = env.now();
   const tabCountBySpace = Object.fromEntries(spaces.map((s) => [s.id, s.tabs.length]));
-  const plan = planCleanup({ tabs, emptyIds, stale, now, focusedTab: env.focused()?.tab ?? null, tabCountBySpace });
+  const plan = planCleanup({ tabs, emptyIds, stale, now, focusedTab: env.focused()?.tab ?? null, tabCountBySpace, staleMs, maxUncheckedMs });
 
   // Current tabs and whether one may be closed now; read synchronously each time.
   const freshTab = (id) => {
@@ -167,7 +169,8 @@ export async function runCleanup(env) {
 }
 
 async function appendLog(env, line) {
-  const path = `${env.home()}/${LOG}`;
+  const logPath = env.logPath || LOG;
+  const path = logPath.startsWith("/") ? logPath : `${env.home()}/${logPath}`;
   const old = await env.readTextFile(path);
   await env.writeTextFile(path, (old ?? "") + line, old);
 }

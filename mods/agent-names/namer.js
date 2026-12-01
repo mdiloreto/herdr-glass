@@ -244,7 +244,8 @@ class NoName extends Error {}
 export function createNamer(env) {
   const failedUntil = new Map(); // namer or model id -> ms until it is tried again
   let rules = null;
-  const dir = () => `${env.appHome()}/mods/agent-names/namer`;
+  const dir = () => `${env.modDir()}/namer`;
+  const config = () => env.config?.() ?? {};
 
   // after(result) runs on every finished process, ahead of the checks; it must not throw.
   async function run(command, args, timeout, parse, { after, on } = {}) {
@@ -279,7 +280,7 @@ export function createNamer(env) {
   const agy = (prompt) =>
     run(
       "env",
-      [...AGY_ENV, "agy", "--agent", "tab-namer", "--model", AGY_MODEL, "--disable-slash-commands", "--print-timeout", "40s",
+      [...AGY_ENV, "agy", "--agent", "tab-namer", "--model", config().agy_model || AGY_MODEL, "--disable-slash-commands", "--print-timeout", "40s",
         "--output-format", "json", "-p", prompt],
       45000,
       parseAgyOrFail,
@@ -290,7 +291,9 @@ export function createNamer(env) {
   const cool = (id) => failedUntil.set(id, env.now() + MODEL_FAILED_MS);
 
   async function freeModels() {
-    const text = await env.readTextFile(`${env.home()}/.local/state/hierarchical-implementation/free-models.json`);
+    const file = config().opencode_free_models_file || ".local/state/hierarchical-implementation/free-models.json";
+    const path = file.startsWith("/") ? file : `${env.home()}/${file}`;
+    const text = await env.readTextFile(path);
     const models = JSON.parse(text ?? "{}").models ?? {};
     const nowSec = env.now() / 1000;
     return Object.entries(models)
@@ -301,7 +304,9 @@ export function createNamer(env) {
   }
 
   async function opencode(prompt) {
-    for (const model of await freeModels()) {
+    const configured = config().opencode_models ?? [];
+    const models = configured.length ? configured.filter((id) => id && !cooling(id)) : await freeModels();
+    for (const model of models) {
       try {
         return await run("env", [...OPENCODE_ENV(dir()), "opencode", "run", "--standalone", "--agent", "tab-namer",
           "--title", "tab-namer", "-m", model, "--format", "json", prompt], 40000, parseOpencode);
@@ -319,7 +324,7 @@ export function createNamer(env) {
       "claude",
       ["-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-chrome", "--no-session-persistence",
         "--setting-sources", "", "--settings", '{"disableAllHooks":true}',
-        "--model", "haiku", "--output-format", "json",
+        "--model", config().claude_model || "haiku", "--output-format", "json",
         "--system-prompt", rules, prompt],
       45000,
       parseClaude,
@@ -328,10 +333,13 @@ export function createNamer(env) {
   }
 
   const chain = [["agy", agy], ["opencode", opencode], ["claude", claude]];
+  const namers = Object.fromEntries(chain);
 
   // fallback: the rule namer's result, computed by the caller from the same info.
   return async function inferName(prompt, fallback, { on } = {}) {
-    for (const [by, namer] of chain) {
+    const order = (config().namers ?? chain.map(([by]) => by)).filter((by) => Object.hasOwn(namers, by));
+    for (const by of order) {
+      const namer = namers[by];
       if (cooling(by)) continue;
       try {
         return { name: await namer(prompt), by };
@@ -341,7 +349,7 @@ export function createNamer(env) {
         if (!(e instanceof NoName) && by !== "opencode") cool(by);
       }
     }
-    if (on) {
+    if (on && order.length) {
       const by = `${on}:claude`;
       if (!cooling(by)) {
         try {

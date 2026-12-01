@@ -103,5 +103,13 @@
     "paths": {
       "mods/vitals": "vitals/mods/vitals"
     }
+  },
+  {
+    "repo": "mdiloreto/herdr-agent-names",
+    "commit": "b147c3343e77bf9d560f3f042bd1f6e91a4742fb",
+    "license": "MIT",
+    "paths": {
+      "mods/agent-names": "mods/agent-names"
+    }
   }
 ]

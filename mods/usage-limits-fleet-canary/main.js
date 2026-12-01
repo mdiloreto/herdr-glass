@@ -11,7 +11,7 @@ import { NEVER_FETCHED, crashedState, fetchedState } from "./lib/fetch-state.js"
 import { statusBar } from "./ui/bar.js";
 import { limitsPanel } from "./ui/panel.js";
 import { settingsPanel } from "./ui/settings.js";
-import { fleetBar } from "./fleet/model.js";
+import { fleetBar, localMeter } from "./fleet/model.js";
 import { RESOURCES_KEY } from "./fleet/resources.js";
 import { focusScope } from "./fleet/selection.js";
 import { createIdentity } from "./fleet/identity.js";
@@ -243,8 +243,11 @@ export default class UsageLimits extends View {
     this.detailsOpen = null;
     const model = barModel(st, prefs, now);
     const room = this.width ? this.width - BAR_PADDING_W - sessionNumbersWidth(numbers) : Infinity;
+    const density = chooseDensity(model, room, prefs.showBars);
+    const meter = localMeter(model, shared(RESOURCES_KEY), now, room, density, prefs.showBars,
+      this.identity?.snapshot()?.localName ?? "Local");
     return statusBar({
-      ...common, model, numbers, density: chooseDensity(model, room, prefs.showBars), panel: this.drawPanel(t, prefs, null, st, now),
+      ...common, model, numbers, density, meter, panel: this.drawPanel(t, prefs, null, st, now),
     }, t);
   }
 }

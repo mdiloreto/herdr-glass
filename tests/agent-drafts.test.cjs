@@ -117,10 +117,11 @@ test("promotes draft rows into idle slots and enables the feature in both Glass 
   }
 });
 
-test("uses the existing idle ring for accent and draft colors with an opt-out", async () => {
+test("keeps the existing idle ring and gives drafts the accent ring, with an opt-out", async () => {
   const { idleRingColor } = await helpers;
-  const theme = { accent: "#89b4fa", muted: "#a6adc8" };
-  assert.equal(idleRingColor(theme, true, false, "border"), theme.accent);
-  assert.equal(idleRingColor(theme, true, true, "border"), theme.muted);
+  const theme = { accent: "#89b4fa" };
+  assert.equal(idleRingColor(theme, true, false, "border"), "border");
+  assert.equal(idleRingColor(theme, true, true, "border"), theme.accent);
   assert.equal(idleRingColor(theme, false, false, "border"), "border");
+  assert.equal(idleRingColor(theme, false, true, "border"), "border");
 });

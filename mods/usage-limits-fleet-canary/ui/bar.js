@@ -106,8 +106,15 @@ export function statusBar(bar, t) {
     .bg(t.chrome).when(bar.border !== false, (e) => e.border_t(1).border_color(t.border)).text_size(11.8).text_color(t.muted)
     .on_size_change(bar.onResize);
   if (bar.fleet) return root.child(fleetTrigger(bar, t));
-  return root
-    .child(HoverCard.new("ul-panel").anchor("bottom_right").open_delay(PANEL_OPEN_DELAY_MS).close_delay(PANEL_CLOSE_DELAY_MS)
-      .trigger(limitsTrigger(bar, t))
-      .content(bar.panel));
+  const card = HoverCard.new("ul-panel").anchor("bottom_right").open_delay(PANEL_OPEN_DELAY_MS).close_delay(PANEL_CLOSE_DELAY_MS)
+    .trigger(limitsTrigger(bar, t))
+    .content(bar.panel);
+  if (!bar.meter) return root.child(card);
+  // The Local-only bar's meter is on a left side, so it is the one that clips; the quota side stays as it
+  // is, on the right, with its own hover card.
+  const left = h_flex().id("ul-left").gap(8).items_center().flex_1().min_w(0).overflow_hidden()
+    .children(bar.meter.meters.map((meter, i) => resourcePill(`ul-resources-${i}`, meter, bar.meter.meterDensity, t)));
+  const right = h_flex().id("ul-right").gap(8).items_center().flex_none().child(card);
+  return root.child(h_flex().id("ul-local").gap(8).items_center().justify_end().w_full().min_w(0)
+    .child(left).child(right));
 }

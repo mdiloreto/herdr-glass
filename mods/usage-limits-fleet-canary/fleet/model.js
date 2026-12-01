@@ -145,6 +145,8 @@ const labelWidth = (label) => Math.ceil(7.5 * label.length + 8);
 export const hostChip = (host) => host.chip ?? host.label;
 // Between two machines: the 1px divider and the gap on each side of it.
 const HOST_GAP_W = 17;
+// Between the two sides of the Local-only bar.
+const SIDE_GAP_W = 8;
 const hostWidth = (host, density) => labelWidth(hostChip(host)) + host.groups.reduce((sum, g) =>
   sum + groupWidth(g, density) + (g.mark == null ? 0 : 16), 0);
 const hostsWidth = (hosts, density) => hosts.reduce((sum, host) =>
@@ -182,6 +184,18 @@ function withMeters(layout, resources, width, showBars) {
 export function fleetBar({ groups, resources }, width, numbers, showBars) {
   const layout = quotaLayout(groups, width, numbers, showBars);
   return layout.labels || !resources ? layout : withMeters(layout, resources, width, showBars);
+}
+
+// The Local-only bar's one meter: this computer's current reading, in the width the quota side leaves
+// over, so a reading never changes that layout. Same density steps as withMeters.
+export function localMeter(model, resources, now, room, density, showBars, name = "Local") {
+  const segments = resourcePills(resources, now).get(null);
+  if (!segments) return null;
+  const meter = { name, label: null, segments };
+  const space = room - model.groups.reduce((sum, g) => sum + groupWidth(g, density), 0) - SIDE_GAP_W;
+  const densities = showBars ? [DENSITY.FULL, DENSITY.NO_BARS, DENSITY.NO_LABELS] : [DENSITY.NO_BARS, DENSITY.NO_LABELS];
+  const meterDensity = densities.find((d) => meterWidth(meter, d) <= space);
+  return meterDensity === undefined ? null : { meters: [meter], meterDensity };
 }
 
 function quotaLayout(groups, width, numbers, showBars) {

@@ -1,1 +1,26 @@
-{ "place": "none", "title": "Agent names" }
+{
+  "place": "none",
+  "title": "Agent names",
+  "settings": {
+    "pane_heads": {
+      "enabled": true
+    },
+    "tabs": {
+      "enabled": true,
+      "remote": true,
+      "read_screen": true,
+      "rename_window": "10m",
+      "namers": ["agy", "opencode", "claude"],
+      "claude_model": "haiku",
+      "agy_model": "gemini-3.8-flash-low",
+      "opencode_models": [],
+      "opencode_free_models_file": ".local/state/hierarchical-implementation/free-models.json"
+    },
+    "cleanup": {
+      "enabled": true,
+      "stale_after": "24h",
+      "check_every": "5m",
+      "log_path": ".local/state/herdr-tab-cleanup.log"
+    }
+  }
+}

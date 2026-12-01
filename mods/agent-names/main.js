@@ -14,7 +14,8 @@ import {
   readTextFile, writeTextFile, checking,
 } from "herdr";
 import { buildPrompt, createNamer, extractScreenExcerpt, ruleName, typedName } from "./namer.js";
-import { CLEANUP_EVERY_MS, isQuiet, runCleanup, STALE_KEY, STALE_SUFFIX } from "./cleanup.js";
+import { CLEANUP_EVERY_MS, isQuiet, runCleanup, STALE_KEY, STALE_MS, STALE_SUFFIX } from "./cleanup.js";
+import { cloneDefaults, loadModSettings, parseDuration } from "./settings.js";
 
 const OWNED_TABS = "agent-names.tabs";
 const TYPED_TABS = "agent-names.typed";
@@ -152,13 +153,45 @@ export default class AgentNames extends View {
     this.homes = new Map();
     this.busy = false;
     this.cleaning = false;
+    this.settings = cloneDefaults();
+    this.loaded = false; // nothing is named or published until mod.json settings are in
+    this.modDir = `${appHome()}/mods/agent-names`;
+    this.lastCleanupAt = Date.now();
     if (checking()) return;
     this.inferName = createNamer({
-      exec, home, appHome, readTextFile, now: () => Date.now(), log: (m) => console.log(`agent-names: ${m}`),
+      exec,
+      home,
+      modDir: () => this.modDir,
+      config: () => this.settings.tabs,
+      readTextFile,
+      now: () => Date.now(),
+      log: (m) => console.log(`agent-names: ${m}`),
     });
-    cx.timer.every(QUEUE_POLL_MS, (cx) => this.drainQueue(cx));
-    cx.timer.every(CLEANUP_EVERY_MS, (cx) => this.cleanup(cx));
-    this.cleanup(cx);
+    cx.spawn(async (cx) => {
+      try {
+        const { modDir, settings, problems } = await loadModSettings({
+          readTextFile,
+          appHome,
+          metaUrl: import.meta.url,
+        });
+        this.modDir = modDir;
+        this.settings = settings;
+        for (const problem of problems) console.log(`agent-names: ${problem}`);
+      } catch (e) {
+        console.log(`agent-names: settings not loaded, using defaults: ${e?.message ?? e}`);
+      } finally {
+        this.loaded = true;
+      }
+      if (this.settings.cleanup.enabled) this.cleanup(cx);
+      cx.notify();
+    });
+    cx.timer.every(QUEUE_POLL_MS, (cx) => {
+      this.drainQueue(cx);
+      if (this.settings.cleanup.enabled) {
+        const every = Math.max(QUEUE_POLL_MS, parseDuration(this.settings.cleanup.check_every, CLEANUP_EVERY_MS));
+        if (Date.now() - this.lastCleanupAt >= every) this.cleanup(cx);
+      }
+    });
   }
 
   homeFor(address, cx) {
@@ -188,8 +221,12 @@ export default class AgentNames extends View {
   render(cx) {
     const labels = new Map(terminals().map((t) => [t.address, t.labels ?? {}]));
     const every = panes();
-    this.syncPaneHeads(every.filter((p) => p.terminal), labels, cx);
-    this.syncTabNames(every, labels, cx);
+    if (this.loaded && this.settings.pane_heads.enabled) {
+      this.syncPaneHeads(every.filter((p) => p.terminal), labels, cx);
+    }
+    if (this.loaded && this.settings.tabs.enabled) {
+      this.syncTabNames(every, labels, cx);
+    }
     return div().id("agent-names").size(0);
   }
 
@@ -258,6 +295,7 @@ export default class AgentNames extends View {
     // Before terminals load a prompt would lack session and step, and name the tab from that.
     if (!spaceList.some((s) => s.tabs.length) || !every.some((p) => p.terminal) || !tlist.length) return;
     const now = Date.now();
+    const renameWindowMs = parseDuration(this.settings.tabs.rename_window, RENAME_WINDOW_MS);
     const owned = shared(OWNED_TABS) ?? {};
     const typed = shared(TYPED_TABS) ?? {};
     const stale = shared(STALE_KEY) ?? {};
@@ -271,6 +309,7 @@ export default class AgentNames extends View {
     const nextNamed = keep(named);
 
     for (const space of spaceList) {
+      if (space.machine != null && !this.settings.tabs.remote) continue;
       for (const tab of space.tabs) {
         const pending = this.pending.get(tab.id);
         if (pending && tab.name === pending) {
@@ -310,7 +349,7 @@ export default class AgentNames extends View {
         }
         // Non-shell agent panes with no session, title, or step fall back to reading their screen.
         const screenPanes = [];
-        for (let i = 0; i < mine.length && screenPanes.length < 2; i++) {
+        for (let i = 0; this.settings.tabs.read_screen && i < mine.length && screenPanes.length < 2; i++) {
           const p = mine[i];
           const pi = info.panes[i];
           if (!pi.shell && (p.program?.agent || p.status != null) && !pi.session && !pi.title && !pi.step) {
@@ -325,7 +364,7 @@ export default class AgentNames extends View {
           : prompt;
         const last = nextNamed[tab.id];
         const genericName = !nextTyped[tab.id] && mine.some((p) => p.program?.name === tab.name);
-        if (last && (fp === last.fp || (!genericName && now - last.at < RENAME_WINDOW_MS))) {
+        if (last && (fp === last.fp || (!genericName && now - last.at < renameWindowMs))) {
           this.queue.delete(tab.id);
           continue;
         }
@@ -407,12 +446,16 @@ export default class AgentNames extends View {
   }
 
   cleanup(cx) {
-    if (this.cleaning) return;
+    if (this.cleaning || !this.settings.cleanup.enabled) return;
     this.cleaning = true;
+    this.lastCleanupAt = Date.now();
     cx.spawn(async (cx) => {
       try {
         const { notEmpty } = await runCleanup({
           spaces, panes, terminals, focused, shared, setShared, run, hc, home, readTextFile, writeTextFile,
+          staleMs: parseDuration(this.settings.cleanup.stale_after, STALE_MS),
+          checkEveryMs: Math.max(QUEUE_POLL_MS, parseDuration(this.settings.cleanup.check_every, CLEANUP_EVERY_MS)),
+          logPath: this.settings.cleanup.log_path,
           rename: (id, name) => this.rename(id, name),
           now: () => Date.now(),
           log: (m) => console.log(`agent-names: ${m}`),

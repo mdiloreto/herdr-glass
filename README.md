@@ -148,6 +148,8 @@ Every tool it tries receives the text, even if its answer is not used, and passe
 
 **Tab cleanup.** The mod marks unused shell tabs on this machine (shells showing only their prompt) `· stale`, whether or not you named them. It closes them after 24 hours in a row with one of those layouts running, never the focused tab or a space's last one; a break of more than 15 minutes starts the count again. It logs closed tabs to `~/.local/state/herdr-tab-cleanup.log`.
 
+**Settings.** The times, tools and paths above are the defaults of the `settings` block in `mods/agent-names/mod.json`, documented in [herdr-agent-names](https://github.com/mdiloreto/herdr-agent-names#configuration-modjson). `tabs.enabled`, `pane_heads.enabled` and `cleanup.enabled` each turn off one part. `tabs.namers` picks the tools, and `tabs.read_screen` stops the screen reads. That file belongs to the pack. After you edit it, the installer reports the mod as edited locally and stops updating it. With `--link`, the edit is a local change in the pack's checkout.
+
 **To turn it off**, which also stops the cleanup and the session titles in pane headers, run this with the layout shown, then restart Herdr App:
 
 ```bash

@@ -18,7 +18,7 @@ const CODEX_PLACEHOLDERS = new Set([
 
 export function idleRingColor(theme, showDrafts, draft, fallback) {
   if (!showDrafts) return fallback;
-  return draft ? theme.muted : theme.accent;
+  return draft ? theme.accent : fallback;
 }
 
 function kind(agent) {

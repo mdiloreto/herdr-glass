@@ -6,8 +6,9 @@
 
 import { STALE_SUFFIX } from "./cleanup.js";
 
-export const MAX_NAME = 32;
-const MAX_REPLY_LINE = 40;
+export const MAX_NAME = 36;
+const MAX_REPLY_LINE = 48;
+export const ROLE_GLYPHS = { coordinator: "◈", driver: "↳", unit: "·" };
 const FREE_MODELS_TRIED = 2;
 const MODEL_FAILED_MS = 60 * 60 * 1000;
 const FIELD_MAX = 200;
@@ -129,9 +130,191 @@ function flat(v, max = FIELD_MAX) {
   return cut(String(v).replace(/\s+/g, " ").trim(), max).replaceAll("@", "＠");
 }
 
-// info: { space, typed, panes: [{ program, shell, status, session, step, screen, folder, folderName, branch, title }] }
+const ACRONYMS = new Set("API CI UI CLI SSH DNS APM PDF UTN ISW JPDM AGC ARCA GYM ISP WA WP RTK PR PRs".split(" "));
+const ROLE_GLYPH_RE = /^[◈↳·]\s*/;
+function machineOf(term) {
+  if (term?.machine != null || term?.machine_id != null) return String(term.machine ?? term.machine_id);
+  const match = /^([^/:]+)[/:]/.exec(term?.address ?? "");
+  return match?.[1] ?? "";
+}
+
+function addressPart(address, machine) {
+  if (typeof address !== "string") return "";
+  return machine && (address.startsWith(`${machine}/`) || address.startsWith(`${machine}:`))
+    ? address.slice(machine.length + 1)
+    : address;
+}
+
+function referenceParts(ref) {
+  const value = typeof ref === "string" ? ref : ref?.address ?? ref?.terminal ?? ref?.id ?? "";
+  const explicitMachine = ref && typeof ref === "object" ? ref.machine ?? ref.machine_id : null;
+  const match = /^([^/:]+)[/:](.*)$/.exec(value);
+  return {
+    address: match?.[2] ?? value,
+    machine: match?.[1] ?? (explicitMachine != null ? String(explicitMachine) : ""),
+  };
+}
+
+function resolveTerminalReference(ref, owner, allTerminals) {
+  const parts = referenceParts(ref);
+  if (!parts.address) return null;
+  const machine = parts.machine || machineOf(owner);
+  const candidates = allTerminals.filter((candidate) =>
+    machineOf(candidate) === machine &&
+    addressPart(candidate.address, machineOf(candidate)) === parts.address);
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1 || parts.machine || machine) return null;
+  const exact = allTerminals.filter((candidate) => candidate.address === parts.address);
+  return exact.length === 1 ? exact[0] : null;
+}
+
+function sameTerminal(a, b) {
+  return machineOf(a) === machineOf(b) &&
+    addressPart(a?.address, machineOf(a)) === addressPart(b?.address, machineOf(b));
+}
+
+function qualifiedAddress(term) {
+  const machine = machineOf(term);
+  const address = addressPart(term?.address, machine);
+  return machine ? `${machine}/${address}` : address;
+}
+
+export function resolvePaneTerminal(pane, space, allTerminals) {
+  const address = pane?.terminal;
+  const machine = pane?.machine ?? pane?.machine_id ?? space?.machine ?? space?.machine_id;
+  return resolveTerminalReference({ address, machine }, { address, machine }, allTerminals);
+}
+
+export function homeMachineForPane(pane, space) {
+  const address = pane?.terminal;
+  const qualified = /^([^/:]+)[/:]/.exec(address ?? "");
+  if (qualified) return qualified[1];
+  const machine = pane?.machine ?? pane?.machine_id ?? space?.machine ?? space?.machine_id;
+  return machine ? String(machine) : null;
+}
+
+export function paneTerminalInfo(pane, space, allTerminals) {
+  const terminal = resolvePaneTerminal(pane, space, allTerminals);
+  return {
+    terminal,
+    role: terminal
+      ? detectTerminalRole(terminal, allTerminals)
+      : { role: null, coordinator: null, childCount: 0, laneName: null, laneState: null, laneNote: null },
+  };
+}
+
+export function detectTerminalRole(term, allTerminals) {
+  const labels = term.labels ?? {};
+  const laneOf = labels.lane_of || null;
+  const parent = term.parent || null;
+  const coordinatorTerm = resolveTerminalReference(laneOf ?? parent, term, allTerminals);
+  const children = allTerminals.filter((other) => {
+    if (sameTerminal(other, term)) return false;
+    const ref = other.labels?.lane_of || other.parent;
+    const parentTerm = resolveTerminalReference(ref, other, allTerminals);
+    return parentTerm != null && sameTerminal(parentTerm, term);
+  });
+  const result = { role: null, coordinator: coordinatorTerm ? qualifiedAddress(coordinatorTerm) : null, childCount: 0, laneName: labels.lane_name ?? null,
+    laneState: labels.lane_state ?? null, laneNote: labels.lane_note ?? null };
+  if (labels.lane_mode === "unit") result.role = "unit";
+  else if (labels.lane_mode === "driver" || laneOf || parent) result.role = "driver";
+  else if (children.length) {
+    result.role = "coordinator";
+    result.childCount = children.length;
+  } else if (["agent.title", "session.title", "claude.title", "agy.title"]
+    .some((key) => /\bcoord(?:inador|inator)?\b/i.test(labels[key] ?? ""))) result.role = "coordinator";
+  return result;
+}
+
+export function detectTabRole(paneInfos) {
+  for (const role of ["coordinator", "driver", "unit"]) if (paneInfos.some((pane) => pane.role === role)) return role;
+  return null;
+}
+
+export function rolePrefixChanged(name, role, humanOwned = false) {
+  if (humanOwned) return false;
+  const current = ROLE_GLYPH_RE.exec(name)?.[0]?.trim() ?? null;
+  const expected = ROLE_GLYPHS[role] ?? null;
+  return current !== expected;
+}
+
+export function shouldSkipNaming({ last, fp, genericName, now, windowMs }) {
+  if (!last) return false;
+  if (fp === last.fp) return true;
+  return !genericName && now - last.at < windowMs;
+}
+
+export function shouldKeepTypedTabName(info) {
+  return Boolean(info.typed && !info.typed.endsWith(STALE_SUFFIX) &&
+    info.panes.every((pane) => pane.shell && !pane.session && !pane.step));
+}
+
+export function canApplyInferredName(tab, name, stale) {
+  return Boolean(tab && name && !stale && !tab.name.endsWith(STALE_SUFFIX));
+}
+
+export function extractAnchor(text) {
+  if (typeof text !== "string") return null;
+  const ticket = /\b([A-Za-z]{2,6}-\d+)\b/.exec(text);
+  const pr = /\bpr\s*#?\s*(\d+)\b/i.exec(text);
+  if (!ticket) return pr ? `PR#${pr[1]}` : null;
+  if (!pr || ticket.index < pr.index) return ticket[1].toUpperCase();
+  return `PR#${pr[1]}`;
+}
+
+export function formatTabName(raw, role = null) {
+  if (typeof raw !== "string") return "";
+  let text = sanitize(raw).replace(/^(?:[◈↳·]\s*)+/, "").trim();
+  text = text.replace(/\bpr\s*#?\s*(\d+)\b/gi, "PR#$1").replace(/\b([a-z]{2,6})-(\d+)\b/gi, (_, p, n) => `${p.toUpperCase()}-${n}`);
+  const title = text.split(/\s+/).map((word) => word.split("-").map((part) => {
+    if (!part) return part;
+    if (ACRONYMS.has(part.toUpperCase()) || part.toLowerCase() === "prs") return part.toUpperCase() === "PRS" ? "PRs" : part.toUpperCase();
+    if (/^(?:[A-Z0-9]{2,}|[A-Za-z]\d+[A-Za-z0-9]*)$/.test(part)) return part.toUpperCase();
+    const lower = part.toLowerCase();
+    if (["oauth", "macos", "ios"].includes(lower)) return ({ oauth: "OAuth", macos: "macOS", ios: "iOS" })[lower];
+    if (/^[\p{L}\p{M}\d]+$/u.test(part)) {
+      const first = [...part][0];
+      return first.toLocaleUpperCase() + part.slice(first.length).toLocaleLowerCase();
+    }
+    return part;
+  }).join("-")).join(" ");
+  if (!title) return "";
+  const prefix = ROLE_GLYPHS[role] ? `${ROLE_GLYPHS[role]} ` : "";
+  const max = MAX_NAME - prefix.length;
+  const words = [];
+  for (const word of title.split(" ")) {
+    const next = [...words, word].join(" ");
+    if (next.length > max) break;
+    words.push(word);
+  }
+  return words.length ? `${prefix}${words.join(" ")}` : "";
+}
+
+export function isAgyProgram(program) {
+  const key = program?.key?.toLowerCase();
+  const name = program?.name?.toLowerCase();
+  return key === "antigravity" || key === "agy" || name === "antigravity" || name === "agy";
+}
+
+export function isClaudeProgram(program) {
+  const key = program?.key?.toLowerCase();
+  const name = program?.name?.toLowerCase();
+  return key === "claude" || key === "claude-code" || name === "claude" || name === "claude code";
+}
+
+export function cleanAgentTitle(raw, program, folder) {
+  if (typeof raw !== "string") return "";
+  let title = raw.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  title = title.replace(/^OC\s*\|\s*/i, "").replace(/^π\s*-\s*/i, "");
+  if (folder) title = title.replace(new RegExp(`\\s+-\\s+${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "");
+  if (!program?.key || program.key.toLowerCase() === "codex") title = title.replace(/\s+\|\s+[^|]+$/, "").trim();
+  return title;
+}
+
+// info: { space, typed, role, panes: [{ program, shell, status, session, step, screen, folder, folderName, branch, title }] }
 export function buildPrompt(info) {
   const lines = [`Space: ${flat(info.space)}`];
+  if (info.role) lines.push(`Role: ${flat(info.role)}`);
   if (info.typed) lines.push(`Typed name: ${flat(info.typed)}`);
   info.panes.forEach((p, i) => {
     const parts = [p.shell ? "shell" : flat(p.program)];
@@ -139,6 +322,10 @@ export function buildPrompt(info) {
     if (p.session) parts.push(`session "${flat(p.session)}"`);
     else if (p.title) parts.push(`title "${flat(p.title)}"`);
     if (p.step) parts.push(`step "${flat(p.step)}"`);
+    if (p.laneName) parts.push(`lane "${flat(p.laneName)}"`);
+    if (p.laneOf) parts.push(`of "${flat(p.laneOf)}"`);
+    if (p.laneState) parts.push(`state ${flat(p.laneState)}`);
+    if (p.laneNote) parts.push(`note "${flat(p.laneNote, 160)}"`);
     if (p.screen) parts.push(`screen "${flat(p.screen, 480)}"`);
     if (p.folder) parts.push(`folder ${flat(p.folder)}`);
     if (p.branch) parts.push(`branch ${flat(p.branch)}`);
@@ -150,8 +337,11 @@ export function buildPrompt(info) {
 // Last resort: what the panes already say about themselves.
 export function ruleName(info) {
   const names = info.panes.map((p) => p.session || (p.shell ? null : p.program)).filter(Boolean);
-  const joined = sanitize([...new Set(names)].join(" · "));
-  return joined || sanitize(info.panes.find((p) => p.folderName)?.folderName ?? "");
+  let joined = [...new Set(names)].join(" · ");
+  const anchor = info.panes.map((p) => extractAnchor(p.laneNote)).find(Boolean);
+  if (anchor && !extractAnchor(joined)) joined = `${anchor} ${joined}`;
+  joined ||= info.panes.find((p) => p.folderName)?.folderName ?? "";
+  return formatTabName(joined, info.role);
 }
 
 function parseObject(text) {

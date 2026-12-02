@@ -4,6 +4,7 @@
 // statusline puts on the terminal (claude.title, as agent-names reads it), comes first.
 import { terminals, spaces, shared } from "herdr";
 import { stripOsc, stripCodexSuffix } from "./score.js";
+import { isAgyProgram } from "./agent-kind.js";
 
 const clean = (s) => stripOsc(s).replace(/^[^\p{L}\p{N}]+/u, "").trim();
 const cleanTitle = (s, program) => {
@@ -21,12 +22,6 @@ export const programOf = (x) => x.mod ? shared(`${x.mod}.program`) ?? null : x.p
 
 // What a mod pane reports of its tab in shared("<mod>.status"), as the word an agent would.
 export const modStatus = (x) => shared(`${x.mod}.status`)?.[x.tab] ?? null;
-
-const isAgyProgram = (program) => {
-  const key = program?.key?.toLowerCase();
-  const name = program?.name?.toLowerCase();
-  return key === "antigravity" || key === "agy" || name === "antigravity";
-};
 
 function sessionLabel(program, labels) {
   if (!program?.agent || !labels) return null;

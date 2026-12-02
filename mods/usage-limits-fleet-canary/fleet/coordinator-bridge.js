@@ -84,10 +84,15 @@ function currentMeasurements(value, reason, now) {
   });
 }
 
-function reading(value, now) {
+function sourceName(provider, source) {
+  if (provider === "agy" && source === "host") return "agy CLI";
+  return currentSources.get(source) ?? (source === "history" ? "Dated history" : null);
+}
+
+function reading(provider, value, now) {
   if (!Number.isFinite(value?.observedAt) || value.observedAt < 0 || value.observedAt > now) return null;
   const plan = typeof value.plan === "string" ? value.plan.toLowerCase() : null;
-  const source = currentSources.get(value.source) ?? (value.source === "history" ? "Dated history" : null);
+  const source = sourceName(provider, value.source);
   return source && okReport(source, now, windows(value.windows), safePlans.has(plan) ? plan : null, value.observedAt);
 }
 
@@ -108,8 +113,8 @@ function projectMachine(machine, now) {
     const { provider, status, reason } = item;
     const blocked = ["paused", "not-enrolled", "offline", "unverified", "disabled"].some((code) => status === code || reason === code);
     const providerGate = machineReason ?? (item.enrolled === false ? "Provider not enrolled" : blocked ? reasons.get(reason) ?? reasons.get(status) : null);
-    const current = !providerGate && currentStatuses.has(status) && currentSources.has(item.current?.source) ? reading(item.current, now) : null;
-    const history = registered ? reading(item.history, now) : null;
+    const current = !providerGate && currentStatuses.has(status) && currentSources.has(item.current?.source) ? reading(provider, item.current, now) : null;
+    const history = registered ? reading(provider, item.history, now) : null;
     const measurements = provider === "claude" && current ? currentMeasurements(item.current, reason, now) : [];
     const unavailable = measurements.length ? "No current plan reading"
       : providerGate ?? refreshReasons.get(reason) ?? reasons.get(status) ?? "No current reading";

@@ -1,64 +1,71 @@
 import { makeWindow, okReport, errorReport } from "../lib/report.js";
 
-// Reads the same record as the remote path's parser (scripts/quota/host.mjs) and must agree with it.
-// The mod is installed on its own, so it cannot import that one.
-const SOURCE = "Omarchy collector";
+// Reads the same saved state as the remote path's parser (scripts/quota/agy.mjs) and must agree with
+// it. The mod is installed on its own, so it cannot import that one.
+const SOURCE = "agy CLI";
 const STALE_AFTER_S = 15 * 60;
 const HISTORY_S = 14 * 86_400;
-const SESSION = { id: "session", short: "5h", long: "5-hour", durationSec: 5 * 3600 };
-const WEEKLY = { id: "weekly_all", short: "wk", long: "Weekly", durationSec: 7 * 86_400 };
-// Null marks a label of a kind this provider does not show, which settles the entry whatever its title says.
-const KINDS = new Map([["Session", SESSION], ["Session (5-hour)", SESSION], ["Weekly", WEEKLY], ["Weekly (7-day)", WEEKLY],
-  ["Monthly allowance", null], ...["Opus", "Sonnet", "Haiku", "Fable", "Cowork"].map((scope) => [`${scope} Weekly`, null])]);
-const MAX_LIMITS = 32;
-const MAX_LABEL = 80;
-const UNSAFE = /[@\p{Cc}\p{Zl}\p{Zp}]/u;
-const PLANS = new Set(["free", "pro", "ultra"]);
+const CLOCK_SKEW_S = 60;
+const MAX_ENTRIES = 8;
+const FIVE_HOURS_S = 5 * 3600;
+const WEEK_S = 7 * 86_400;
+// By bucket id, in the order shown.
+const WINDOWS = [
+  ["gemini-5h", { id: "session", short: "5h", long: "5-hour", durationSec: FIVE_HOURS_S }],
+  ["gemini-weekly", { id: "weekly_all", short: "wk", long: "Weekly", durationSec: WEEK_S }],
+  ["3p-5h", { id: "3p_session", short: "C+G 5h", long: "Claude and GPT · 5-hour", durationSec: FIVE_HOURS_S }],
+  ["3p-weekly", { id: "3p_weekly", short: "C+G wk", long: "Claude and GPT · Weekly", durationSec: WEEK_S }],
+];
+const MESSAGES = new Map([
+  ["ok", "Antigravity reading is out of date"],
+  ["failed", "agy did not report usage"],
+  ["signed-out", "agy is signed out; sign in to agy again"],
+  ["unsupported", "This agy cannot report usage; update agy"],
+  ["pending", "Waiting for the first agy reading"],
+]);
+const UNREADABLE = "Couldn't read the Antigravity usage report";
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isList = (value) => Array.isArray(value) && value.length <= MAX_ENTRIES;
 
-// A 0-1 fraction becomes an integer percent that never reads 100 while capacity is left.
-function percentOf(value) {
-  if (typeof value !== "number" || !(value >= 0 && value <= 1)) return null;
-  return value >= 1 ? 100 : Math.min(99, Math.floor(value * 100 + 1e-9));
-}
+// A used fraction becomes an integer percent that never reads 100 while capacity is left.
+const percentOf = (remaining) => (remaining === 0 ? 100 : Math.min(99, Math.round((1 - remaining) * 100)));
 
 // Null means no reset time; undefined means an unreadable one.
 function resetOf(value) {
-  if (value === "") return null;
+  if (value === undefined) return null;
   const seconds = typeof value === "string" && ISO_TIME.test(value) ? Math.floor(Date.parse(value) / 1000) : NaN;
-  return seconds > 0 ? seconds : undefined;
+  if (Number.isNaN(seconds)) return undefined;
+  return seconds > 0 ? seconds : null;
 }
 
-const isUnsafe = (text) => typeof text === "string" && (text.length > MAX_LABEL || UNSAFE.test(text));
-
-function kindOf({ label, title }) {
-  if (isUnsafe(label) || isUnsafe(title)) return null;
-  return KINDS.has(label) ? KINDS.get(label) : KINDS.get(title);
+function bucketsOf(report) {
+  if (report?.status !== "SUCCESS" || report.num_turns !== 0 || report.command?.name !== "usage") return null;
+  const groups = report.command.data?.groups;
+  if (!isList(groups) || !groups.every((group) => isList(group?.buckets))) return null;
+  const buckets = groups.flatMap((group) => group.buckets);
+  return buckets.every(isObject) ? buckets : null;
 }
 
-function windowsOf(limits) {
-  if (!Array.isArray(limits) || limits.length > MAX_LIMITS || !limits.every(isObject)) return null;
+function windowsOf(report) {
+  const buckets = bucketsOf(report);
+  if (!buckets) return null;
   const windows = [];
-  for (const entry of limits) {
-    const kind = kindOf(entry);
-    if (!kind) continue;
-    const percent = percentOf(entry.percent);
-    const resetsAt = resetOf(entry.resetsAt);
-    if (percent === null || resetsAt === undefined) return null;
-    windows.push(makeWindow({ ...kind, percent, resetsAt }));
+  for (const [bucketId, kind] of WINDOWS) {
+    const found = buckets.filter((bucket) => bucket.id === bucketId);
+    if (found.length > 1) return null;
+    const [bucket] = found;
+    if (!bucket || bucket.disabled === true) continue;
+    const remaining = bucket.remaining_fraction;
+    const resetsAt = resetOf(bucket.reset_time);
+    if (typeof remaining !== "number" || !(remaining >= 0 && remaining <= 1) || resetsAt === undefined) return null;
+    windows.push(makeWindow({ ...kind, percent: percentOf(remaining), resetsAt }));
   }
-  return new Set(windows.map((w) => w.id)).size === windows.length ? windows : null;
+  return windows.length ? windows : null;
 }
 
-function planOf(label) {
-  if (typeof label !== "string") return null;
-  const tier = label.trim().toLowerCase().replace(/\s+\d+x?$/, "");
-  return PLANS.has(tier) ? tier : null;
-}
-
-function recordOf(text) {
+function savedOf(text) {
   try {
     return JSON.parse(text);
   } catch {
@@ -68,21 +75,17 @@ function recordOf(text) {
 
 export function parse(text, now) {
   const failed = (message) => errorReport(SOURCE, message, now);
-  const unreadable = () => failed("Couldn't read the Antigravity record");
-  const record = recordOf(text);
-  if (record?.schemaVersion !== 1 || record.id !== "agy" || typeof record.ready !== "boolean"
-    || typeof record.limitsStale !== "boolean") return unreadable();
-  const { accounts = [], limitsFetchedAt } = record;
-  const windows = windowsOf(record.limits);
-  if (!Array.isArray(accounts) || accounts.length || !windows) return unreadable();
-  const observedAt = typeof limitsFetchedAt === "number" ? Math.floor(limitsFetchedAt / 1000) : 0;
-  if (!windows.length || observedAt <= 0 || observedAt > now || now - observedAt >= HISTORY_S) {
-    return failed("No recent Antigravity reading");
-  }
-  const reading = okReport(SOURCE, now, windows, planOf(record.tierLabel), observedAt);
-  const current = record.ready && !record.limitsStale && now - observedAt < STALE_AFTER_S
-    && windows.some((w) => w.resetsAt === null || w.resetsAt > now);
-  return current ? reading : { ...failed("Antigravity reading is out of date"), fallback: reading };
+  const saved = savedOf(text);
+  const message = MESSAGES.get(saved?.outcome);
+  const observedAt = saved?.observedAt;
+  if (!message || !Number.isSafeInteger(observedAt) || observedAt < 0) return failed(UNREADABLE);
+  if (saved.report === null) return failed(message);
+  const windows = windowsOf(saved.report);
+  if (!windows) return failed(UNREADABLE);
+  if (observedAt === 0 || observedAt > now + CLOCK_SKEW_S || now - observedAt >= HISTORY_S) return failed(message);
+  const reading = okReport(SOURCE, now, windows, null, observedAt);
+  const current = now - observedAt < STALE_AFTER_S && windows.some((w) => w.resetsAt === null || w.resetsAt > now);
+  return current ? reading : { ...failed(message), fallback: reading };
 }
 
 export default {
@@ -90,6 +93,9 @@ export default {
   name: "Antigravity",
   icon: "icons/antigravity.svg",
   optional: true,
-  helper: "helpers/agy-record.sh",
+  helper: "helpers/agy-usage.sh",
+  // The helper decides whether a run of agy is due, and one run may take most of its deadline.
+  everyS: 60,
+  deadlineMs: 90_000,
   parse,
 };

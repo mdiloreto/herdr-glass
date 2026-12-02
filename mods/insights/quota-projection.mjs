@@ -107,7 +107,8 @@ function providerForDisplay(record, now, remote = false) {
     status: record.current ? "current" : record.history ? "stale"
       : record.status === "waiting" ? "unobserved" : "unavailable",
     plan: evidence?.plan ?? null,
-    source: evidence?.source === "cli" ? "CLI" : evidence?.source === "host" ? "Omarchy collector"
+    source: evidence?.source === "cli" ? "CLI"
+      : evidence?.source === "host" ? (record.provider === "agy" ? "agy CLI" : "Omarchy collector")
       : evidence?.source === "history" ? "Dated reading" : null,
     reason: Object.hasOwn(REASONS, record.reason) ? REASONS[record.reason] : null,
     observedAtMs: evidence ? evidence.observedAt * 1_000 : null,

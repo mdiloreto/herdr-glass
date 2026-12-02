@@ -81,7 +81,7 @@ export default class UsageLimits extends View {
     const prefs = this.prefs();
     for (const p of PROVIDERS) {
       if (!wanted(prefs, p, st)) continue;
-      const every = st[p.id]?.installed === false ? NOT_INSTALLED_FETCH_EVERY_S : FETCH_EVERY_S;
+      const every = st[p.id]?.installed === false ? NOT_INSTALLED_FETCH_EVERY_S : p.everyS ?? FETCH_EVERY_S;
       if (force || nowS() - (this.lastFetchAtS[p.id] ?? 0) >= every) this.fetch(p, cx);
     }
     this.readSession(cx);

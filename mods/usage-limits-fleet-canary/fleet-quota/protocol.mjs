@@ -111,7 +111,10 @@ function windowLabels(provider, id, duration) {
   if (provider === "copilot") return id === "monthly" && duration === null ? ["mo", "Monthly"] : null;
   if (id === "session" && duration === 18_000) return ["5h", "5-hour"];
   if (id === "weekly_all" && duration === WEEK) return ["wk", "Weekly"];
-  if (provider === "agy") return null;
+  if (provider === "agy") {
+    if (id === "3p_session" && duration === 18_000) return ["C+G 5h", "Claude and GPT · 5-hour"];
+    return id === "3p_weekly" && duration === WEEK ? ["C+G wk", "Claude and GPT · Weekly"] : null;
+  }
   if (id === "frontier_credit" && duration === null) return ["Frontier credit", "Frontier credit"];
   if (id === "monthly_spend_limit" && duration === null) return ["Monthly usage credits", "Monthly usage credits"];
   const scope = id.startsWith("weekly_scoped:") ? id.slice(14) : null;

@@ -13,7 +13,11 @@ import {
   panes, spaces, terminals, shared, setShared, run, home, appHome, exec, hc, focused,
   readTextFile, writeTextFile, checking,
 } from "herdr";
-import { buildPrompt, createNamer, extractScreenExcerpt, ruleName, typedName } from "./namer.js";
+import {
+  buildPrompt, canApplyInferredName, cleanAgentTitle, createNamer, detectTabRole,
+  extractAnchor, extractScreenExcerpt, formatTabName, homeMachineForPane, isAgyProgram, isClaudeProgram, paneTerminalInfo, resolvePaneTerminal, rolePrefixChanged, ruleName,
+  shouldKeepTypedTabName, shouldSkipNaming, typedName,
+} from "./namer.js";
 import { CLEANUP_EVERY_MS, isQuiet, runCleanup, STALE_KEY, STALE_MS, STALE_SUFFIX } from "./cleanup.js";
 import { cloneDefaults, loadModSettings, parseDuration } from "./settings.js";
 
@@ -28,8 +32,22 @@ const QUEUE_POLL_MS = 3000;
 
 function machineOf(address) {
   if (!address) return null;
-  const slash = address.indexOf("/");
-  return slash > 0 ? address.slice(0, slash) : null;
+  const separator = address.search(/[/:]/);
+  return separator > 0 ? address.slice(0, separator) : null;
+}
+
+function terminalMachine(term) {
+  if (term?.machine != null || term?.machine_id != null) return String(term.machine ?? term.machine_id);
+  return machineOf(term?.address) ?? "";
+}
+
+function terminalKey(machine, address) {
+  return `${machine ?? ""}\0${address ?? ""}`;
+}
+
+function labelsForPane(p, labels) {
+  const machine = p.machine ?? p.machine_id ?? machineOf(p.terminal) ?? "";
+  return labels.get(terminalKey(machine, p.terminal)) ?? labels.get(p.terminal) ?? {};
 }
 
 function bareId(address) {
@@ -80,12 +98,6 @@ function turnBucket(turn) {
   return Math.floor(Math.log2(n)) + 1;
 }
 
-function isAgyProgram(program) {
-  const key = program?.key?.toLowerCase();
-  const name = program?.name?.toLowerCase();
-  return key === "antigravity" || key === "agy" || name === "antigravity";
-}
-
 function isPiProgram(program) {
   const key = program?.key?.toLowerCase();
   const name = program?.name?.toLowerCase();
@@ -95,9 +107,9 @@ function isPiProgram(program) {
 // What the agent called its session: explicit session labels, else a terminal
 // title that says more than the terminal's own address, program name, path,
 // user@host, or raw CLI invocation.
-function sessionName(p, labels) {
+function sessionName(p, labels, terminal) {
   if (!p.program?.agent) return null;
-  const tlabels = labels.get(p.terminal);
+  const tlabels = terminal?.labels ?? labelsForPane(p, labels);
   if (tlabels) {
     const keys = [
       "agent.title",
@@ -107,14 +119,14 @@ function sessionName(p, labels) {
       ...(isPiProgram(p.program) ? ["pi.session"] : []),
     ];
     for (const k of keys) {
-      const val = tlabels[k]?.trim();
+      const val = cleanAgentTitle(tlabels[k], p.program, folderName(p.cwd));
       if (val && !isCliInvocation(val, p.program)) return val;
     }
   }
   const raw = (p.title ?? "").trim();
   const bare = bareId(p.terminal);
   if (!raw || raw === p.terminal || (bare && raw === bare) || isCliInvocation(raw, p.program)) return null;
-  const title = raw.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+  const title = cleanAgentTitle(raw, p.program, folderName(p.cwd));
   if (
     !title ||
     title === p.program.name ||
@@ -128,11 +140,17 @@ function sessionName(p, labels) {
   return title;
 }
 
-function sessionCwd(p, labels) {
+function sessionCwd(p, labels, terminal) {
   if (!p.program?.agent) return p.cwd;
-  const tlabels = labels.get(p.terminal);
+  const tlabels = terminal?.labels ?? labelsForPane(p, labels);
   if (isAgyProgram(p.program)) return tlabels?.["agy.cwd"]?.trim() || p.cwd;
-  return tlabels?.["claude.cwd"]?.trim() || p.cwd;
+  if (isClaudeProgram(p.program)) return tlabels?.["claude.cwd"]?.trim() || p.cwd;
+  return p.cwd;
+}
+
+function sessionCtx(p, labels) {
+  if (!p.program?.agent || !isClaudeProgram(p.program)) return null;
+  return labelsForPane(p, labels)["claude.ctx"]?.trim() || null;
 }
 
 function same(a, b) {
@@ -194,8 +212,8 @@ export default class AgentNames extends View {
     });
   }
 
-  homeFor(address, cx) {
-    const machine = machineOf(address);
+  homeFor(address, cx, machineHint) {
+    const machine = homeMachineForPane({ terminal: address, machine: machineHint }, {});
     if (!machine) return home();
     if (this.homes.has(machine)) return this.homes.get(machine);
     if (checking()) {
@@ -219,8 +237,24 @@ export default class AgentNames extends View {
   }
 
   render(cx) {
-    const labels = new Map(terminals().map((t) => [t.address, t.labels ?? {}]));
-    const every = panes();
+    const terminalList = terminals();
+    const labels = new Map();
+    const byAddress = new Map();
+    for (const term of terminalList) {
+      labels.set(terminalKey(terminalMachine(term), term.address), term.labels ?? {});
+      const group = byAddress.get(term.address) ?? [];
+      group.push(term);
+      byAddress.set(term.address, group);
+    }
+    for (const [address, group] of byAddress) {
+      if (group.length === 1) labels.set(address, group[0].labels ?? {});
+    }
+    const machineByTab = new Map(spaces().flatMap((space) =>
+      space.tabs.map((tab) => [tab.id, space.machine ?? space.machine_id ?? null])));
+    const every = panes().map((p) => ({
+      ...p,
+      machine: p.machine ?? p.machine_id ?? machineByTab.get(p.tab) ?? undefined,
+    }));
     if (this.loaded && this.settings.pane_heads.enabled) {
       this.syncPaneHeads(every.filter((p) => p.terminal), labels, cx);
     }
@@ -236,9 +270,9 @@ export default class AgentNames extends View {
     for (const p of all) {
       const name = sessionName(p, labels);
       if (!name || next[p.pane]) continue;
-      const ctx = labels.get(p.terminal)?.["claude.ctx"];
+      const ctx = sessionCtx(p, labels);
       const cwd = sessionCwd(p, labels);
-      const userHome = this.homeFor(p.terminal, cx);
+      const userHome = this.homeFor(p.terminal, cx, homeMachineForPane(p, {}));
       next[p.pane] = { by: BY, title: name, detail: [ctx, shortFolder(cwd, userHome)].filter(Boolean).join(" · ") };
     }
     if (!same(heads, next)) setShared("pane-heads", next);
@@ -250,16 +284,30 @@ export default class AgentNames extends View {
     run("tab.rename", { id, name });
   }
 
-  tabInfo(space, mine, typed, labels, reports, cx) {
+  tabInfo(space, mine, typed, labels, cx, allTerminals) {
+    const paneInfos = mine.map((p) => paneTerminalInfo(p, space, allTerminals));
+    const paneTerminals = paneInfos.map((info) => info.terminal);
+    const paneRoles = paneInfos.map((info) => info.role);
+    const role = detectTabRole(paneRoles);
+    const coordinator = paneRoles.find((r) => r.coordinator)?.coordinator;
+    const coordinatorTerm = coordinator ? resolvePaneTerminal({ terminal: coordinator }, {}, allTerminals) : null;
+    const coordinatorTitle = coordinatorTerm
+      ? cleanAgentTitle(
+        coordinatorTerm.labels?.["agent.title"] ?? coordinatorTerm.labels?.["session.title"] ??
+          coordinatorTerm.labels?.["claude.title"] ?? coordinatorTerm.labels?.["agy.title"] ?? coordinatorTerm.title,
+      )
+      : null;
     return {
       space: space.name,
       typed: typed ?? null,
-      panes: mine.map((p) => {
-        const session = sessionName(p, labels);
-        const cwd = sessionCwd(p, labels);
-        const userHome = this.homeFor(p.terminal, cx);
+      role,
+      panes: mine.map((p, index) => {
+        const terminal = paneTerminals[index];
+        const session = sessionName(p, labels, terminal);
+        const cwd = sessionCwd(p, labels, terminal);
+        const userHome = this.homeFor(p.terminal, cx, homeMachineForPane(p, space));
         const rawTitle = (p.title ?? "").trim();
-        const cleanTitle = rawTitle.replace(/^[^\p{L}\p{N}]+/u, "").trim();
+        const cleanTitle = cleanAgentTitle(rawTitle, p.program, folderName(cwd));
         const bare = bareId(p.terminal);
         const dropTitle =
           session ||
@@ -277,8 +325,13 @@ export default class AgentNames extends View {
           program: p.program?.name ?? "",
           shell: !!p.program?.shell,
           status: p.status ?? null,
+          role: paneRoles[index].role,
           session,
-          step: reports.get(p.terminal) ?? null,
+          laneName: paneRoles[index].laneName,
+          laneOf: paneRoles[index].coordinator ? coordinatorTitle : null,
+          laneState: paneRoles[index].laneState,
+          laneNote: paneRoles[index].laneNote,
+          step: terminal?.report?.msg ?? null,
           folder: shortFolder(cwd, userHome),
           folderName: folderName(cwd, userHome),
           branch: p.branch ?? null,
@@ -301,7 +354,6 @@ export default class AgentNames extends View {
     const stale = shared(STALE_KEY) ?? {};
     const named = shared(NAMED_TABS) ?? {};
     const tmap = new Map(tlist.map((t) => [t.address, t]));
-    const reports = new Map(tlist.map((t) => [t.address, t.report?.msg ?? null]));
     const live = new Set(spaceList.flatMap((s) => s.tabs.map((t) => t.id)));
     const keep = (m) => Object.fromEntries(Object.entries(m).filter(([id]) => live.has(id)));
     const nextOwned = keep(owned);
@@ -339,10 +391,10 @@ export default class AgentNames extends View {
           continue;
         }
         // Wait for remote $HOME lookup before fingerprinting folders for the namer.
-        if (mine.some((p) => this.homeFor(p.terminal, cx) === undefined)) continue;
-        const info = this.tabInfo(space, mine, nextTyped[tab.id], labels, reports, cx);
+        if (mine.some((p) => this.homeFor(p.terminal, cx, homeMachineForPane(p, space)) === undefined)) continue;
+        const info = this.tabInfo(space, mine, nextTyped[tab.id], labels, cx, tlist);
         // Idle shells tell a namer nothing: a name a person typed stands as it is.
-        if (info.typed && !info.typed.endsWith(STALE_SUFFIX) && info.panes.every((p) => p.shell && !p.session && !p.step)) {
+        if (shouldKeepTypedTabName(info)) {
           this.queue.delete(tab.id);
           if (tab.name !== info.typed && this.pending.get(tab.id) !== info.typed) this.rename(tab.id, info.typed);
           continue;
@@ -363,13 +415,22 @@ export default class AgentNames extends View {
           ? `${prompt}\n#screen:${screenPanes.map((sp) => `${sp.terminal}:${turnBucket(tmap.get(sp.terminal)?.turn)}`).join(",")}`
           : prompt;
         const last = nextNamed[tab.id];
-        const genericName = !nextTyped[tab.id] && mine.some((p) => p.program?.name === tab.name);
-        if (last && (fp === last.fp || (!genericName && now - last.at < renameWindowMs))) {
+        const humanOwned = !!nextTyped[tab.id];
+        const roleChanged = rolePrefixChanged(tab.name, info.role, humanOwned);
+        const anchorChanged = !humanOwned && info.panes.some((p) => {
+          const anchor = extractAnchor(p.laneNote);
+          return anchor && !tab.name.includes(anchor);
+        });
+        const immediate = !humanOwned && (
+          mine.some((p) => p.program?.name === tab.name) || roleChanged || anchorChanged
+        );
+        if (shouldSkipNaming({ last, fp, genericName: immediate, now, windowMs: renameWindowMs })) {
           this.queue.delete(tab.id);
           continue;
         }
         if (this.queue.get(tab.id)?.fp === fp) continue;
-        const machine = space.machine ?? mine.map((p) => machineOf(p.terminal)).find(Boolean) ?? null;
+        const machine = space.machine ?? space.machine_id ??
+          mine.map((p) => homeMachineForPane(p, space)).find(Boolean) ?? null;
         this.queue.set(tab.id, {
           info,
           prompt,
@@ -435,7 +496,8 @@ export default class AgentNames extends View {
     const tab = spaces().flatMap((s) => s.tabs).find((t) => t.id === id);
     const stale = shared(STALE_KEY) ?? {};
     setShared(NAMED_TABS, { ...(shared(NAMED_TABS) ?? {}), [id]: { fp: job.fp, at: Date.now() } });
-    if (!tab || !name || stale[id] || tab.name.endsWith(STALE_SUFFIX)) return;
+    name = formatTabName(name, job.info.role);
+    if (!canApplyInferredName(tab, name, stale[id])) return;
     const owned = shared(OWNED_TABS) ?? {};
     if (tab.name === name) {
       if (owned[id] !== name) setShared(OWNED_TABS, { ...owned, [id]: name });

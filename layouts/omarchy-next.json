@@ -363,16 +363,6 @@
           }
         },
         {
-          "id": "agent-resume-daemon",
-          "type": "block",
-          "content": {
-            "mod": "agent-resume"
-          },
-          "size": {
-            "px": 0
-          }
-        },
-        {
           "id": "goto-daemon",
           "type": "block",
           "size": {

@@ -13,7 +13,8 @@ const folderName = (cwd) => (cwd ?? "").split("/").pop();
 
 export function runProviderHelper(p) {
   const args = [helperPath(p.helper)];
-  return p.kind === "spend" ? runSh(args, { timeout: SPEND_HELPER_DEADLINE_MS }) : runSh(args);
+  const timeout = p.deadlineMs ?? (p.kind === "spend" ? SPEND_HELPER_DEADLINE_MS : null);
+  return timeout ? runSh(args, { timeout }) : runSh(args);
 }
 
 function bindingFor(app, terminal, pid) {

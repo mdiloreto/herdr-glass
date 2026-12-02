@@ -1,6 +1,6 @@
 // Plain node, no dependencies: node test/score.test.mjs
 import assert from "node:assert/strict";
-import { fuzzy, parseQuery, inScope, scoreItem, rank, orderEmpty } from "../score.js";
+import { fuzzy, parseQuery, inScope, scoreItem, rank, orderEmpty, stripOsc, stripCodexSuffix, WEIGHTS } from "../score.js";
 
 const item = (id, kind, label, extra = {}, rest = []) => ({
   id, kind, status: null, ...extra,
@@ -13,6 +13,15 @@ assert.deepEqual(fuzzy("fre", "Finish release").hits, [0, 7, 8]);
 assert.equal(fuzzy("rf", "Finish release"), null);
 assert.equal(fuzzy("xyz", "Finish release"), null);
 assert.deepEqual(fuzzy("fr", "Finish release").hits, [0, 7]);
+// Matching and highlighting use accent-folded Unicode code-point positions.
+assert.deepEqual(fuzzy("cafe", "Café ☕").hits, [0, 1, 2, 3]);
+assert.deepEqual(fuzzy("e", "Cafe\u0301").hits, [3]);
+assert.deepEqual(fuzzy("b", "a😀b").hits, [2]);
+assert.deepEqual(fuzzy("b", "😀a😀b").hits, [3]);
+assert.deepEqual(fuzzy("😀", "a😀b").hits, [1]);
+assert.deepEqual(fuzzy("e", "a😀e\u0301").hits, [2]);
+assert.equal(stripOsc("Codex title\u001b]0;Codex — work\u0007"), "Codex title");
+assert.equal(stripCodexSuffix("Feature title | mateod"), "Feature title");
 
 // Word starts and runs rank higher: "fr" is the F and R of "Finish release", not the f..r inside "fix-error-reporter".
 const words = [item("a", "pane", "fix-error-reporter"), item("b", "pane", "Finish release")];
@@ -23,6 +32,24 @@ assert.deepEqual(ids(rank(runs, "api")), ["b", "a"]);
 
 // Case and spaces in the query do not matter.
 assert.deepEqual(ids(rank([item("a", "pane", "Finish release")], parseQuery("FIN rel").q)), ["a"]);
+// Query words can be satisfied by different indexed fields, and every word is required.
+const splitFields = item("split", "pane", "Café", {}, [
+  { name: "branch", text: "feature/search" }, { name: "pr", text: "#42 Unicode" },
+]);
+assert.equal(scoreItem("cafe search", splitFields).field, "label");
+assert.deepEqual(scoreItem("cafe search", splitFields).hits, [0, 1, 2, 3]);
+assert.equal(scoreItem("cafe missing", splitFields), null);
+assert.deepEqual(ids(rank([splitFields], "cafe #42")), ["split"]);
+const fragmentBonus = item("fragments", "pane", "unrelated", {}, [{ name: "branch", text: "release" }]);
+assert.ok(scoreItem("unrelated release", fragmentBonus).score > scoreItem("unrelated", fragmentBonus).score);
+const concatenated = item("concat", "pane", "unrelated", {}, [
+  { name: "branch", text: "release" }, { name: "note", text: "unrelated x release" },
+]);
+assert.ok(Math.abs(scoreItem("unrelated release", concatenated).score / scoreItem("unrelated release", fragmentBonus).score - 1.05) < 1e-9);
+const union = scoreItem("abcdefghijklmnop cafe", item("union", "pane", "Café", {}, [{ name: "note", text: "abcdefghijklmnop" }]));
+assert.equal(union.field, "note");
+assert.deepEqual(union.hits, [0, 1, 2, 3]);
+assert.deepEqual([WEIGHTS.role, WEIGHTS.lane, WEIGHTS.note], [0.65, 0.55, 0.55]);
 
 // Field weights: a label match beats the same match in a tab, a space or a branch.
 const where = (name) => item(name, "pane", "unrelated", {}, [{ name, text: "billing" }]);
@@ -39,7 +66,7 @@ assert.equal(scoreItem("zzz", where("tab")), null);
 
 // Scopes by the first character; the rest is the search.
 assert.deepEqual(parseQuery("fix"), { scope: "all", q: "fix" });
-assert.deepEqual(parseQuery("@fix up"), { scope: "pane", q: "fixup" });
+assert.deepEqual(parseQuery("@fix up"), { scope: "pane", q: "fix up" });
 assert.deepEqual(parseQuery("#Docs"), { scope: "tab", q: "docs" });
 assert.deepEqual(parseQuery("/cloud"), { scope: "space", q: "cloud" });
 assert.deepEqual(parseQuery("!"), { scope: "blocked", q: "" });

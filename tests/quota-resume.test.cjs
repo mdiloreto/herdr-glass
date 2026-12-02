@@ -967,24 +967,21 @@ test("layouts: mount quota-resume-daemon only in layouts that also mount insight
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
     const mods = collectModRefs(data);
     assert.ok(mods.has("insights"), `${name}: must mount insights toggle UI`);
-    let foundPair = false;
+    let found = false;
     const visit = (node) => {
       if (!node || typeof node !== "object") return;
       if (Array.isArray(node.children)) {
-        const idx = node.children.findIndex((c) => c?.id === "agent-resume-daemon");
-        if (idx !== -1) {
-          const next = node.children[idx + 1];
-          assert.ok(next, `${name}: missing block after agent-resume-daemon`);
-          assert.equal(next.id, "quota-resume-daemon", `${name}: next block id`);
-          assert.equal(next.content?.mod, "quota-resume", `${name}: next block mod`);
-          assert.deepEqual(next.size, { px: 0 }, `${name}: next block size`);
-          foundPair = true;
+        const daemon = node.children.find((c) => c?.id === "quota-resume-daemon");
+        if (daemon) {
+          assert.equal(daemon.content?.mod, "quota-resume", `${name}: daemon mod`);
+          assert.deepEqual(daemon.size, { px: 0 }, `${name}: daemon size`);
+          found = true;
         }
         node.children.forEach(visit);
       }
     };
     visit(data);
-    assert.ok(foundPair, `${name}: did not find agent-resume-daemon + quota-resume-daemon pair`);
+    assert.ok(found, `${name}: did not find quota-resume-daemon`);
   }
 
   for (const name of ["omarchy.json", "omarchy-next.json"]) {

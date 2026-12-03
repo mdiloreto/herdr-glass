@@ -240,6 +240,15 @@ function checkPrograms(req) {
 
 // ---- 3. pack items ---------------------------------------------------------
 
+const isFile = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+const isModDir = (dir) => isFile(path.join(dir, "mod.json")) && isFile(path.join(dir, "main.js"));
+
 const machine = (rel) => {
   const parts = rel.split("/");
   const base = parts[parts.length - 1];
@@ -267,12 +276,12 @@ function packItems() {
   const items = [];
   const add = (section, dir, type, pick) => {
     for (const e of listDir(path.join(packRoot, dir))) {
-      if (type === "dir" ? e.isDirectory() : e.isFile() && pick.test(e.name)) {
+      if (type === "dir" ? e.isDirectory() && pick(path.join(packRoot, dir, e.name)) : e.isFile() && pick.test(e.name)) {
         items.push({ section, key: `${dir}/${e.name}`, name: type === "dir" ? e.name : e.name.replace(/\.[^.]+$/, ""), type });
       }
     }
   };
-  add("Mods", "mods", "dir");
+  add("Mods", "mods", "dir", isModDir);
   add("Layouts", "layouts", "file", /\.(json|svg)$/);
   add("Themes", "themes", "file", /\.json$/);
   return items;
@@ -662,9 +671,13 @@ function layoutRefs(o, shipped) {
     say("warn", "installed.json not found: start Herdr App once, then rerun to check layout references");
     return;
   }
-  const known = new Set(listDir(path.join(packRoot, "mods")).map((e) => e.name));
+  const known = new Set();
+  for (const dir of [path.join(packRoot, "mods"), path.join(o.appHome, "mods")]) {
+    for (const e of listDir(dir)) {
+      if (isModDir(path.join(dir, e.name))) known.add(e.name);
+    }
+  }
   for (const k of shipped) if (!k.startsWith("layout:")) known.add(k);
-  for (const e of listDir(path.join(o.appHome, "mods"))) known.add(e.name);
   const collect = (v, refs) => {
     if (Array.isArray(v)) return v.forEach((x) => collect(x, refs));
     if (!v || typeof v !== "object") return;

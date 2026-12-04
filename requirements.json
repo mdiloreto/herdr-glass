@@ -35,8 +35,8 @@
       "install": { "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH." }
     },
     "terminal-browser": {
-      "why": "Opens web pages in a terminal pane (Web panel).",
-      "required": true,
+      "why": "Opens web pages in a Terminal pane; the Laptop action uses the default browser.",
+      "required": false,
       "mods": ["web-browser"],
       "install": { "brewCask": "terminal-browser", "script": "https://terminal-browser.sh/install", "env": { "TERMINAL_BROWSER_SKIP_SETUP": "1" }, "hint": "https://terminal-browser.sh" }
     },

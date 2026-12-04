@@ -1,9 +1,8 @@
-// The Web panel: a URL box and the target machine's listening ports, opened beside the agent
-// in terminal-browser (see open.js).
+// The Web panel: open a URL or listener beside the agent or in the laptop browser.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { theme, spaces, panes, focused, exec, checking, props, nextCommand, notify, setShared } from "herdr";
-import { openUrl, ARMED_KEY, ARM_DURATION_MS } from "./open.js";
+import { theme, spaces, panes, focused, exec, checking, props, layout, nextCommand, notify, shared, setShared } from "herdr";
+import { activeArm, openUrl, ARMED_KEY, ARM_DURATION_MS } from "./open.js";
 
 const TIMEOUT = 5000;
 const HIDDEN = [
@@ -67,25 +66,54 @@ function parseLsof(out) {
 function parseSs(out) {
   const rows = [];
   for (const line of out.split(/\r?\n/)) {
-    const user = /users:\(\("([^"]+)",pid=\d+/.exec(line);
-    if (!user) continue;
-    const local = line.trim().split(/\s+/)[3];
+    const [endpoints, users = ""] = line.split("users:");
+    const local = endpoints.trim().split(/\s+/).at(-2);
     const addr = addressOf(local);
-    if (addr) rows.push({ name: user[1], ...addr });
+    if (addr) {
+      for (const [, name] of users.matchAll(/\("([^"]+)",pid=\d+/g)) rows.push({ name, ...addr });
+    }
   }
   return rows;
 }
 
 async function listeningPorts(machine) {
-  if (!machine) {
-    const r = await exec("lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"], { timeout: TIMEOUT });
-    // lsof exits 1 when nothing matches, but with a message when it couldn't look.
-    if (r.code !== 0 && !r.stdout.trim() && r.stderr.trim()) throw new Error(r.stderr.trim());
-    return onePerPort(parseLsof(r.stdout ?? ""));
+  const opts = machine === null ? { timeout: TIMEOUT } : { on: machine, timeout: TIMEOUT };
+  const lsof = ["lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"], parseLsof];
+  const ss = ["ss", ["-Hltnp"], parseSs];
+  const errors = [];
+  for (const [command, args, parse] of machine === null ? [lsof, ss] : [ss, lsof]) {
+    try {
+      const { code, stdout = "", stderr = "" } = await exec(command, args, opts);
+      // lsof also exits 1 with no output when nothing matches.
+      if (code === 0 || (command === "lsof" && code === 1 && (stdout.trim() || !stderr.trim()))) {
+        return onePerPort(parse(stdout));
+      }
+      errors.push(stderr.trim() || `exit code ${code}`);
+    } catch (err) {
+      errors.push(String(err?.message ?? err));
+    }
   }
-  const r = await exec("ss", ["-Hltnp"], { on: machine, timeout: TIMEOUT });
-  if (r.code !== 0) throw new Error(r.stderr.trim() || "ss failed");
-  return onePerPort(parseSs(r.stdout ?? ""));
+  throw new Error(`Couldn't list listening ports (ss or lsof): ${errors.join("; ")}`);
+}
+
+function targetKey({ machine, tab, space }) {
+  return JSON.stringify([machine, tab, space]);
+}
+
+function expireArm(cx, until, delay) {
+  cx.timer.after(delay, () => {
+    const value = shared(ARMED_KEY);
+    if ((typeof value === "number" ? value : value?.until) === until) setShared(ARMED_KEY, 0);
+  });
+}
+
+function findBlock(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findBlock(child, id);
+    if (found) return found;
+  }
+  return null;
 }
 
 export default class WebBrowser extends View {
@@ -93,14 +121,19 @@ export default class WebBrowser extends View {
     this.isDaemon = Boolean(props()?.daemon);
     if (this.isDaemon) {
       if (!checking()) {
+        const arm = activeArm();
+        if (arm) expireArm(cx, arm.until, Math.max(1, arm.until - Date.now()));
         cx.spawn(async (cx) => {
           for (;;) {
             const c = await nextCommand();
             if (!c) continue;
             try {
-              if (c === "arm") {
-                setShared(ARMED_KEY, Date.now() + ARM_DURATION_MS);
-                notify({ title: "Web", body: "Next link opens in terminal-browser", level: "info" });
+              if (c === "arm" || c === "arm-terminal" || c === "arm-laptop") {
+                const until = Date.now() + ARM_DURATION_MS;
+                const laptop = c === "arm-laptop";
+                setShared(ARMED_KEY, laptop ? { mode: "laptop", until } : until);
+                expireArm(cx, until, ARM_DURATION_MS);
+                notify({ title: "Web", body: `Next link opens on ${laptop ? "Laptop" : "Terminal"} (30s)`, level: "info" });
               }
             } catch (err) {
               console.log(`web-browser: command "${c}" failed: ${err?.stack ?? err}`);
@@ -112,46 +145,73 @@ export default class WebBrowser extends View {
       return;
     }
     this.url = InputState.new({ placeholder: "URL or port: 3000, localhost:5173, example.com" });
-    this.url.on("submit", (_e, cx) => {
-      const input = this.url.value();
-      if (!input.trim()) return;
-      const { machine, pane, tab } = this.target();
-      cx.spawn(() => openUrl({ url: input, machine, pane, tab }));
+    this.url.on("change", () => {
+      this.inputKey = targetKey(this.target());
     });
+    this.url.on("submit", (_e, cx) => this.open(this.url.value(), "terminal", this.target(), cx));
     this.ports = [];
     this.error = null;
     this.loading = true;
     this.key = null;
     this.request = 0;
+    this.closed = false;
+    if (!checking()) {
+      cx.spawn(async (cx) => {
+        while (!this.closed) {
+          const command = await nextCommand();
+          if (this.closed || command !== "open-laptop") continue;
+          const root = layout();
+          const stack = findBlock(root, "panel-body");
+          if (findBlock(root, "panel")?.hidden || (stack && stack.active !== "web")) continue;
+          const target = this.target();
+          if (this.key && this.inputKey === targetKey(target)) this.open(this.url.value(), "laptop", target, cx);
+        }
+      });
+    }
+  }
+
+  close() {
+    this.closed = true;
   }
 
   // The focused tab, its space's machine, and the tab's terminal to split beside. With the panel
   // focused there is no focused pane, only the tab.
   target() {
     const f = focused();
-    const space = spaces().find((s) => s.active);
+    const allSpaces = spaces();
+    const space = allSpaces.find((s) => s.id === f?.space) ?? allSpaces.find((s) => s.active);
     const all = panes();
-    const pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
-    const tab = f?.tab ?? pane?.tab ?? null;
+    const tab = f?.tab ?? space?.tabs?.find((t) => t.active)?.id ?? null;
+    const pane = f?.pane ? all.find((p) => p.pane === f.pane && p.tab === tab) : null;
     const term = pane?.terminal ? pane : (all.find((p) => p.tab === tab && p.terminal) ?? null);
-    return { machine: space?.machine ?? null, pane: term?.pane ?? null, tab: term?.tab ?? tab };
+    return { machine: space?.machine ?? null, space: space?.id ?? null, pane: term?.pane ?? null, tab };
   }
 
-  refresh(cx) {
+  open(url, mode, target, cx) {
+    if (!url.trim()) return;
+    const key = targetKey(target);
+    const current = () => !this.closed && targetKey(this.target()) === key;
+    if (!current()) return;
+    cx.spawn((cx) => openUrl({ url, mode, ...target, current, cx }));
+  }
+
+  refresh(cx, target = this.target()) {
+    const key = targetKey(target);
+    if (this.key !== key) this.ports = [];
+    this.key = key;
     // A check renders the panel once: no port query, which would outlive it.
     if (checking()) return void (this.loading = false);
-    const { machine } = this.target();
     const request = ++this.request;
     this.loading = true;
     this.error = null;
     cx.spawn(async (cx) => {
       let ports = [], error = null;
       try {
-        ports = await listeningPorts(machine);
+        ports = await listeningPorts(target.machine);
       } catch (e) {
         error = String(e?.message ?? e);
       }
-      if (request !== this.request) return;
+      if (request !== this.request || targetKey(this.target()) !== key) return;
       this.ports = ports;
       this.error = error;
       this.loading = false;
@@ -164,13 +224,20 @@ export default class WebBrowser extends View {
       return div().id("web-browser-daemon").size(0);
     }
     const t = theme();
-    const { machine, tab } = this.target();
-    const key = JSON.stringify([machine, tab]);
-    if (key !== this.key) {
-      this.key = key;
-      this.refresh(cx);
-    }
+    const target = this.target();
+    if (targetKey(target) !== this.key) this.refresh(cx, target);
+    const { machine } = target;
     const name = machine ?? "This computer";
+    const arm = activeArm();
+    const actions = (id, url) => ["Terminal", "Laptop"].map((label) =>
+      div().id(`${id}-${label.toLowerCase()}`).flex_none().px(5).py(3).rounded(5)
+        .border_1().border_color(t.border).text_size(11).cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => {
+          const current = this.target();
+          if (targetKey(current) === targetKey(target)) this.open(url(), label.toLowerCase(), current, cx);
+        })
+        .child(label));
 
     const body = this.error
       ? div().px(14).py(6).text_size(11.5).text_color(t.dim).child(this.error)
@@ -180,16 +247,12 @@ export default class WebBrowser extends View {
           ? div().px(14).py(6).text_size(12).text_color(t.dim).child(`No listening ports on ${name}`)
           : v_flex().id("web-ports").flex_1().min_h(0).p(6).gap(1).overflow_y_scrollbar()
             .children(this.ports.map(({ port, name: proc, host }) =>
-              h_flex().id(`web-port-${port}`).h(28).px(8).gap(8).items_center().rounded(7).cursor_pointer()
-                .hover((s) => s.bg(t.hover))
-                .on_click((_e, cx) => {
-                  const now = this.target();
-                  cx.spawn((cx) => openUrl({ url: `http://${host}:${port}/`, ...now }));
-                })
-                .child(div().w(52).flex_none().font_semibold().child(`:${port}`))
+              h_flex().id(`web-port-${port}`).h(30).px(6).gap(4).items_center().rounded(7)
+                .child(div().flex_none().font_semibold().child(`:${port}`))
                 .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(proc))
                 .when(host !== "localhost", (el) => el.child(
-                  div().flex_none().text_size(11).text_color(t.dim).child(host)))));
+                  div().min_w(0).truncate().text_size(11).text_color(t.dim).child(host)))
+                .children(actions(`web-port-${port}`, () => `http://${host}:${port}/`))));
 
     return v_flex().id("web-browser").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background)
       .border_1().border_color(t.border).text_color(t.foreground).text_size(13)
@@ -200,9 +263,13 @@ export default class WebBrowser extends View {
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click((_e, cx) => this.refresh(cx))
           .child("↻")))
-      .child(div().id("web-url").flex_none().mx(8).mt(8).h(32).px(10).flex().items_center().rounded(8)
-        .border_1().border_color(t.border).cursor_text()
-        .child(Input.new(this.url).flex_1().h_full().text_size(12.5).text_color(t.foreground)))
+      .child(h_flex().id("web-url").flex_none().mx(8).mt(8).h(32).gap(4).items_center()
+        .child(div().flex_1().min_w(0).h_full().px(6).flex().items_center().rounded(8)
+          .border_1().border_color(t.border).cursor_text()
+          .child(Input.new(this.url).flex_1().min_w(0).h_full().text_size(12.5).text_color(t.foreground)))
+        .children(actions("web-url", () => this.url.value())))
+      .when(arm, (el) => el.child(div().id("web-armed").px(12).pt(6).text_size(11).text_color(t.accent)
+        .child(`Next link: ${arm.mode === "laptop" ? "Laptop" : "Terminal"} · armed for up to 30s`)))
       .child(div().px(12).pt(10).pb(4).text_size(11).font_semibold().text_color(t.dim).child("Listening ports"))
       .child(body);
   }

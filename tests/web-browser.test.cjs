@@ -56,6 +56,7 @@ const SS = [
   'LISTEN 0      4096                                127.0.0.1:43681 0.0.0.0:* users:(("agy",pid=1868814,fd=11))',
   "",
 ].join("\n");
+const BROWSER = "/home/test/.local/bin/terminal-browser";
 
 function element(kind) {
   const node = { kind, id: null, text: [], children: [], props: {}, handlers: {} };
@@ -86,13 +87,14 @@ function visible(tree) { return nodes(tree).flatMap((node) => node.text); }
 
 function makeCx() {
   const cx = {
-    pending: [], notified: 0,
+    pending: [], notified: 0, timers: [],
     spawn(task) {
       const promise = Promise.resolve().then(() => task(cx));
       cx.pending.push(promise);
       return promise;
     },
     notify() { cx.notified++; },
+    timer: { after(ms, fn) { cx.timers.push({ ms, fn }); } },
   };
   return cx;
 }
@@ -100,6 +102,8 @@ function makeCx() {
 function install(overrides = {}) {
   const state = {
     props: {},
+    layout: null,
+    platform: "linux",
     spaces: [{ id: "space-1", active: true, folder: "/repo", machine: null }],
     panes: [{ pane: "pane-term", tab: "tab-1", terminal: "term-1", cwd: "/repo", focused: true }],
     focused: { tab: "tab-1", pane: "pane-term", cwd: "/repo" },
@@ -120,8 +124,10 @@ function install(overrides = {}) {
     panes: () => state.panes,
     focused: () => state.focused,
     terminals: () => state.terminals,
+    window: () => ({ platform: state.platform }),
     checking: () => state.checking,
     props: () => (typeof state.props === "function" ? state.props() : (state.props ?? {})),
+    layout: () => state.layout,
     nextCommand: () => {
       if (typeof state.nextCommand === "function") return state.nextCommand();
       return new Promise(() => {});
@@ -144,6 +150,9 @@ function install(overrides = {}) {
       if (state.execHandler) {
         const res = await state.execHandler(cmd, args, opts);
         if (res) return res;
+      }
+      if (cmd === "sh" && args[1]?.startsWith("command -v terminal-browser")) {
+        return { code: 0, stdout: `${BROWSER}\n`, stderr: "" };
       }
       return { code: 1, stdout: "", stderr: "unexpected exec" };
     },
@@ -183,7 +192,7 @@ before(async () => {
     ].join("\n"),
     herdr: [
       "theme", "spaces", "panes", "focused", "exec", "checking", "run", "notify", "terminals",
-      "props", "nextCommand", "shared", "setShared",
+      "props", "layout", "nextCommand", "shared", "setShared", "window",
     ].map((name) => `export const ${name} = (...args) => globalThis.__herdr.${name}(...args);`).join("\n"),
   };
   for (const [name, content] of Object.entries(packages)) {
@@ -205,6 +214,7 @@ after(async () => { if (root) await fs.rm(root, { recursive: true, force: true }
 async function panel(state) {
   const mod = new Mod(), cx = makeCx();
   mod.init({}, cx);
+  cx.pending.length = 0; // The panel's command listener lives until the view closes.
   mod.render(cx);
   await Promise.all(cx.pending);
   const tree = mod.render(cx);
@@ -229,7 +239,7 @@ test("local panel lists loopback servers once and hides internals", async () => 
   assert.deepEqual(state.execCalls[0].args, ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcn"]);
   assert.deepEqual(
     list.children.map((el) => visible(el.node).join(" ")),
-    [":9090 python3.13", ":47811 python3.13"],
+    [":9090 python3.13 Terminal Laptop", ":47811 python3.13 Terminal Laptop"],
   );
 });
 
@@ -251,9 +261,9 @@ test("remote panel keeps non-loopback hosts and hides agent and unroutable socke
   assert.deepEqual(state.execCalls[0].args, ["-Hltnp"]);
   assert.equal(state.execCalls[0].opts?.on, "linux");
   assert.deepEqual(rows.map((row) => row[0]), [":3105", ":8807", ":47812"]);
-  assert.deepEqual(rows[0], [":3105", "next-server (v1", "192.168.88.251"]);
-  assert.deepEqual(rows[1], [":8807", "node-MainThread", "192.168.88.251"]);
-  assert.deepEqual(rows[2], [":47812", "python3"]);
+  assert.deepEqual(rows[0], [":3105", "next-server (v1", "192.168.88.251", "Terminal", "Laptop"]);
+  assert.deepEqual(rows[1], [":8807", "node-MainThread", "192.168.88.251", "Terminal", "Laptop"]);
+  assert.deepEqual(rows[2], [":47812", "python3", "Terminal", "Laptop"]);
   assert.ok(!rows.some((row) => row[0] === ":8642"));
   assert.ok(!visible(tree).includes("claude"));
   assert.ok(!visible(tree).includes("agy"));
@@ -268,7 +278,7 @@ test("clicking a loopback port splits a terminal browser beside the focused term
   });
   const { cx, tree } = await panel(state);
 
-  byId(tree, "web-port-47811").handlers.click({}, cx);
+  byId(tree, "web-port-47811-terminal").handlers.click({}, cx);
   await cx.pending.at(-1);
 
   assert.deepEqual(state.runs, [{
@@ -276,7 +286,7 @@ test("clicking a loopback port splits a terminal browser beside the focused term
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "terminal-browser", "open", "--no-merge", "http://localhost:47811/"],
+      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:47811/"],
     },
   }]);
 });
@@ -287,7 +297,8 @@ test("a remote click without terminal-browser warns and does not split", async (
     execHandler: async (cmd, args, opts) => {
       if (cmd === "ss") return { code: 0, stdout: SS, stderr: "" };
       if (cmd === "sh") {
-        assert.deepEqual(args, ["-c", "command -v terminal-browser"]);
+        assert.equal(args[0], "-c");
+        assert.match(args[1], /^command -v terminal-browser/);
         assert.equal(opts?.on, "linux");
         return { code: 1, stdout: "", stderr: "" };
       }
@@ -296,16 +307,17 @@ test("a remote click without terminal-browser warns and does not split", async (
   });
   const { cx, tree } = await panel(state);
 
-  byId(tree, "web-port-8807").handlers.click({}, cx);
+  byId(tree, "web-port-8807-terminal").handlers.click({}, cx);
   await cx.pending.at(-1);
 
   assert.deepEqual(state.runs, []);
   assert.equal(state.notifications.length, 1);
   assert.equal(state.notifications[0].level, "warning");
   assert.match(state.notifications[0].body, /https:\/\/terminal-browser\.sh\/install/);
+  assert.match(state.notifications[0].body, /click Laptop/);
   assert.ok(state.execCalls.some((call) =>
     call.cmd === "sh" && call.opts?.on === "linux" &&
-    call.args[0] === "-c" && call.args[1] === "command -v terminal-browser"));
+    call.args[0] === "-c" && call.args[1].startsWith("command -v terminal-browser")));
 });
 
 test("URL box normalizes a port and rejects text", async () => {
@@ -322,7 +334,7 @@ test("URL box normalizes a port and rejects text", async () => {
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "terminal-browser", "open", "--no-merge", "http://localhost:3000/"],
+      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:3000/"],
     },
   }]);
 
@@ -349,7 +361,7 @@ test("a short process name is not hidden as a prefix of a hidden one", async () 
       : null,
   });
   const { tree } = await panel(state);
-  assert.deepEqual(byId(tree, "web-ports").children.map((el) => visible(el.node).join(" ")), [":4000 c"]);
+  assert.deepEqual(byId(tree, "web-ports").children.map((el) => visible(el.node).join(" ")), [":4000 c Terminal Laptop"]);
 });
 
 test("an existing terminal-browser in the tab gets a new tab, not a split", async () => {
@@ -360,10 +372,16 @@ test("an existing terminal-browser in the tab gets a new tab, not a split", asyn
     ],
     terminals: [
       { address: "term-1", foreground: { name: "zsh", pid: 1 } },
-      { address: "term-2", foreground: { name: "terminal-browser", pid: 4242 } },
+      {
+        address: "term-2",
+        argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:3000/"],
+        pid: 4242,
+        foreground: { name: "pixel", argv: ["/home/test/.local/share/terminal-browser/pixel"], pid: 4243 },
+      },
     ],
     execHandler: async (cmd, args) => {
       if (cmd === "ps") {
+        if (args.at(-1) === "4243") return { code: 0, stdout: "?\n", stderr: "" };
         assert.deepEqual(args, ["-o", "tty=", "-p", "4242"]);
         return { code: 0, stdout: "ttys027\n", stderr: "" };
       }
@@ -392,7 +410,7 @@ test("an existing terminal-browser in the tab gets a new tab, not a split", asyn
 
   const action = state.execCalls.find((call) => call.cmd === "env" && call.args.includes("action"));
   assert.deepEqual(action.args, [
-    "-u", "TERM_PROGRAM", "terminal-browser", "action", "--browser", "b1", "--",
+    "-u", "TERM_PROGRAM", BROWSER, "action", "--browser", "b1", "--",
     "tab", "new", "http://127.0.0.1:3000/",
   ]);
 });
@@ -405,7 +423,7 @@ test("a reused browser that can't take focus still gets no second split", async 
     ],
     terminals: [
       { address: "term-1", foreground: { name: "zsh", pid: 1 } },
-      { address: "term-2", foreground: { name: "terminal-browser", pid: 4242 } },
+      { address: "term-2", foreground: { name: "terminal-browse", pid: 4242 } },
     ],
     execHandler: async (cmd, args) => {
       if (cmd === "ps") return { code: 0, stdout: "ttys027\n", stderr: "" };
@@ -457,7 +475,7 @@ test("handleLink passes files and unknown panes and handles loopback URLs", asyn
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "terminal-browser", "open", "--no-merge", "http://127.0.0.1:47811/"],
+      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://127.0.0.1:47811/"],
     },
   }]);
 });
@@ -498,7 +516,7 @@ test("handleLink uses a future arm to open a public URL in terminal-browser", as
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "terminal-browser", "open", "--no-merge", "https://example.com/"],
+      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "https://example.com/"],
     },
   }]);
   assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
@@ -549,4 +567,250 @@ test("daemon arms the next link, notifies once, renders its element, and runs no
   assert.equal(state.notifications[0].level, "info");
   assert.ok(byId(tree, "web-browser-daemon"), "daemon element rendered");
   assert.equal(state.execCalls.length, 0);
+});
+
+test("a Linux laptop can discover listeners with ss when lsof is unavailable", async () => {
+  const state = install({
+    execHandler: async (cmd, _args, opts) => {
+      assert.equal(opts?.on, undefined);
+      if (cmd === "lsof") throw new Error("lsof: No such file or directory");
+      if (cmd === "ss") return { code: 0, stdout: SS, stderr: "" };
+    },
+  });
+  const { tree } = await panel(state);
+  assert.ok(byId(tree, "web-port-47812"), "the local ss listener is visible");
+});
+
+test("a remote Mac can discover listeners with lsof when ss is unavailable", async () => {
+  const state = install({
+    spaces: [{ id: "space-1", active: true, machine: "remote-mac" }],
+    execHandler: async (cmd, _args, opts) => {
+      assert.equal(opts?.on, "remote-mac");
+      if (cmd === "ss") return { code: 127, stdout: "", stderr: "ss: command not found" };
+      if (cmd === "lsof") return { code: 0, stdout: LSOF, stderr: "" };
+    },
+  });
+  const { tree } = await panel(state);
+  assert.ok(byId(tree, "web-port-47811"), "the remote lsof listener is visible");
+});
+
+test("Laptop actions use the laptop browser and never reinterpret remote localhost", async () => {
+  const state = install({
+    spaces: [{ id: "space-1", active: true, machine: "linux" }],
+    execHandler: async (cmd) => cmd === "ss" ? { code: 0, stdout: SS, stderr: "" } : null,
+  });
+  const { mod, cx, tree } = await panel(state);
+  const opened = [];
+  cx.open_url = (url) => opened.push(url);
+  for (const id of ["web-url", "web-port-47812", "web-port-8807"]) {
+    assert.ok(visible(byId(tree, id)).includes("Terminal"));
+    assert.ok(visible(byId(tree, id)).includes("Laptop"));
+  }
+
+  byId(tree, "web-port-47812-laptop").handlers.click({}, cx);
+  byId(tree, "web-port-8807-laptop").handlers.click({}, cx);
+  mod.url.set_value("example.com");
+  byId(tree, "web-url-laptop").handlers.click({}, cx);
+  await Promise.all(cx.pending);
+
+  assert.deepEqual(opened, ["http://192.168.88.251:8807/", "https://example.com"]);
+  assert.match(state.notifications[0].body, /forward.*local space/i);
+  assert.deepEqual(state.runs, []);
+});
+
+test("a rendered listener cannot open on a different tab or machine", async () => {
+  const state = install({
+    execHandler: async (cmd) => cmd === "lsof" ? { code: 0, stdout: LSOF, stderr: "" } : null,
+  });
+  const { mod, cx, tree } = await panel(state);
+  state.spaces = [{ id: "space-remote", active: true, machine: "linux" }];
+  state.focused = { tab: "tab-remote", space: "space-remote", pane: "pane-remote" };
+  state.panes = [{ pane: "pane-remote", tab: "tab-remote", terminal: "remote-term" }];
+  const next = mod.render(cx);
+  assert.ok(!byId(next, "web-port-47811"), "old rows disappear during discovery");
+  byId(tree, "web-port-47811-terminal").handlers.click({}, cx);
+  await Promise.all(cx.pending);
+  assert.deepEqual(state.runs, []);
+});
+
+test("the daemon owns arm commands, and Laptop arm is visible, one-shot and expiring", async () => {
+  const commands = [];
+  const state = install({
+    nextCommand: () => new Promise((resolve) => commands.push(resolve)),
+    execHandler: async (cmd) => cmd === "xdg-open" ? { code: 0, stdout: "", stderr: "" } : null,
+  });
+  const view = new Mod(), viewCx = makeCx();
+  view.init({}, viewCx);
+  await settle();
+  commands.shift()("arm-laptop");
+  await settle();
+  assert.deepEqual(state.setSharedCalls, [], "the visible view never arms links");
+
+  state.props = { daemon: true };
+  const daemon = new Mod(), daemonCx = makeCx();
+  daemon.init({}, daemonCx);
+  await settle();
+  commands.pop()("arm-laptop");
+  await settle();
+  assert.match(visible(byId(view.render(viewCx), "web-armed")).join(" "), /Laptop/);
+
+  const source = { pane: "pane-term", machine: null, tab: "tab-1" };
+  assert.equal(await handleLink({ link: { kind: "url", raw: "https://example.com/" }, source }), "handled");
+  assert.ok(!byId(view.render(viewCx), "web-armed"));
+  assert.equal(await handleLink({ link: { kind: "url", raw: "https://example.com/" }, source }), "pass");
+  assert.deepEqual(state.execCalls.find((call) => call.cmd === "xdg-open"), {
+    cmd: "xdg-open", args: ["https://example.com/"], opts: { timeout: 5000 },
+  });
+
+  commands.pop()("arm-terminal");
+  await settle();
+  assert.match(visible(byId(view.render(viewCx), "web-armed")).join(" "), /Terminal/);
+  const expiry = daemonCx.timers.at(-1);
+  assert.equal(expiry.ms, 30000);
+  expiry.fn(daemonCx);
+  assert.ok(!byId(view.render(viewCx), "web-armed"));
+});
+
+test("a Laptop-arm click never opens another machine's loopback on the laptop", async () => {
+  const state = install({
+    spaces: [{ id: "remote", active: false, machine: "linux", tabs: [{ id: "tab-1" }] }],
+    shared: { "web-browser.armed-until": { mode: "laptop", until: Date.now() + 10000 } },
+  });
+  const source = { pane: "pane-term", machine: "linux", space: "remote", tab: "tab-1" };
+  assert.equal(await handleLink({ link: { kind: "url", url: "http://127.0.0.2:5173/" }, source }), "handled");
+  assert.deepEqual(state.execCalls, []);
+  assert.deepEqual(state.runs, []);
+  assert.match(state.notifications[0].body, /forward.*local space/i);
+});
+
+test("the Laptop button opens a forwarded URL entered in a local space", async () => {
+  const state = install({ checking: true });
+  const { mod, cx, tree } = await panel(state);
+  const opened = [];
+  cx.open_url = (url) => opened.push(url);
+  mod.url.set_value("localhost:8080/project");
+  byId(tree, "web-url-laptop").handlers.click({}, cx);
+  await Promise.all(cx.pending);
+  assert.deepEqual(opened, ["http://localhost:8080/project"]);
+  assert.deepEqual(state.runs, []);
+});
+
+test("a clicked terminal link opens beside its source pane on its own machine", async () => {
+  const state = install({
+    spaces: [
+      { id: "space-1", active: true, machine: null, tabs: [{ id: "tab-1" }] },
+      { id: "linux/space-2", machine: "linux", tabs: [{ id: "linux/tab-2" }] },
+    ],
+    panes: [
+      { pane: "pane-term", tab: "tab-1", terminal: "term-1" },
+      { pane: "linux/pane-2", tab: "linux/tab-2", terminal: "linux/term-2" },
+    ],
+  });
+  const source = { pane: "linux/pane-2", tab: "linux/tab-2", terminal: "linux/term-2", space: "linux/space-2", machine: "linux" };
+  assert.equal(await handleLink({ link: { kind: "url", raw: "http://127.1:5173/" }, source }), "handled");
+  assert.equal(state.execCalls.find((call) => call.cmd === "sh").opts.on, "linux");
+  assert.equal(state.runs[0].payload.pane, "linux/pane-2");
+});
+
+test("closing the source pane during browser lookup cannot split another pane", async () => {
+  const state = install();
+  state.execHandler = async (cmd) => {
+    if (cmd !== "sh") return null;
+    state.panes = [{ pane: "replacement", tab: "tab-1", terminal: "other-terminal" }];
+    state.focused.pane = "replacement";
+    return { code: 0, stdout: BROWSER, stderr: "" };
+  };
+  const source = { pane: "pane-term", tab: "tab-1", machine: null };
+  assert.equal(await handleLink({ link: { kind: "url", raw: "http://localhost:5173/" }, source }), "handled");
+  assert.deepEqual(state.runs, []);
+});
+
+test("open-laptop is panel-owned and uses only its current in-memory input", async () => {
+  const commands = [];
+  const state = install({ nextCommand: () => new Promise((resolve) => commands.push(resolve)) });
+  const view = new Mod(), viewCx = makeCx();
+  const opened = [], daemonOpened = [];
+  viewCx.open_url = (url) => opened.push(url);
+  view.init({}, viewCx);
+  await settle();
+  view.render(viewCx);
+  state.props = { daemon: true };
+  const daemon = new Mod(), daemonCx = makeCx();
+  daemonCx.open_url = (url) => daemonOpened.push(url);
+  daemon.init({}, daemonCx);
+  await settle();
+
+  const url = "https://example.com/?ticket=example";
+  view.url.set_value(url);
+  view.url.emit("change", viewCx);
+  commands.pop()("open-laptop");
+  await settle();
+  assert.deepEqual(daemonOpened, [], "daemon ignores open-laptop");
+  commands.shift()("open-laptop");
+  await settle();
+  state.layout = { children: [{ id: "panel", children: [{ id: "panel-body", active: "files" }] }] };
+  commands.pop()("open-laptop");
+  await settle();
+  view.close();
+  commands.pop()("open-laptop");
+  await settle();
+
+  assert.deepEqual(opened, [url]);
+  assert.deepEqual(state.setSharedCalls, []);
+});
+
+test("a Laptop arm uses a layout terminal link without requiring a model pane", async () => {
+  const state = install({
+    shared: { "web-browser.armed-until": { mode: "laptop", until: Date.now() + 10000 } },
+    execHandler: async (cmd) => cmd === "xdg-open" ? { code: 0, stdout: "", stderr: "" } : null,
+  });
+  const source = { pane: null, machine: null, terminal: "layout-terminal", space: null, tab: null };
+  const link = { kind: "url", url: "http://localhost:5173/" };
+  assert.equal(await handleLink({ link, source }), "handled");
+  assert.equal(await handleLink({ link, source }), "pass");
+  assert.equal(state.execCalls.filter((call) => call.cmd === "xdg-open").length, 1);
+});
+
+test("remote layout terminal loopback is consumed with a forwarding hint, even without an arm", async () => {
+  const state = install();
+  const source = { pane: null, machine: "remote", terminal: "remote/layout-terminal", space: null, tab: null };
+  const link = { kind: "url", url: "http://localhost:5173/" };
+  assert.equal(await handleLink({ link, source }), "handled");
+  state.shared["web-browser.armed-until"] = { mode: "laptop", until: Date.now() + 10000 };
+  assert.equal(await handleLink({ link, source }), "handled");
+  assert.equal(state.shared["web-browser.armed-until"], 0);
+  assert.deepEqual(state.execCalls, []);
+  assert.deepEqual(state.runs, []);
+  for (const hint of state.notifications) assert.match(hint.body, /SSH.*local space/i);
+});
+
+test("a failed browser lookup reports transport trouble without install advice", async () => {
+  const state = install({
+    spaces: [{ id: "space-1", active: true, machine: "linux" }],
+    execHandler: async (cmd) => {
+      if (cmd === "sh") throw new Error("machine disconnected");
+      return null;
+    },
+  });
+  const source = { pane: "pane-term", tab: "tab-1", machine: "linux" };
+  assert.equal(await handleLink({ link: { kind: "url", raw: "http://localhost:5173/" }, source }), "handled");
+  assert.deepEqual(state.runs, []);
+  assert.match(state.notifications[0].body, /machine disconnected/i);
+  assert.doesNotMatch(state.notifications[0].body, /install/i);
+});
+
+test("an armed Windows link gives PowerShell an encoded literal and runs locally", async () => {
+  const state = install({
+    platform: "windows",
+    shared: { "web-browser.armed-until": { mode: "laptop", until: Date.now() + 10000 } },
+    execHandler: async () => ({ code: 0, stdout: "", stderr: "" }),
+  });
+  const source = { pane: null, machine: "linux", terminal: "linux/layout-terminal", space: null, tab: null };
+  const url = "https://example.test/?q='’$(test)&v=%27";
+  assert.equal(await handleLink({ link: { kind: "url", url }, source }), "handled");
+  const [call] = state.execCalls;
+  assert.equal(call.cmd, "powershell.exe");
+  assert.deepEqual(call.opts, { timeout: 5000 });
+  const literal = call.args.at(-1).match(/^Start-Process -FilePath \(\[uri\]::UnescapeDataString\('([A-Za-z0-9%_.~!*()-]+)'\)\)$/)[1];
+  assert.equal(decodeURIComponent(literal), url);
 });

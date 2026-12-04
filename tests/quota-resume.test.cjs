@@ -962,7 +962,7 @@ test("layouts: mount quota-resume-daemon only in layouts that also mount insight
     return out;
   };
 
-  for (const name of ["glass.json", "glass-insights.json"]) {
+  for (const name of ["glass-insights.json"]) {
     const file = path.join(root, "layouts", name);
     const data = JSON.parse(fs.readFileSync(file, "utf8"));
     const mods = collectModRefs(data);
@@ -982,18 +982,6 @@ test("layouts: mount quota-resume-daemon only in layouts that also mount insight
     };
     visit(data);
     assert.ok(found, `${name}: did not find quota-resume-daemon`);
-  }
-
-  for (const name of ["omarchy.json", "omarchy-next.json"]) {
-    const file = path.join(root, "layouts", name);
-    const data = JSON.parse(fs.readFileSync(file, "utf8"));
-    const mods = collectModRefs(data);
-    assert.equal(mods.has("insights"), false, `${name}: does not mount insights`);
-    assert.equal(
-      mods.has("quota-resume") || mods.has("quota-resume-daemon"),
-      false,
-      `${name}: must not mount quota-resume-daemon without insights toggle UI`,
-    );
   }
 });
 

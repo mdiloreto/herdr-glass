@@ -6,7 +6,7 @@
     "git": {
       "why": "Branch, worktree and change views in most panels.",
       "required": true,
-      "mods": ["agents-list", "better-changes", "better-files", "better-sidebar-rail", "branch-pr", "ci-dash", "cockpit", "goto", "icons", "markdown-browser", "preview-plus", "rail-next", "space-folders", "space-folders-next", "t3-agents", "t3-inbox", "t3-menu", "t3-new-menu", "t3-picker", "t3-spaces", "usage-limits", "usage-limits-fleet-canary", "worktrees"],
+      "mods": ["better-changes", "better-files", "better-sidebar-rail", "branch-pr", "ci-dash", "goto", "markdown-browser", "preview-plus", "rail-next", "space-folders-next", "t3-inbox", "t3-new-menu", "t3-picker", "usage-limits-fleet-canary"],
       "install": { "brew": "git", "pacman": "git", "apt": "git", "dnf": "git" }
     },
     "gh": {
@@ -31,7 +31,7 @@
     "hc": {
       "why": "Terminal details for the usage-limits bar and Timeline.",
       "required": true,
-      "mods": ["usage-limits", "usage-limits-fleet-canary", "over9k-prompts"],
+      "mods": ["usage-limits-fleet-canary", "over9k-prompts"],
       "install": { "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH." }
     },
     "terminal-browser": {
@@ -74,9 +74,9 @@
       "install": { "hint": "Herdr TUI with the herdr-github plugin; only tui-prefix's GitHub actions use it." }
     },
     "code": {
-      "why": "Open files in VS Code from cockpit and Better Files.",
+      "why": "Open files in VS Code from Better Files.",
       "required": false,
-      "mods": ["cockpit", "better-files"],
+      "mods": ["better-files"],
       "install": { "hint": "Install VS Code and its code shell command." }
     }
   },

@@ -76,36 +76,25 @@ Unless noted, the base commit is the closest match found, not a recorded fork po
 | `over9k-prompts` | `herunan/herdr-over9k:over9k-timeline/mods/over9k-prompts` | `6c595d3e16d9706026b3bc42c854f83755d8d7e2` | MIT | Panel placement changed to `none`; local transcript/session support for Claude Code, OpenCode, oh-my-pi, and Codex. |
 | `markdown-browser` | `ohneda/herdr-markdown-browser:mods/markdown-browser` | `bb1f3c76882266837662b2f253a241c3ee94463a` | MIT | Added terminal-mention discovery (`mentions.js`), a quick-picker overlay, opening files in `preview-plus`, and a Cmd-click link handler (`link.js`) that opens `.md` links in `preview-plus` on this computer and on remote machines. |
 | `preview-plus` | `linziyanleo/herdr-mods:preview-plus/mods/preview-plus` | `9d8e0172da18902b18650951fe3f187e19964334` | MIT; bundles Apache-2.0, EPL-2.0 and BSD-2-Clause components (see `mods/preview-plus/THIRD_PARTY.md`) | The 10 s poll of a remote file reloads it only when its content changed, its read failed or the view shows an error, so the reader keeps their place. |
-| `space-folders` | `herdrdev/herdr-app:defaults/mods/spaces` | `8672b99da5b8e33c0f69a35e7a3e500777f1b8aa` | Apache-2.0 | Added space folders with drag-and-drop, rule-based collection and per-machine storage, and new avatar tints. |
-| `space-folders-next` | `herdrdev/herdr-app:defaults/mods/spaces` | `8672b99da5b8e33c0f69a35e7a3e500777f1b8aa` | Apache-2.0 | `space-folders` plus follow-the-front-space folding, `goto` move requests and tab-drag drops. |
+| `space-folders-next` | `herdrdev/herdr-app:defaults/mods/spaces` | `8672b99da5b8e33c0f69a35e7a3e500777f1b8aa` | Apache-2.0 | Added space folders with drag-and-drop, rule-based collection and per-machine storage, new avatar tints, follow-the-front-space folding, `goto` move requests and tab-drag drops. |
 
 ## Third-party mods shipped unchanged
 
-`scripts/vendor.mjs` copies these from upstream, unmodified, at the commits and paths recorded in [`vendor.json`](./vendor.json). Do not edit them here; change `vendor.json` and rerun the script. Mods marked `*` are referenced by `layouts/glass.json` and `layouts/glass-insights.json`.
+`scripts/vendor.mjs` copies these from upstream, unmodified, at the commits and paths recorded in [`vendor.json`](./vendor.json). Do not edit them here; change `vendor.json` and rerun the script. Mods marked `*` are referenced by `layouts/glass-insights.json`.
 
 | Repo | License | Mods |
 | --- | --- | --- |
-| `tahadx/workspace` | MIT | `agents-list`, `footer`, `hoverfocus`, `icons`, `shortcuts`, `sidebar-menu`, `terminals-list`, `worktrees` |
 | `munza/herdr-mods` | Apache-2.0 | `better-alerts`* |
-| `quaresc/cockpit` | MIT; bundles Apache-2.0 and MIT code and ISC (Lucide) icons, see `LICENSES/quaresc-cockpit.THIRD_PARTY_NOTICES.md`. Its OFL-1.1 fonts are only in upstream `docs/` and test fixtures, not in `mods/cockpit`; the OFL text is kept in `LICENSES/` for completeness. | `cockpit` |
 | `mrolafsson/herdr-recap` | MIT | `recap` |
-| `JinJieBeWater/herdr-t3` | Apache-2.0 | `t3-actions`, `t3-agents`, `t3-chrome`, `t3-home`, `t3-inbox`*, `t3-menu`, `t3-new-menu`, `t3-pane`, `t3-picker`, `t3-spaces`, `t3-tabs` |
-| `nozikov/herdr-usage-limits` | MIT; its panel icons are credited upstream to Lucide (ISC), see `LICENSES/nozikov-herdr-usage-limits.lucide.txt` | `usage-limits`* |
+| `JinJieBeWater/herdr-t3` | Apache-2.0 | `t3-inbox`*, `t3-new-menu`*, `t3-picker`* |
 | `mdiloreto/usage-insights` (fork of `harshcurious/usage-insights`) | MIT | `insights`*, `usage-limits-fleet-canary`* (derived from `nozikov/herdr-usage-limits`, MIT; see its `LICENSE-THIRD-PARTY.md`) |
 | `l4ci/herdr-mods` | Apache-2.0; its panel design and macOS parsers come from `ozcberkay/herdr-coban` (Apache-2.0), see `mods/vitals/NOTICE` | `vitals`* |
 | `mdiloreto/herdr-agent-names` | MIT | `agent-names`* (tab and pane-header names, empty-shell tab cleanup; settings in its `mod.json`) |
-
-`fleet-quota` stays in `dotfiles`.
 
 ## Layouts
 
 | Layout | Origin |
 | --- | --- |
-| `glass`, `glass-insights`, `omarchy`, `omarchy-next` | Ours (MIT). No upstream has them. |
-| `cockpit` | Third-party, shipped unchanged from `quaresc/cockpit` (`vendor.json`). |
-| `herdr-t3` | Third-party, shipped unchanged from `JinJieBeWater/herdr-t3` (`vendor.json`). |
-| `workspace` | Third-party, shipped unchanged from `tahadx/workspace` (`vendor.json`). |
+| `glass-insights` | Ours (MIT). No upstream has it. |
 
 `preview-plus` carries its own `version` in `mod.json`, and `glass-insights` at the layout root (not `cloned_from.version`, which Herdr writes); bump it in every release that changes that mod or layout. For `preview-plus` it is upstream's version (`1.0.0`, as upstream has none) with the patch raised once to mark the fork, plus `-glass.<n>`: later changes raise only `n`, and a new upstream version raises the patch again on it and restarts `n` at 1.
-
-`omarchy.json` came from a `dotfiles` template; this is its Linux and macOS rendering, which includes the `fleet-quota` block.

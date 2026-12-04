@@ -1,34 +1,5 @@
 {
   "$comment": "Linux only. macOS Metal (One) and Windows DirectX 11 (D3D11_BLEND_ONE) add the alpha of stacked layers, so the pack's layouts keep those windows translucent; Linux compositors blend normally and the same values read as too faint. These restore every value #15 changed, so Linux gets the pre-#15 glass.",
-  "glass": {
-    "root": {
-      "background": {
-        "gradient": [
-          "#2b3550b3",
-          "#3a2b45b3"
-        ]
-      },
-      "colors": {
-        "background": "#0a0c148c",
-        "border": "#ffffff1f",
-        "chrome": "#ffffff0f",
-        "popover": "#231e30",
-        "raised": null
-      },
-      "theme": null
-    },
-    "main": {
-      "content": {
-        "pane": {
-          "background": "background"
-        }
-      }
-    },
-    "panel": {
-      "background": null,
-      "radius": null
-    }
-  },
   "glass-insights": {
     "root": {
       "background": {

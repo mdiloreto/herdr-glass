@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const GLASS_LAYOUTS = ["layouts/glass.json", "layouts/glass-insights.json"];
+const GLASS_LAYOUTS = ["layouts/glass-insights.json"];
 const RAIL_WIDTH = 47;
 
 const SIDEBAR_TOGGLE_MODS = [

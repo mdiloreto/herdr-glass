@@ -104,13 +104,13 @@ test("bounds polling and ignores a response when the agent changes mid-read", as
   await next;
 });
 
-test("promotes draft rows into idle slots and enables the feature in both Glass layouts", async () => {
+test("promotes draft rows into idle slots and enables the feature in glass-insights", async () => {
   const { promoteDrafts } = await helpers;
   const idle = agent("idle");
   const busy = agent("busy", { status: "working" });
   const draft = agent("draft");
   assert.deepEqual(promoteDrafts([idle, busy, draft], new Set(["draft"])), [draft, busy, idle]);
-  for (const name of ["glass", "glass-insights"]) {
+  for (const name of ["glass-insights"]) {
     const root = JSON.parse(readFileSync(join(__dirname, "../layouts", `${name}.json`), "utf8"));
     const source = JSON.stringify(root);
     assert.match(source, /"mod":"rail-next","props":\{"view":"agents","showDrafts":true\}/);

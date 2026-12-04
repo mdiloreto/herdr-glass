@@ -50,7 +50,7 @@ The pull request and CI panels are shown side by side here; the app shows one at
 
 ### Timeline
 
-Your prompts to the focused Claude Code agent, each with its duration, output tokens, files changed and commands run.
+Your prompts to the focused local Claude Code, OpenCode, oh-my-pi, or Codex agent, with reply Markdown, duration, output tokens, files changed and commands run when recorded.
 
 <img src="docs/images/timeline.webp" alt="Timeline panel listing four prompts with their duration and tokens" width="380">
 

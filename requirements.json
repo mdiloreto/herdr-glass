@@ -29,9 +29,9 @@
       "install": { "brew": "python", "pacman": "python", "apt": "python3", "dnf": "python3" }
     },
     "hc": {
-      "why": "Terminal details for the usage-limits bar.",
+      "why": "Terminal details for the usage-limits bar and Timeline.",
       "required": true,
-      "mods": ["usage-limits", "usage-limits-fleet-canary"],
+      "mods": ["usage-limits", "usage-limits-fleet-canary", "over9k-prompts"],
       "install": { "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH." }
     },
     "terminal-browser": {

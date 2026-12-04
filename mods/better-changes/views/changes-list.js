@@ -3,7 +3,7 @@ import { fileTree } from "../git/model.js";
 
 export const FILE_ACTION_HIT_WIDTH = 32;
 export const GROUP_DIVIDER_GAP = 4;
-export const NOTICE_HEIGHT = 36;
+export const NOTICE_HEIGHT = 48;
 
 export const BULK_ACTIONS = {
   unstaged: { action: "stage", icon: "plus", label: "Stage all", hitWidth: 88 },
@@ -123,7 +123,7 @@ export function buildChangesList({
     );
   }
 
-  if (total > limit) {
+  if (files.length && total > limit) {
     const key = "notice:limit";
     const item = {
       kind: "notice",

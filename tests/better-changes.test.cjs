@@ -362,7 +362,7 @@ test("large repo in tree view virtualizes Changes list, enforces zero item handl
   for (let i = 0; i < count; i++) keys.push(getKey(i));
   assert.equal(new Set(keys).size, count, "every virtual list key must be unique");
 
-  // Verify exact heights: first group 30, divided group 34, notice 36, folders/files 28.
+  // Verify exact heights: first group 30, divided group 34, notice 48, folders/files 28.
   assert.equal(keys[0], "group:unstaged");
   assert.equal(sizes[0], 30);
   const committedGroupIdx = keys.indexOf("group:committed");
@@ -370,7 +370,7 @@ test("large repo in tree view virtualizes Changes list, enforces zero item handl
   assert.equal(sizes[committedGroupIdx], 34);
   const noticeIdx = keys.indexOf("notice:limit");
   assert.equal(noticeIdx, count - 1);
-  assert.equal(sizes[noticeIdx], 36);
+  assert.equal(sizes[noticeIdx], 48);
   assert.equal(sizes[1], 28);
 
   // Render only a visible slice [0, 30): must not throw on forbidden handlers, and must call theme() & shared() once.
@@ -401,10 +401,10 @@ test("large repo in tree view virtualizes Changes list, enforces zero item handl
   assert.equal(innerHeader.elProps.mt, undefined);
   assert.equal(innerHeader.elProps.border_t, 1);
 
-  // Render slice containing the limit notice item and verify h(36).
+  // Render slice containing the limit notice item and verify h(48).
   const noticeSlice = renderSlice(vlist, noticeIdx, noticeIdx + 1);
   assert.equal(noticeSlice.length, 1);
-  assert.equal(noticeSlice[0].elProps.h, 36);
+  assert.equal(noticeSlice[0].elProps.h, 48);
 
   // Clicking notice item is a no-op and clears stale press state.
   const box = findById(tree, "changes-list-box");
@@ -657,11 +657,55 @@ test("flattened Changes list is cached across unchanged renders and invalidated 
   const cached6 = mod.changesListCache.list;
   assert.notEqual(cached6, cached5);
 
+  // Reassigning committed invalidates cache.
+  mod.committed = {
+    key: "base:head",
+    base: "abc1234",
+    name: "origin/main",
+    files: [makeFile("done.js", { status: "M" })],
+    total: 1,
+    unpushed: new Set(),
+  };
+  mod.render();
+  const cached7 = mod.changesListCache.list;
+  assert.notEqual(cached7, cached6);
+
   // startNewContext resets closed and bumps closedVersion.
   const prevClosedVersion = mod.closedVersion;
   mod.startNewContext(JSON.stringify({ cwd: "/other", on: null }));
   assert.equal(mod.closed.size, 0);
   assert.equal(mod.closedVersion, prevClosedVersion + 1);
+});
+
+test("switching context away from a truncated repo resets total and renders Loading changes without v_virtual_list", () => {
+  const { mod } = createSidebar();
+  const many = Array.from({ length: 1250 }, (_, i) =>
+    makeFile(`dir/file-${String(i).padStart(4, "0")}.js`, { unstaged: true }),
+  );
+  mod.storeStatus("/repo-large", null, { files: many, hasHead: true });
+  assert.equal(mod.total, 1250);
+
+  const largeTree = mod.render();
+  const largeVlist = findNode(largeTree, (n) => n.elTag === "v_virtual_list");
+  assert.ok(largeVlist);
+  assert.equal(largeVlist.elProps.getKey(largeVlist.elProps.count - 1), "notice:limit");
+
+  mod.startNewContext(JSON.stringify({ cwd: "/repo-next", on: null }));
+  assert.equal(mod.total, 0);
+  assert.deepEqual(mod.allFiles, []);
+
+  const nextTree = mod.render();
+  assert.equal(findNode(nextTree, (n) => n.elTag === "v_virtual_list"), null);
+  const loadingMsg = findNode(
+    nextTree,
+    (n) => Array.isArray(n.elChildren) && n.elChildren.includes("Loading changes…"),
+  );
+  assert.ok(loadingMsg, 'expected "Loading changes…" message after startNewContext');
+
+  // Defense-in-depth: even if total > limit while files is empty, never emit a lone notice:limit.
+  mod.total = 1250;
+  const guardedTree = mod.render();
+  assert.equal(findNode(guardedTree, (n) => n.elTag === "v_virtual_list"), null);
 });
 
 test("Commit detail virtualizes large commitFiles with zero item handlers, folder toggling, and pick", () => {

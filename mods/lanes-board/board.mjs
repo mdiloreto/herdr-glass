@@ -25,7 +25,51 @@ export const STATUS_META = {
 
 const CTRL_RE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const NOTE_MAX = 80;
-const REPORT_PREVIEW_MAX = 2400;
+export const REPORT_PREVIEW_MAX = 2400;
+export const REPORT_MAX_BYTES = 8192;
+export const REPORT_PATH_RE = /^\/tmp\/herdr-spawn-reports-(\d+)\/(\d{9,13}-\d+-\d+)\.md$/;
+
+// POSIX sh bounded reader: verifies exact user-owned 0700 report dir, rejects
+// symlinks/non-regular files/wrong owners, and caps bytes before stdout.
+export const READ_REPORT_SCRIPT = [
+  'p=$1',
+  'max=$2',
+  'd=${p%/*}',
+  'uid=$(id -u)',
+  '[ "$d" = "/tmp/herdr-spawn-reports-$uid" ] || exit 11',
+  '[ -d "$d" ] && [ ! -L "$d" ] || exit 11',
+  '[ -n "$(find "$d" -prune -user "$uid" -perm 0700 -print 2>/dev/null)" ] || exit 11',
+  'if [ ! -e "$p" ] && [ ! -L "$p" ]; then exit 10; fi',
+  '[ -f "$p" ] && [ ! -L "$p" ] || exit 11',
+  '[ -n "$(find "$p" -prune -user "$uid" -type f -print 2>/dev/null)" ] || exit 11',
+  'head -c "$max" < "$p"',
+].join("\n");
+
+export function parseSafeReportPath(value) {
+  if (typeof value !== "string") return null;
+  const match = REPORT_PATH_RE.exec(value);
+  if (!match) return null;
+  return {
+    path: value,
+    uid: match[1],
+    dir: `/tmp/herdr-spawn-reports-${match[1]}`,
+    name: `${match[2]}.md`,
+  };
+}
+
+function utf8ByteLength(str) {
+  let bytes = 0;
+  for (let i = 0; i < str.length; i += 1) {
+    const code = str.charCodeAt(i);
+    if (code < 0x80) bytes += 1;
+    else if (code < 0x800) bytes += 2;
+    else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+      bytes += 4;
+      i += 1;
+    } else bytes += 3;
+  }
+  return bytes;
+}
 
 export function cleanText(value) {
   if (value == null) return "";
@@ -40,6 +84,53 @@ export function cleanPreview(value, maxChars = REPORT_PREVIEW_MAX) {
     .map((line) => line.replace(CTRL_RE, " ").trimEnd());
   const text = lines.join("\n").trim();
   return text.length > maxChars ? `${text.slice(0, maxChars - 1)}…` : text;
+}
+
+export function formatBoundedReport(raw, { maxBytes = REPORT_MAX_BYTES, maxChars = REPORT_PREVIEW_MAX } = {}) {
+  const input = typeof raw === "string" ? raw : "";
+  let truncatedByBytes = utf8ByteLength(input) > maxBytes;
+  let slice = input;
+  if (truncatedByBytes) {
+    // Drop trailing bytes/characters until within maxBytes, plus any trailing U+FFFD from a split UTF-8 codepoint.
+    while (slice.length > 0 && utf8ByteLength(slice) > maxBytes) {
+      slice = slice.slice(0, -1);
+    }
+    slice = slice.replace(/\uFFFD+$/, "");
+  }
+  const preview = cleanPreview(slice, maxChars);
+  if (truncatedByBytes && !preview.endsWith("…")) {
+    return preview.length >= maxChars ? `${preview.slice(0, maxChars - 1)}…` : `${preview}…`;
+  }
+  return preview;
+}
+
+export async function readBoundedReport(reportPath, { exec, on = null, maxBytes = REPORT_MAX_BYTES, maxChars = REPORT_PREVIEW_MAX } = {}) {
+  const parsed = parseSafeReportPath(reportPath);
+  if (!parsed) {
+    return { ok: false, error: "Report path rejected (not a Herdr lane report path)." };
+  }
+  if (typeof exec !== "function") {
+    return { ok: false, error: "Report reader unavailable." };
+  }
+  try {
+    const result = await exec(
+      "sh",
+      ["-c", READ_REPORT_SCRIPT, "lanes-board-report", parsed.path, String(maxBytes + 1)],
+      { on, timeout: 5000 },
+    );
+    if (result?.code === 10) {
+      return { ok: false, error: "Report file not found (may have expired from /tmp)." };
+    }
+    if (result?.code === 11) {
+      return { ok: false, error: "Report path rejected (unsafe directory, symlink, or owner)." };
+    }
+    if (result?.code !== 0) {
+      return { ok: false, error: "Could not read report file." };
+    }
+    return { ok: true, text: formatBoundedReport(result.stdout ?? "", { maxBytes, maxChars }) };
+  } catch (err) {
+    return { ok: false, error: String(err?.message ?? err) };
+  }
 }
 
 export function epochOfReport(report, createdMs) {
@@ -160,9 +251,10 @@ export function buildBoard(terminalList, nowMs = Date.now(), { filterCoordinator
     const cleaned = cleanText(rawNote);
     const note = cleaned.length > NOTE_MAX ? `${cleaned.slice(0, NOTE_MAX - 3)}...` : cleaned;
 
+    const safeReport = parseSafeReportPath(laneReport);
     const reportPath =
-      laneReport.startsWith("/") && (status === "done" || status === "needs-coordinator" || status === "working")
-        ? cleanText(laneReport)
+      safeReport && (status === "done" || status === "needs-coordinator" || status === "working")
+        ? safeReport.path
         : null;
 
     const coordTerm = byAddress.get(coordinator);

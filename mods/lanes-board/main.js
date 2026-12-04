@@ -5,12 +5,12 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
   checking,
+  exec,
   focused,
   hc,
   notify,
   panes,
   playSound,
-  readTextFile,
   run,
   terminals,
   theme,
@@ -18,8 +18,8 @@ import {
 import {
   STATUS_META,
   buildBoard,
-  cleanPreview,
   evaluateAlerts,
+  readBoundedReport,
 } from "./board.mjs";
 
 const ALERT_TICK_MS = 2000;
@@ -89,20 +89,15 @@ export default class LanesBoard extends View {
       return;
     }
     const target = { address: lane.address, path: lane.reportPath, text: null, loading: true, error: null };
+    const machine = lane.address.includes("/") ? lane.address.split("/")[0] : null;
     this.expandedReport = target;
     cx.notify();
     cx.spawn(async (cx) => {
-      try {
-        const raw = await readTextFile(lane.reportPath);
-        if (this.expandedReport !== target) return;
-        target.loading = false;
-        if (raw == null) target.error = "Report file not found (may have expired from /tmp).";
-        else target.text = cleanPreview(raw);
-      } catch (err) {
-        if (this.expandedReport !== target) return;
-        target.loading = false;
-        target.error = String(err?.message ?? err);
-      }
+      const res = await readBoundedReport(lane.reportPath, { exec, on: machine });
+      if (this.expandedReport !== target) return;
+      target.loading = false;
+      if (res.ok) target.text = res.text;
+      else target.error = res.error;
       cx.notify();
     });
   }

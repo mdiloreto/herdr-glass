@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
-const { readFileSync } = require("node:fs");
+const { execFile } = require("node:child_process");
+const { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } = require("node:fs");
 const { join, resolve } = require("node:path");
 const { test } = require("node:test");
 const { runInNewContext } = require("node:vm");
@@ -200,14 +201,127 @@ test("handles multi-coordinator real-world >=3 lane boards (6 lanes on t19m + 4 
   assert.equal(onlyT19m.counts.working, 6);
 });
 
-test("LanesBoard view renders rows, previews reports, focuses panes, and toggles human ownership", async () => {
+test("rejects arbitrary absolute paths, traversal, and malformed report filenames", async () => {
+  const { buildBoard, parseSafeReportPath, readBoundedReport } = await boardMod;
+  const badPaths = [
+    "/etc/passwd",
+    "/home/mateod/.ssh/id_rsa",
+    "/tmp/other.md",
+    "/tmp/herdr-spawn-reports-1000/../etc/passwd",
+    "/tmp/herdr-spawn-reports-1000/./1796397756-1-2.md",
+    "/tmp/herdr-spawn-reports-1000/sub/1796397756-1-2.md",
+    "/tmp/herdr-spawn-reports-1000/notes.md",
+    "/tmp/herdr-spawn-reports-1000/1796397756-1-2.txt",
+    "/tmp/herdr-spawn-reports-1000/1796397756-1-2.md\n",
+    "/tmp/herdr-spawn-reports-1000/1796397756-1-2.md\0",
+    "//tmp/herdr-spawn-reports-1000/1796397756-1-2.md",
+    "start-g.abc123456789",
+    "",
+    null,
+  ];
+  let execCalls = 0;
+  const execSpy = async () => { execCalls += 1; return { code: 0, stdout: "" }; };
+
+  for (const bad of badPaths) {
+    assert.equal(parseSafeReportPath(bad), null, `expected parseSafeReportPath to reject ${JSON.stringify(bad)}`);
+    const res = await readBoundedReport(bad, { exec: execSpy });
+    assert.equal(res.ok, false, `expected readBoundedReport to reject ${JSON.stringify(bad)}`);
+    assert.match(res.error, /rejected/i);
+  }
+  assert.equal(execCalls, 0, "rejected paths must never invoke exec");
+
+  const board = buildBoard([
+    laneTerm("t1", "evil", { laneState: "done", status: "done", laneReport: "/etc/passwd" }),
+    laneTerm("t2", "trav", { laneState: "done", status: "done", laneReport: "/tmp/herdr-spawn-reports-1000/../etc/passwd" }),
+    laneTerm("t3", "good", { laneState: "done", status: "done", laneReport: "/tmp/herdr-spawn-reports-1000/1796397756-123-456.md" }),
+  ], 1_796_397_000_000);
+  const byName = new Map(board.lanes.map((l) => [l.name, l]));
+  assert.equal(byName.get("evil").reportPath, null);
+  assert.equal(byName.get("trav").reportPath, null);
+  assert.equal(byName.get("good").reportPath, "/tmp/herdr-spawn-reports-1000/1796397756-123-456.md");
+});
+
+test("real sh reader enforces uid dir, rejects symlinks, and bounds bytes before reading", async (t) => {
+  if (typeof process.getuid !== "function") {
+    t.skip("POSIX uid checks require Unix");
+    return;
+  }
+  const { REPORT_MAX_BYTES, REPORT_PREVIEW_MAX, formatBoundedReport, readBoundedReport } = await boardMod;
+  const uid = process.getuid();
+  const dir = `/tmp/herdr-spawn-reports-${uid}`;
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+
+  const pid = process.pid;
+  const stampBase = 1796399000;
+  const smallPath = join(dir, `${stampBase}-${pid}-1.md`);
+  const bigPath = join(dir, `${stampBase}-${pid}-2.md`);
+  const symPath = join(dir, `${stampBase}-${pid}-3.md`);
+  const brokenSymPath = join(dir, `${stampBase}-${pid}-4.md`);
+  const missingPath = join(dir, `${stampBase}-${pid}-5.md`);
+  const wrongUidPath = `/tmp/herdr-spawn-reports-${uid + 1}/${stampBase}-${pid}-6.md`;
+
+  writeFileSync(smallPath, "# Summary\nAll green.\n", { mode: 0o600 });
+  writeFileSync(bigPath, "X".repeat(256 * 1024), { mode: 0o600 });
+  symlinkSync("/etc/passwd", symPath);
+  symlinkSync("/tmp/definitely-nonexistent-lanes-board-target", brokenSymPath);
+  t.after(() => {
+    for (const p of [smallPath, bigPath, symPath, brokenSymPath]) {
+      rmSync(p, { force: true });
+    }
+  });
+
+  const capturedStdouts = [];
+  const realExec = (cmd, args) => new Promise((resolvePromise, rejectPromise) => {
+    execFile(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 }, (err, stdout, stderr) => {
+      capturedStdouts.push({ path: args[3], bytes: Buffer.byteLength(stdout, "utf8") });
+      if (err && typeof err.code !== "number") return rejectPromise(err);
+      resolvePromise({ code: err ? err.code : 0, stdout, stderr });
+    });
+  });
+
+  const small = await readBoundedReport(smallPath, { exec: realExec });
+  assert.equal(small.ok, true);
+  assert.equal(small.text, "# Summary\nAll green.");
+
+  const big = await readBoundedReport(bigPath, { exec: realExec });
+  assert.equal(big.ok, true);
+  assert.equal(big.text.length, REPORT_PREVIEW_MAX);
+  assert.ok(big.text.endsWith("…"));
+  const bigRead = capturedStdouts.find((c) => c.path === bigPath);
+  assert.ok(bigRead && bigRead.bytes === REPORT_MAX_BYTES + 1, `expected sh to read exactly ${REPORT_MAX_BYTES + 1} bytes, got ${bigRead?.bytes}`);
+
+  const sym = await readBoundedReport(symPath, { exec: realExec });
+  assert.equal(sym.ok, false);
+  assert.match(sym.error, /symlink|unsafe/i);
+  assert.equal(capturedStdouts.find((c) => c.path === symPath)?.bytes, 0);
+
+  const brokenSym = await readBoundedReport(brokenSymPath, { exec: realExec });
+  assert.equal(brokenSym.ok, false);
+  assert.match(brokenSym.error, /symlink|unsafe/i);
+
+  const wrongUid = await readBoundedReport(wrongUidPath, { exec: realExec });
+  assert.equal(wrongUid.ok, false);
+  assert.match(wrongUid.error, /symlink|unsafe/i);
+
+  const missing = await readBoundedReport(missingPath, { exec: realExec });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /not found/i);
+
+  // Multibyte UTF-8 split at byte cap strips trailing U+FFFD and appends ellipsis.
+  const splitUtf8 = formatBoundedReport(`${"é".repeat(50)}\uFFFD`, { maxBytes: 40, maxChars: 200 });
+  assert.ok(!splitUtf8.includes("\uFFFD"));
+  assert.ok(splitUtf8.endsWith("…"));
+});
+
+test("LanesBoard view renders rows, previews bounded reports, focuses panes, and ignores unsafe report paths", async () => {
   const board = await boardMod;
   const mainSource = readFileSync(mainPath, "utf8")
     .replace(/^import[\s\S]*?from\s+["'][^"']+["'];$/gm, "")
     .replace("export default class LanesBoard extends View", "class LanesBoard extends View");
 
   const runs = [];
-  const hcCalls = [];
+  const execCalls = [];
   const storage = new Map();
   const termList = [
     { address: "t19m", name: "coord", state: "live", status: "done" },
@@ -218,6 +332,13 @@ test("LanesBoard view renders rows, previews reports, focuses panes, and toggles
       laneNote: "P2 verified",
       laneReport: "/tmp/herdr-spawn-reports-1000/1796396500-1-1.md",
     }),
+    laneTerm("t1b9", "untrusted-lane", {
+      coordinator: "t19m",
+      laneState: "done",
+      status: "done",
+      laneNote: "tries /etc/passwd",
+      laneReport: "/etc/passwd",
+    }),
   ];
 
   const host = {
@@ -227,12 +348,15 @@ test("LanesBoard view renders rows, previews reports, focuses panes, and toggles
     v_flex: () => makeEl("v_flex"),
     h_flex: () => makeEl("h_flex"),
     checking: () => true,
+    exec: async (cmd, args, opts) => {
+      execCalls.push([cmd, JSON.parse(JSON.stringify(args)), JSON.parse(JSON.stringify(opts))]);
+      return { code: 0, stdout: "# Done\nAll checks passed.\n", stderr: "" };
+    },
     focused: () => ({ terminal: "t19m" }),
-    hc: async (args) => { hcCalls.push(args); return { code: 0, stdout: "" }; },
+    hc: async () => ({ code: 0, stdout: "" }),
     notify: () => "n1",
     panes: () => [{ pane: "p1", terminal: "t1b2" }],
     playSound: () => null,
-    readTextFile: async (p) => (p.includes("1796396500") ? "# Done\nAll checks passed.\n" : null),
     run: (name, args) => { runs.push([name, JSON.parse(JSON.stringify(args))]); return null; },
     terminals: () => termList,
     theme: () => ({
@@ -246,8 +370,8 @@ test("LanesBoard view renders rows, previews reports, focuses panes, and toggles
     },
     STATUS_META: board.STATUS_META,
     buildBoard: board.buildBoard,
-    cleanPreview: board.cleanPreview,
     evaluateAlerts: board.evaluateAlerts,
+    readBoundedReport: board.readBoundedReport,
     Date,
     Set,
     Map,
@@ -269,6 +393,7 @@ test("LanesBoard view renders rows, previews reports, focuses panes, and toggles
   const texts = collectTexts(tree).join(" | ");
   assert.match(texts, /finish-herdr/);
   assert.match(texts, /P2 verified/);
+  assert.equal(findEl(tree, "lb-rep-t1b9"), null, "arbitrary /etc/passwd lane_report must not render a Report button");
 
   // Focus action uses pane.focus when terminal has a pane.
   view.focusLane({ address: "t1b2" }, new Set(["t1b2"]));
@@ -278,11 +403,15 @@ test("LanesBoard view renders rows, previews reports, focuses panes, and toggles
     ["terminal.peek", { terminal: "t999" }],
   ]);
 
-  // Report preview loads bounded text asynchronously.
+  // Report preview loads bounded text asynchronously via sh bounded reader.
   const repBtn = findEl(tree, "lb-rep-t1b2");
-  assert.ok(repBtn, "Report button must render for lane with reportPath");
+  assert.ok(repBtn, "Report button must render for lane with safe reportPath");
   repBtn.onClick(null, cx);
   await Promise.all(spawned);
+  assert.equal(execCalls.length, 1);
+  assert.equal(execCalls[0][0], "sh");
+  assert.equal(execCalls[0][1][3], "/tmp/herdr-spawn-reports-1000/1796396500-1-1.md");
+  assert.equal(execCalls[0][1][4], String(board.REPORT_MAX_BYTES + 1));
   const treeWithReport = view.render();
   assert.match(collectTexts(treeWithReport).join(" | "), /All checks passed\./);
 
@@ -311,12 +440,12 @@ test("LanesBoard owner toggle writes lane_owner=human and clears it on release",
     v_flex: () => makeEl("v_flex"),
     h_flex: () => makeEl("h_flex"),
     checking: () => false,
+    exec: async () => ({ code: 0, stdout: "", stderr: "" }),
     focused: () => ({ terminal: "t19m" }),
     hc: async (args) => { hcCalls.push(JSON.parse(JSON.stringify(args))); return { code: 0, stdout: "" }; },
     notify: () => "n1",
     panes: () => [{ pane: "p1", terminal: "t1b2" }],
     playSound: () => null,
-    readTextFile: async () => null,
     run: () => null,
     terminals: () => termList,
     theme: () => ({
@@ -327,8 +456,8 @@ test("LanesBoard owner toggle writes lane_owner=human and clears it on release",
     localStorage: { getItem: () => null, setItem: () => {} },
     STATUS_META: board.STATUS_META,
     buildBoard: board.buildBoard,
-    cleanPreview: board.cleanPreview,
     evaluateAlerts: board.evaluateAlerts,
+    readBoundedReport: board.readBoundedReport,
     Date,
     Set,
     Map,

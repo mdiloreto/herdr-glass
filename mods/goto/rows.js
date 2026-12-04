@@ -7,6 +7,7 @@ import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, settings } from "herdr";
 import { tagOf } from "./index.js";
+import { prText } from "./prs.js";
 
 export const ROW_H = 42;
 export const HEAD_H = 26;
@@ -79,10 +80,12 @@ function title(t, text, hits) {
     .children(parts.map(([s, h]) => div().text_color(h ? t.accent : base).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, " "))));
 }
 
-// `x`: { it, hits, on, armed, tagged, back }. Placed by the caller (absolute, at its y).
+// `x`: { it, hits, pr, on, armed, tagged, back }. Placed by the caller (absolute, at its y).
 export function row(t, x) {
-  const { it, hits, on, armed, tagged, back } = x;
+  const { it, hits, pr, on, armed, tagged, back } = x;
   const mark = statusMark(t, it.status);
+  const prs = pr ? [pr] : it.prs ?? [];
+  const meta = [...prs.map(prText), ...it.meta].join(" · ");
   return h_flex().h(ROW_H).mx(6).px(8).gap(8).items_center().rounded(6).cursor_pointer()
     .role("button").accessibility_label(back ? `Back to ${it.label}` : it.label)
     .when(on, (el) => el.bg(t.selected))
@@ -92,7 +95,7 @@ export function row(t, x) {
     .child(div().w(14).flex_none().flex().items_center().justify_center().when(Boolean(mark), (el) => el.child(mark)))
     .child(v_flex().flex_1().min_w(0).gap(1)
       .child(h_flex().min_w(0).text_size(13.5).line_height("18px").when(Boolean(it.here), (d) => d.font_medium()).child(title(t, it.label, hits)))
-      .child(div().truncate().text_size(11.5).line_height("15px").text_color(t.dim).child(it.meta.join(" · "))))
+      .child(div().truncate().text_size(11.5).line_height("15px").text_color(t.dim).child(meta)))
     .when(armed, (el) => el.child(div().flex_none().text_size(11.5).font_medium().text_color(t.blocked).child("Ctrl+D again to close")))
     .when(!armed && back, (el) => el.child(div().flex_none().text_size(12).font_medium().text_color(t.muted).child("↩ Back")))
     .when(!armed && !back && tagged, (el) => el.child(div().flex_none().px(5).rounded(4).bg(t.foreground + "12").text_size(10.5).text_color(t.dim).child(tagOf(it))))

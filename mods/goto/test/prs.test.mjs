@@ -83,6 +83,127 @@ function world({ ghFail = false } = {}) {
 }
 
 {
+  // A Claude worktree can differ from the process cwd. Resolve its own branch.
+  const { api, store, calls } = world();
+  const exec = api.exec;
+  api.exec = (cmd, args, opts) => args.includes("symbolic-ref")
+    ? Promise.resolve({ code: 0, stdout: "draft\n" })
+    : exec(cmd, args, opts);
+  api.panes = () => [
+    { pane: "claude", tab: "t1", terminal: "t168", program: { key: "claude", agent: true }, cwd: "/repo", branch: "main" },
+    { pane: "remote", tab: "t1", terminal: "box/t1", cwd: "/remote", branch: "feat" },
+  ];
+  api.terminals = () => [{ address: "t168", labels: { "claude.cwd": "/repo/.worktrees/w" } }];
+  await refreshPrs(api);
+  assert.equal(store["goto.prs"]["/repo/.worktrees/w::"]?.number, 12);
+  assert.equal(store["goto.prs"]["/repo/.worktrees/w::"]?.branch, "draft");
+  assert.ok(calls.some((call) => call.startsWith("git -C /repo/.worktrees/w ")));
+  assert.ok(calls.every((call) => !call.includes("/remote")));
+  api.exec = (cmd, args, opts) => args.includes("symbolic-ref")
+    ? Promise.resolve({ code: 1, stdout: "" })
+    : exec(cmd, args, opts);
+  await refreshPrs(api);
+  assert.deepEqual(store["goto.prs"], {}, "a detached worktree cannot reuse its old PR");
+}
+
+{
+  // Worktrees made by Branch PR can use a branch name unrelated to the PR head.
+  const { api, store, calls } = world();
+  const exec = api.exec;
+  let binding = "other/project#50";
+  let ghUnavailable = false;
+  let shownWhenChanged, shownWhenRemoved;
+  api.panes = () => ["/repo", "/repo/.worktrees/w"].map((cwd) => ({ tab: "t1", cwd, branch: "renamed" }));
+  api.exec = async (cmd, args, opts) => {
+    if (args.includes("--get-regexp")) {
+      calls.push("git config bindings");
+      return binding ? { code: 0, stdout: `branch.renamed.herdr-pr ${binding}\n` } : { code: 1, stdout: "" };
+    }
+    if (cmd === "gh" && args[1] === "view") {
+      calls.push(args.slice(0, 5).join(" "));
+      if (ghUnavailable) return { code: 1, stdout: "" };
+      if (args[4] === "another/project") {
+        shownWhenChanged = store["goto.prs"]["/repo::renamed"];
+        return { code: 1, stdout: "" };
+      }
+      return { code: 0, stdout: JSON.stringify({ number: 50, title: "Cross-repo PR", url: "https://github.com/other/project/pull/50", state: "OPEN" }) };
+    }
+    if (args.includes("--head")) shownWhenRemoved = store["goto.prs"]["/repo::renamed"];
+    return exec(cmd, args, opts);
+  };
+  await refreshPrs(api);
+  assert.equal(store["goto.prs"]["/repo::renamed"]?.number, 50);
+  assert.equal(store["goto.prs"]["/repo/.worktrees/w::renamed"]?.number, 50);
+  assert.equal(calls.filter((c) => c === "git config bindings").length, 1);
+  assert.deepEqual(calls.filter((c) => c.startsWith("pr ")), ["pr view 50 --repo other/project"]);
+  assert.ok(!calls.some((c) => c.startsWith("gh pr list")));
+  await refreshPrs(api);
+  assert.equal(calls.filter((c) => c.startsWith("pr view")).length, 1, "fresh binding cache");
+
+  store["goto.prcache"].bound[binding].at = 0;
+  ghUnavailable = true;
+  await refreshPrs(api);
+  assert.equal(store["goto.prs"]["/repo::renamed"]?.number, 50, "an unchanged binding retains its PR during an API failure");
+  ghUnavailable = false;
+
+  binding = "another/project#50";
+  await refreshPrs(api);
+  assert.ok(!shownWhenChanged, "a changed binding invalidates the old PR before reading the new one");
+  assert.equal(store["goto.prs"]["/repo::renamed"], null);
+  binding = "other/project#50";
+  await refreshPrs(api);
+  assert.equal(store["goto.prs"]["/repo::renamed"]?.number, 50);
+  binding = "";
+  await refreshPrs(api);
+  assert.ok(!shownWhenRemoved, "removing a binding invalidates the bound PR before looking up the branch");
+  assert.equal(store["goto.prs"]["/repo::renamed"], null);
+  assert.ok(calls.some((c) => c.includes("--head renamed")), "removing the binding restores branch discovery");
+}
+
+{
+  // Publish all cached PRs while a stale branch in the first repo is still loading.
+  const store = {
+    "goto.prcache": { lists: {}, heads: { "/cached/.git::feat": { at: Date.now(), pr: it(42) } } },
+    "goto.prs": { "/cold::feat": it(50) },
+  };
+  let finish;
+  const cold = new Promise((resolve) => { finish = resolve; });
+  let started;
+  const loading = new Promise((resolve) => { started = resolve; });
+  const refresh = refreshPrs({
+    exec: async (cmd, args) => {
+      if (cmd === "gh") { started(); return cold; }
+      return args.includes("--git-common-dir") ? { code: 0, stdout: `${args[1]}/.git` } : { code: 1, stdout: "" };
+    },
+    panes: () => ["/cold", "/cached"].map((cwd) => ({ tab: "tab", cwd, branch: "feat" })),
+    spaces: () => [{ tabs: [{ id: "tab" }] }],
+    shared: (key) => store[key], setShared: (key, value) => { store[key] = value; },
+  });
+  await loading;
+  try {
+    assert.equal(store["goto.prs"]["/cached::feat"]?.number, 42);
+    assert.equal(store["goto.prs"]["/cold::feat"]?.number, 50);
+  } finally {
+    finish({ code: 0, stdout: JSON.stringify([it(51, { headRefName: "feat" })]) });
+    await refresh;
+  }
+  assert.equal(store["goto.prs"]["/cold::feat"]?.number, 51);
+}
+
+{
+  const { api, store } = world();
+  const published = [];
+  const setShared = api.setShared;
+  api.setShared = (key, value) => {
+    if (key === "goto.prs") published.push(Object.keys(value));
+    setShared(key, value);
+  };
+  await refreshPrs(api);
+  assert.equal(published.length, 2, "one Git discovery snapshot and one GitHub update for the repo");
+  assert.equal(Object.keys(store["goto.prs"]).length, 3);
+}
+
+{
   // Never throws.
   await refreshPrs({ panes: () => { throw new Error("x"); } });
 }

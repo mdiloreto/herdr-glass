@@ -101,16 +101,18 @@ export const discoveryMethods = {
       try {
         const result = await exec("git", ["symbolic-ref", "--quiet", "--short", "HEAD"], options);
         if (token !== this.branchToken || key !== this.spaceKey) return;
-        this.branch = result.code === 0 ? result.stdout.trim() : "";
-        if (!this.branch) {
+        const branch = result.code === 0 ? result.stdout.trim() : "";
+        this.branch = branch;
+        if (!branch) {
           this.branchPRs = [];
           return;
         }
         const binding = await exec(
           "git",
-          ["config", "--get", `branch.${this.branch}.herdr-pr`],
+          ["config", "--get", `branch.${branch}.herdr-pr`],
           options,
         );
+        if (token !== this.branchToken || key !== this.spaceKey) return;
         const association = /^([\w.-]+\/[\w.-]+)#([1-9][0-9]*)$/.exec(binding.stdout?.trim() ?? "");
         if (association) {
           const linked = await this.api(
@@ -122,9 +124,10 @@ export const discoveryMethods = {
           return;
         }
         const remotes = await this.discoverRemotes(sp);
+        if (token !== this.branchToken || key !== this.spaceKey) return;
         const repositories = [...new Set(remotes.map((r) => r.repo).filter(Boolean))];
         const results = await Promise.allSettled(
-          repositories.map((repo) => this.api({ action: "branch", repo, branch: this.branch }, sp)),
+          repositories.map((repo) => this.api({ action: "branch", repo, branch }, sp)),
         );
         if (token !== this.branchToken || key !== this.spaceKey) return;
         const failures = results.filter((r) => r.status === "rejected");

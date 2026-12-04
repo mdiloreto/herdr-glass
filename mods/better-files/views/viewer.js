@@ -2,20 +2,22 @@
 // belongs in the code editor it can open.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex, Editor, EditorState, Scrollbar, v_virtual_list } from "gpui-base";
-import { appHome, exec, focused, layout, panes, readTextFile, setShared, shared, theme } from "herdr";
+import { appHome, exec, focused, layout, panes, setShared, shared, theme } from "herdr";
 import {
   baseName,
   buildRows,
   fileLinesOf,
   hunkKey,
   isImage,
+  joinPath,
   languageOf,
   parseHunks,
+  sameFile,
   tokenize,
-  viewable,
 } from "../files/model.js";
+import { readViewable } from "../files/reads.js";
 import { viewerEntries } from "../actions/open.js";
-import { foundEditors } from "../actions/outside.js";
+import { editorLabel, foundEditors } from "../actions/outside.js";
 import { TEXT, Icon, Message, MenuButton, TextButton, codeFont, codeSize } from "./ui.js";
 
 const CHAR_WIDTH = 0.62; // Of the code font's size, to size the sideways scroll.
@@ -54,9 +56,10 @@ export const viewerMethods = {
     this.claimTab();
     const file = this.viewerEntry()?.file ?? this.viewerFile;
     if (!file) return;
-    if (file.path !== this.file?.path) {
+    if (!sameFile(file, this.file)) {
       this.file = file;
       this.text = undefined;
+      this.lineCache = null;
       this.problem = null;
       this.code?.release();
       this.code = null;
@@ -87,7 +90,7 @@ export const viewerMethods = {
         if (diff?.code === 0) marks = parseHunks(diff.stdout);
       }
       this.diffing = false;
-      if (this.file?.path !== file.path) return;
+      if (!sameFile(this.file, file)) return;
       if (JSON.stringify(marks) !== JSON.stringify(this.hunks)) {
         this.hunks = marks;
         cx.notify();
@@ -102,20 +105,20 @@ export const viewerMethods = {
     if (!file || this.reading) return;
     this.reading = true;
     cx.spawn(async (cx) => {
-      let shown;
-      try {
-        shown = viewable(await readTextFile(file.path, { on: file.on }));
-      } catch {
-        shown = { problem: "This file can't be shown: it's too large, or can't be read." };
-      }
+      const shown = await readViewable(file);
       this.reading = false;
-      if (this.file?.path !== file.path) return;
+      if (!sameFile(this.file, file)) {
+        this.readFile(cx);
+        return;
+      }
       if (shown.problem) {
         this.problem = shown.problem;
         this.text = undefined;
+        this.lineCache = null;
         this.code?.release();
         this.code = null;
       } else if (shown.text !== this.text) {
+        if (this.gutterOn) this.lineCache = { text: shown.text, lines: fileLinesOf(shown.text) };
         this.problem = null;
         this.text = shown.text;
         if (!this.gutterOn) {
@@ -153,7 +156,7 @@ export const viewerMethods = {
     const file = this.file;
     if (!file) return null;
     const name = baseName(file.path);
-    const folder = file.path.slice(file.root.length + 1, -name.length - 1);
+    const folder = file.path.slice(joinPath(file.root, "").length, -name.length - 1);
     return {
       title: name,
       detail: [folder, this.viewerEntry()?.preview ? "Preview" : null].filter(Boolean).join(" · "),
@@ -233,13 +236,11 @@ export const viewerMethods = {
     cx.notify();
   },
 
-  // Split once per version of the file: rows are drawn on every scroll.
+  // Normally prepared by readFile. Publish the whole cache only after splitting succeeds.
   fileLines() {
-    if (this.linesOf !== this.text) {
-      this.linesOf = this.text;
-      this.lines = fileLinesOf(this.text ?? "");
-    }
-    return this.lines;
+    const text = this.text ?? "";
+    if (this.lineCache?.text !== text) this.lineCache = { text, lines: fileLinesOf(text) };
+    return this.lineCache.lines;
   },
 
   fileRow(row, language) {
@@ -328,7 +329,10 @@ export const viewerMethods = {
         {},
       ).catch(() => null);
       this.reading = false;
-      if (this.file?.path !== file.path) return;
+      if (!sameFile(this.file, file)) {
+        this.readFile(cx);
+        return;
+      }
       const problem = result?.code === 0 ? null : "This file is no longer available.";
       const shown = problem ? null : copy;
       if (problem !== this.problem || shown !== this.imageShown) {
@@ -396,9 +400,9 @@ export const viewerMethods = {
             accessibilityLabel: "Open in an editor",
             width: 200,
             trigger: MenuButton({ id: "viewer-open-in-trigger", label: "Open in" }),
-            choices: editors.map((e) => ({ id: e.bundle, label: e.name })),
-            onChoose: (bundle) => {
-              this.openInEditor(editors.find((e) => e.bundle === bundle), file.path);
+            choices: editors.map((e) => ({ id: e.id, label: editorLabel(e) })),
+            onChoose: (id) => {
+              this.openInEditor(editors.find((e) => e.id === id), file);
             },
           }),
         ),

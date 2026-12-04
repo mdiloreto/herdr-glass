@@ -5,7 +5,7 @@
 // shared("better-files.*") connects them. The class is built from:
 //   files/reads.js        the folder tree and Git's view of it
 //   actions/open.js       opening tabs, and handing a file to Better Changes
-//   actions/outside.js    code editors, Finder
+//   actions/outside.js    code editors and the file manager
 //   actions/agents.js     sending a file to an agent
 //   actions/menus.js      popup menus
 //   views/tree.js, viewer.js, context-menu.js   the drawing

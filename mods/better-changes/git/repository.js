@@ -1,6 +1,6 @@
 // The mod's Git state: following the repository, changing the index, history,
 // commit and amend. The reads themselves are in git-reads.js.
-import { spaces, panes, focused, exec, watchFolder, shared, setShared } from "herdr";
+import { spaces, panes, focused, terminals, exec, watchFolder, shared, setShared } from "herdr";
 import {
   readStatus,
   readBranchAndRepo,
@@ -26,18 +26,37 @@ const BULK_PATHS = 200; // Per command, to stay under the system's argument limi
 function activeLocation() {
   const space = spaces().find((s) => s.active);
   const tab = space?.tabs?.find((t) => t.active)?.id;
-  const candidates = panes().filter((p) => p.tab === tab && p.cwd);
-  if (!candidates.length && panes().some((p) => p.tab === tab && p.mod === "better-changes")) {
-    const source = (shared("better-changes.diff-tabs") ?? {})[space?.id]?.source;
+  const candidates = tab ? panes().filter((p) => p.tab === tab) : [];
+  const focus = focused();
+  const here = focus && focus.space === space?.id && focus.tab === tab ? focus : null;
+  const selected = here?.pane
+    ? candidates.find((p) => p.pane === here.pane)
+    : candidates.find((p) => p.focused);
+  // Sidebar focus can leave no focused pane. Stay on our diff in that case.
+  if (!here?.terminal && (selected
+    ? selected.mod === "better-changes"
+    : candidates.some((p) => p.mod === "better-changes"))) {
+    const source = (shared("better-changes.diff-tabs") ?? {})[space.id]?.source;
     if (source) return source;
   }
+  const address = here?.terminal ?? selected?.terminal;
+  const pane = address
+    ? candidates.find((p) => p.terminal === address)
+    : candidates.find((p) => p.terminal && p.cwd);
+  // The statusline follows Claude's worktree even if its process never moved.
+  const claudeCwd = pane?.app === "claude-code"
+    ? terminals().find((t) => t.address === pane.terminal)?.labels?.["claude.cwd"]?.trim()
+    : null;
+  // Layout terminals can belong to a different machine than the active space.
+  const spaceMachine = space?.machine ?? null;
+  const detached = here?.pane === null ? here.terminal : null;
+  const on = detached
+    ? (detached.includes("/") ? detached.split("/")[0] : null)
+    : spaceMachine;
+  const folder = on === spaceMachine ? space?.folder : undefined;
   return {
-    cwd:
-      candidates.find((p) => p.focused)?.cwd ??
-      candidates[0]?.cwd ??
-      focused()?.cwd ??
-      space?.folder,
-    on: space?.machine ?? null,
+    cwd: claudeCwd || here?.cwd || pane?.cwd || folder,
+    on,
   };
 }
 

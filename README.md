@@ -109,7 +109,7 @@ To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with 
 
 ### Go to anything
 
-`ctrl-space space` (or `ctrl-shift-k`) searches agents, panes, tabs and spaces, with a preview of the highlighted terminal.
+`ctrl-space space` (or `ctrl-shift-k`) searches agents, panes, tabs and spaces, with a preview of the highlighted terminal. For pull requests with a local checkout open, type an exact number such as `#50`, or search by PR title or branch. Enter jumps to the matching workspace tab. To find a PR without an open checkout, look it up in the Branch PR sidebar.
 
 <img src="docs/images/goto.webp" alt="Search popup listing agents and tabs with a terminal preview" width="800">
 

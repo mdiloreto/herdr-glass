@@ -40,7 +40,11 @@ Lists the repository's Markdown files (outside a repository, those up to three f
 
 ### Web
 
-Lists listening ports, leaving out those of agents and some other apps. Pick one, type a URL, or click a localhost link in a terminal to open it with [terminal-browser](https://terminal-browser.sh) in a pane beside your agent. Any other link opens in the system browser, unless you press Cmd+Shift+U (Ctrl+Shift+U on Linux) first: then the next link you click within 30 seconds opens in terminal-browser.
+Web lists listening ports on the active space's machine. Enter a URL or port and choose **Terminal** to open [terminal-browser](https://terminal-browser.sh) beside your agent on that machine, or **Laptop** to open your laptop's default browser. Enter also opens the URL in Terminal.
+
+Ctrl/Cmd-clicked localhost links open in Terminal by default; other URLs use Herdr's usual opener. Press **Ctrl+Space** then **u** for Terminal or **Shift+U** for Laptop before clicking a link to choose its destination once within 30 seconds. With Web visible, **Ctrl+Space** then **Ctrl+U** opens the URL field in Laptop.
+
+From a remote space, Laptop can open URLs your laptop can reach. For a remote loopback server, forward its port first (for example, `ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 <ssh-host>`), then open `http://localhost:5173/` from the Web panel in a local space. A server bound to an address your laptop can reach can also be opened by that address.
 
 <img src="docs/images/web.webp" alt="Web panel listing a local development server on port 5173" width="380">
 
@@ -54,7 +58,7 @@ The pull request and CI panels are shown side by side here; the app shows one at
 
 ### Timeline
 
-Your prompts to the focused Claude Code agent, each with its duration, output tokens, files changed and commands run.
+Your prompts to the focused local Claude Code, OpenCode, oh-my-pi, or Codex agent, with reply Markdown, duration, output tokens, files changed and commands run when recorded.
 
 <img src="docs/images/timeline.webp" alt="Timeline panel listing four prompts with their duration and tokens" width="380">
 
@@ -113,7 +117,7 @@ To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with 
 
 ### Go to anything
 
-`ctrl-space space` (or `ctrl-shift-k`) searches agents, panes, tabs and spaces, with a preview of the highlighted terminal.
+`ctrl-space space` (or `ctrl-shift-k`) searches agents, panes, tabs and spaces, with a preview of the highlighted terminal. For pull requests with a local checkout open, type an exact number such as `#50`, or search by PR title or branch. Enter jumps to the matching workspace tab. To find a PR without an open checkout, look it up in the Branch PR sidebar.
 
 <img src="docs/images/goto.webp" alt="Search popup listing agents and tabs with a terminal preview" width="800">
 
@@ -258,14 +262,14 @@ Much of this pack is other people's work. [`PROVENANCE.md`](./PROVENANCE.md) rec
 | Source | What comes from it | License |
 | --- | --- | --- |
 | [stefanoginella/herdr-powertools](https://github.com/stefanoginella/herdr-powertools) | Our `back-and-forward` fork, from [PostHog/herdr](https://github.com/PostHog/herdr) via Herdr Power Tools | [MIT](./mods/back-and-forward/LICENSE) for the mod; [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt) for the upstream repository and its test helper |
-| [munza/herdr-mods](https://github.com/munza/herdr-mods) | `better-alerts`, `better-files`; our forks `better-changes`, `better-tabs`, `branch-pr`, `better-sidebar-rail`, `rail-next` | Apache-2.0 |
+| [munza/herdr-mods](https://github.com/munza/herdr-mods) | `better-alerts`; our forks `better-changes`, `better-files`, `better-tabs`, `branch-pr`, `better-sidebar-rail`, `rail-next` | Apache-2.0 |
 | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) | The `t3-*` mods, including the Inbox, and the `herdr-t3` layout; parts of `goto`, from its picker | Apache-2.0 |
 | [tahadx/workspace](https://github.com/tahadx/workspace) | `agents-list`, `footer`, `hoverfocus`, `icons`, `shortcuts`, `sidebar-menu`, `terminals-list`, `worktrees`, and the `workspace` layout | MIT |
 | [quaresc/cockpit](https://github.com/quaresc/cockpit) | The `cockpit` mod and layout, which bundle Apache-2.0 and MIT code and ISC [Lucide](https://github.com/lucide-icons/lucide) icons ([notices](./LICENSES/quaresc-cockpit.THIRD_PARTY_NOTICES.md)) | MIT and bundled licenses |
 | [linziyanleo/herdr-mods](https://github.com/linziyanleo/herdr-mods) | our fork `preview-plus` ([notices](./mods/preview-plus/THIRD_PARTY.md)) | MIT and bundled licenses |
 | [nozikov/herdr-usage-limits](https://github.com/nozikov/herdr-usage-limits) | `usage-limits`, whose panel icons upstream credits to [Lucide](https://github.com/lucide-icons/lucide) ([notice](./LICENSES/nozikov-herdr-usage-limits.lucide.txt)) | MIT; icons ISC |
 | [mdiloreto/usage-insights](https://github.com/mdiloreto/usage-insights), a fork of [harshcurious/usage-insights](https://github.com/harshcurious/usage-insights) | `insights`, `usage-limits-fleet-canary` (derived from `nozikov/herdr-usage-limits`, MIT) | MIT |
-| [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods) | `ci-dash`, which bundles the ISC `yaml` library ([notice](./mods/ci-dash/yaml.LICENSE)) | MIT and ISC |
+| [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods) | Our fork `ci-dash`, which bundles the ISC `yaml` library ([notice](./mods/ci-dash/yaml.LICENSE)) | MIT and ISC |
 | [l4ci/herdr-mods](https://github.com/l4ci/herdr-mods) | `vitals`, whose panel design and macOS parsers come from [ozcberkay/herdr-coban](https://github.com/ozcberkay/herdr-coban) ([notice](./mods/vitals/NOTICE)) | Apache-2.0 |
 | [ananjaemin/herdr-health-watch](https://github.com/ananjaemin/herdr-health-watch) | The model for the hold and recovery rules in `fleet-resources`; no code copied | MIT |
 | [mrolafsson/herdr-recap](https://github.com/mrolafsson/herdr-recap) | `recap` | MIT |

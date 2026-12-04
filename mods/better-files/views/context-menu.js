@@ -2,14 +2,14 @@
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { closeOverlay, props, shared, theme } from "herdr";
-import { foundEditors } from "../actions/outside.js";
+import { desktop, editorLabel, foundEditors } from "../actions/outside.js";
 import { agentName } from "../actions/agents.js";
 import { TEXT } from "./ui.js";
 
 export const contextMenuMethods = {
   menuItems(target) {
-    const local = !target.on;
-    const editors = local ? foundEditors() : [];
+    const system = !target.on && desktop();
+    const editors = system ? foundEditors() : [];
     const file = { path: target.path, root: target.root, on: target.on };
     const groups = [];
     if (!target.dir)
@@ -19,15 +19,15 @@ export const contextMenuMethods = {
       ]);
     groups.push([
       ...editors.map((e) => ({
-        id: `editor-${e.bundle}`,
-        label: `Open in ${e.name}`,
-        run: () => this.openInEditor(e, target.path),
+        id: `editor-${e.id}`,
+        label: `Open in ${editorLabel(e)}`,
+        run: () => this.openInEditor(e, target),
       })),
-      ...(local && !target.dir
-        ? [{ id: "default", label: "Open in default app", run: () => this.openWithDefault(target.path) }]
+      ...(system && !target.dir
+        ? [{ id: "default", label: "Open in default app", run: () => this.openWithDefault(target) }]
         : []),
-      ...(local
-        ? [{ id: "reveal", label: "Show in Finder", run: () => this.revealInFinder(target.path) }]
+      ...(system
+        ? [{ id: "reveal", label: system.revealLabel(target.dir), run: () => this.revealInFileManager(target) }]
         : []),
     ]);
     if (!target.dir && target.changed && shared("better-files.has-changes"))

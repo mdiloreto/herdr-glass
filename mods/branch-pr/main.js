@@ -15,6 +15,7 @@ import { InputState, TextareaState } from "gpui-base";
 import { spaces, panes, terminals, nextCommand, layout } from "herdr";
 import { loadSettings, duration } from "./settings.js";
 import { savedMethods } from "./state/saved.js";
+import { branchContext } from "./github/context.js";
 import { discoveryMethods } from "./github/discovery.js";
 import { readMethods } from "./github/reads.js";
 import { changeMethods } from "./actions/changes.js";
@@ -43,22 +44,7 @@ const DEFAULT_SETTINGS = {
 };
 
 function activeSpace() {
-  const sp = spaces().find((s) => s.active);
-  if (!sp) return null;
-  const tab = sp.tabs?.find((t) => t.active)?.id;
-  const candidates = panes().filter((p) => p.tab === tab && p.cwd);
-  const current = candidates.find((p) => p.focused) ?? candidates[0];
-  // A Claude Code session works in worktrees without moving its process, so its
-  // statusline labels the terminal with where it is now (claude.cwd). The pane's
-  // branch belongs to the process folder; the periodic refresh reads the real one.
-  // The label outlives a crash or reboot (resume keeps it), so it only counts
-  // while Claude is the pane's running app.
-  const claudeCwd =
-    current?.app === "claude-code"
-      ? terminals().find((t) => t.address === current.terminal)?.labels?.["claude.cwd"]
-      : null;
-  if (claudeCwd) return { ...sp, folder: claudeCwd, branch: null };
-  return { ...sp, folder: current?.cwd ?? sp.folder, branch: current?.branch ?? sp.branch };
+  return branchContext(spaces(), panes(), terminals());
 }
 
 function spaceContextKey(space) {

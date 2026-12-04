@@ -1,18 +1,9 @@
 // What the folder, Git and editors say, as plain data. No drawing and no side effects.
 export const PER_FOLDER = 500;
 export const TOTAL_ROWS = 5000;
-export const MAX_CHARS = 400000;
-
-// Editors found by app ID: a Nix or per-user install isn't in /Applications.
-// More can be added under `settings.editors` in mod.json.
-export const EDITORS = [
-  { name: "Zed", bundle: "dev.zed.Zed" },
-  { name: "VS Code", bundle: "com.microsoft.VSCode" },
-  { name: "Cursor", bundle: "com.todesktop.230313mzl4w4u92" },
-  { name: "Windsurf", bundle: "com.exafunction.windsurf" },
-  { name: "Sublime Text", bundle: "com.sublimetext.4" },
-  { name: "Nova", bundle: "com.panic.Nova" },
-];
+export const MAX_CHARS = 120000;
+const MAX_LINES = 1000;
+const MAX_LINE_CHARS = 2000;
 
 const LANGUAGES = {
   ts: "js",
@@ -28,8 +19,18 @@ const LANGUAGES = {
   vue: "html",
 };
 
-export const baseName = (path) => path.split("/").pop();
-export const parentOf = (path) => path.slice(0, path.lastIndexOf("/")) || "/";
+export const isWindowsPath = (path) => /^[a-z]:[\\/]|^\\\\/i.test(path);
+export const normalizePath = (path) => isWindowsPath(path) ? path.replaceAll("\\", "/") : path;
+export const windowsPath = (path) => path.replaceAll("/", "\\");
+export const joinPath = (root, path) => `${normalizePath(root).replace(/\/+$/, "")}/${path}`;
+export const baseName = (path) => normalizePath(path).replace(/\/+$/, "").split("/").pop();
+export const parentOf = (path) => {
+  const absolute = normalizePath(path);
+  const parent = absolute.slice(0, absolute.lastIndexOf("/"));
+  return /^[a-z]:$/i.test(parent) ? `${parent}/` : parent || "/";
+};
+
+export const sameFile = (a, b) => a?.path === b?.path && (a?.on ?? null) === (b?.on ?? null);
 
 const IMAGES = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg"]);
 export const isImage = (path) => {
@@ -58,7 +59,7 @@ export function parseStatus(stdout, top) {
   for (const entry of stdout.split("\0").filter(Boolean).slice(0, TOTAL_ROWS)) {
     const xy = entry.slice(0, 2);
     const untracked = xy === "??";
-    marks[`${top}/${entry.slice(3)}`] = {
+    marks[joinPath(top, entry.slice(3))] = {
       mark: untracked || xy.includes("A") ? "A" : xy.includes("U") ? "U" : xy.includes("D") ? "D" : "M",
       staged: !untracked && xy[0] !== " " && xy[1] === " ",
     };
@@ -176,13 +177,24 @@ export function tokenize(line, language) {
 
 // A folder holds a change if any changed file is inside it.
 export const holdsChange = (marks, folder) =>
-  Object.keys(marks).some((path) => path.startsWith(`${folder}/`));
+  Object.keys(marks).some((path) => path.startsWith(joinPath(folder, "")));
 
 // Read-only view text: what can't be shown says why.
 export function viewable(text) {
   if (text === null) return { problem: "This file is no longer available." };
   if (text.includes("\0")) return { problem: "This is a binary file, so there's no text to show." };
-  return text.length > MAX_CHARS
-    ? { text: `${text.slice(0, MAX_CHARS)}\n… (file truncated)` }
-    : { text };
+  // Bound both the number of rows and the width GPUI must lay out for each row.
+  const prefix = text.slice(0, MAX_CHARS).replace(/[\uD800-\uDBFF]$/, "");
+  const lines = [];
+  let start = 0;
+  while (start <= prefix.length && lines.length < MAX_LINES) {
+    const newline = prefix.indexOf("\n", start);
+    const end = newline < 0 ? prefix.length : newline;
+    const cut = Math.min(end, start + MAX_LINE_CHARS);
+    const line = prefix.slice(start, cut);
+    lines.push(cut < end ? `${line.replace(/[\uD800-\uDBFF]$/, "")} … (line truncated)` : line);
+    start = end + 1;
+  }
+  if (prefix.length < text.length || start <= prefix.length) lines.push("… (file truncated)");
+  return { text: lines.join("\n") };
 }

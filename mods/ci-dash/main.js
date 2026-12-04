@@ -2,7 +2,7 @@
 // focused repository. Port of the ci-dash TUI plugin.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, TextView } from "gpui-base";
-import { spaces, panes, focused, exec, home, theme, notify, props, shared, setShared, closeOverlay, pickFolder } from "herdr";
+import { spaces, panes, terminals, focused, exec, window, theme, notify, props, shared, setShared, closeOverlay, pickFolder } from "herdr";
 import { Gh, resolveRepo, errorHint, safeName } from "./gh.js";
 import { relTime, duration, bytes, stateOf, mapLimit, fileType, GLYPH } from "./format.js";
 import { Dispatch } from "./dispatch.js";
@@ -68,7 +68,6 @@ const ART_GROUPS = [
   { id: "expired", filter: "Expired", color: (t) => t.ansi1 },
 ];
 
-const isWin = () => /^[A-Za-z]:[\\/]/.test(home());
 const sep = (root) => (root.includes("\\") ? "\\" : "/");
 const join = (root, ...parts) => [root.replace(/[\\/]+$/, ""), ...parts].join(sep(root));
 
@@ -78,39 +77,61 @@ const OPEN_KEY = "ci-dash.openAfterDownload";
 const customDir = () => { const v = shared(DIR_KEY); return typeof v === "string" ? v.trim() : ""; };
 const openAfter = () => shared(OPEN_KEY) === true;
 
-let lastCwd = null;
+const lastCwd = new Map();
+const machineOf = (address) => address.includes("/") ? address.split("/")[0] : null;
 
-// A mod pane has no folder of its own, so look at the terminals around it:
-// the focused pane, then its tab, then the rest of its space. The last folder
-// found stays as a fallback so clicking this panel never loses the repository.
-function location() {
-  const f = focused();
-  const space = spaces().find((s) => s.id === f?.space) || spaces().find((s) => s.active);
-  const all = panes();
-  const pane = f?.pane ? all.find((p) => p.pane === f.pane) : null;
-  const on = f?.pane === null ? (f.terminal?.includes("/") ? f.terminal.split("/")[0] : null) : space?.machine ?? null;
-  const inTab = all.find((p) => p.tab === f?.tab && p.cwd)?.cwd;
-  const spaceTabs = new Set((space?.tabs ?? []).map((tab) => tab.id));
-  const inSpace = all.find((p) => spaceTabs.has(p.tab) && p.cwd)?.cwd;
-  const cwd = pane?.cwd || f?.cwd || inTab || inSpace || lastCwd || space?.folder;
-  if (pane?.cwd || f?.cwd || inTab || inSpace) lastCwd = cwd;
-  // The branch is the one shown next to the folder that was chosen.
-  const branch = (pane?.cwd ? pane : all.find((p) => p.cwd === cwd && p.branch))?.branch || null;
-  return { cwd, on, branch };
+function terminalLocation(pane, liveCwd = pane?.cwd) {
+  // Claude's process can stay in the original checkout while it works elsewhere.
+  const label = pane?.app === "claude-code"
+    ? terminals().find((terminal) => terminal.address === pane.terminal)?.labels?.["claude.cwd"]
+    : null;
+  const cwd = (typeof label === "string" && label.trim()) || liveCwd;
+  return { cwd, branch: cwd === pane?.cwd ? pane?.branch ?? null : null, readBranch: Boolean(cwd && cwd !== pane?.cwd) };
 }
 
-async function dirExists(dir, on) {
-  try {
-    const r = isWin()
-      ? await exec("pwsh", ["-NoProfile", "-Command", `Test-Path -LiteralPath '${dir.replace(/'/g, "''")}' -PathType Container`], { on })
-      : await exec("test", ["-d", dir], { on });
-    return isWin() ? r.stdout.trim() === "True" : r.code === 0;
-  } catch { return false; }
+function location() {
+  const space = spaces().find((s) => s.active);
+  const tab = space?.tabs?.find((t) => t.active)?.id;
+  const focus = focused();
+  const spaceMachine = space?.machine ?? null;
+  const inTab = space && tab && focus?.space === space.id && focus.tab === tab;
+  const here = inTab && (!focus.terminal || focus.pane === null || machineOf(focus.terminal) === spaceMachine)
+    ? focus : null;
+  const detached = here?.pane === null && here.terminal;
+  const on = detached ? machineOf(detached) : spaceMachine;
+  const candidates = tab && on === spaceMachine
+    ? panes().filter((p) => p.tab === tab && p.terminal && machineOf(p.terminal) === on)
+    : [];
+  const pane = here?.terminal ? candidates.find((p) => p.terminal === here.terminal) : candidates.find((p) => p.focused);
+  const current = terminalLocation(pane, here?.terminal ? here.cwd ?? pane?.cwd : pane?.cwd);
+  const selected = current.cwd ? current : candidates.map((p) => terminalLocation(p)).find((p) => p.cwd);
+  const spaceKey = JSON.stringify([on, space?.id]);
+  if (space && selected) lastCwd.set(spaceKey, selected.cwd);
+  const cwd = selected?.cwd || (space && lastCwd.get(spaceKey)) || (on === spaceMachine ? space?.folder : undefined) || undefined;
+  return { cwd, on, branch: selected?.branch ?? null, readBranch: selected?.readBranch, key: JSON.stringify([on, space?.id, cwd]) };
+}
+
+async function gitValue(args, { cwd, on }) {
+  const result = await exec("git", args, { cwd, on }).catch(() => null);
+  return result?.code === 0 ? result.stdout.trim() || null : null;
+}
+
+async function dirExists(dir) {
+  const windows = window()?.platform === "windows";
+  const result = windows
+    ? await exec("pwsh", ["-NoProfile", "-Command", `Test-Path -LiteralPath '${dir.replace(/'/g, "''")}' -PathType Container`]).catch(() => null)
+    : await exec("test", ["-d", dir]).catch(() => null);
+  return result?.code === 0 && (!windows || result.stdout.trim() === "True");
 }
 
 async function openFolder(dir) {
-  const [cmd, args] = isWin() ? ["explorer.exe", [dir]] : home().startsWith("/Users/") ? ["open", [dir]] : ["xdg-open", [dir]];
-  await exec(cmd, args);
+  const platform = window()?.platform;
+  const cmd = platform === "windows" ? "explorer.exe" : platform === "macos" ? "open" : "xdg-open";
+  const result = await exec(cmd, [dir]);
+  // Explorer can return 1 after a successful handoff.
+  if (platform !== "windows" && result.code !== 0) {
+    throw new Error(result.stderr.trim() || `${cmd} exited with status ${result.code}`);
+  }
 }
 
 export default class CiDash extends View {
@@ -121,7 +142,7 @@ export default class CiDash extends View {
     this.keys = cx.focus_handle(); // the panel's keyboard in a dialog, for Esc (see dialogKeys)
     const first = this.props.tab;
     this.tab = ["runs", "dispatch", "artifacts"].includes(first) ? first : "runs";
-    this.key = null; this.branch = null;
+    this.context = null; this.resolvedKey = null; this.branch = null;
     this.resolving = false;
     this.repo = null; this.gh = null; this.root = null; this.error = null;
     this.dsp = new Dispatch(this);
@@ -142,10 +163,14 @@ export default class CiDash extends View {
     this.runs = []; this.runsLoading = false; this.runsError = null; this.runsLoaded = false;
     this.detail = null; this.file = null;
     this.art = { groups: [], failed: 0, loaded: false, loading: false, error: null };
-    this.dl = {}; this.lastDir = ""; this.note = "";
+    this.clearDownloads();
     this.runStatus = "all"; this.runWorkflow = "all"; this.artStatus = "all"; this.artType = "all";
     this.runFilter.set_value(""); this.artFilter.set_value("");
     this.dsp.reset();
+  }
+
+  clearDownloads() {
+    this.dl = {}; this.lastDir = ""; this.note = "";
   }
 
   /** Props `filter` and `status` pre-fill the filter box and chip of the Runs and Artifacts tabs, once. */
@@ -167,41 +192,73 @@ export default class CiDash extends View {
 
   // ---- repository --------------------------------------------------------
 
-  ensureContext(cx) {
-    const { cwd, on, branch } = location();
-    if (branch) this.branch = branch;
-    const key = `${on ?? ""}|${cwd ?? ""}`;
-    if (key === this.key) return;
-    this.key = key;
-    this.resolve(cx, cwd, on);
+  ensureContext(cx, pollBranch = false) {
+    const previous = this.context;
+    const current = this.context = location();
+    if (current.key !== previous?.key) {
+      this.branch = null;
+      this.branchRead = null;
+      if (!this.resolving) this.resolve(cx, current);
+      return;
+    }
+    if (current.key === this.resolvedKey) {
+      if (!current.readBranch) {
+        this.branchRead = null;
+        this.branch = current.branch;
+      } else if (pollBranch || !previous.readBranch) {
+        if (!previous.readBranch) this.branch = null;
+        this.refreshBranch(cx, current);
+      }
+    }
   }
 
-  resolve(cx, cwd, on) {
-    if (this.resolving) { this.pending = { cwd, on }; return; }
+  refreshBranch(cx, current) {
+    if (this.branchRead) return;
+    this.branchRead = current;
+    cx.spawn(async (cx) => {
+      const branch = await gitValue(["symbolic-ref", "--quiet", "--short", "HEAD"], current);
+      if (this.branchRead !== current) return;
+      this.branchRead = null;
+      this.branch = branch;
+      cx.notify();
+    });
+  }
+
+  resolve(cx, current) {
+    const { cwd, on, key } = current;
     this.resolving = true;
     const override = this.props.repo;
     cx.spawn(async (cx) => {
       try {
         if (!cwd && !override) throw new Error("No folder to look for a repository in.");
         const repo = await resolveRepo({ cwd, on, override });
+        const gitRoot = cwd ? await gitValue(["rev-parse", "--show-toplevel"], current) : null;
+        const root = gitRoot ?? (override ? cwd : null);
+        if (this.context.key !== key) return;
+        this.ensureContext(cx);
+        if (this.context.key !== key) return;
         const changed = !this.repo || this.repo.slug !== repo.slug || this.repo.host !== repo.host;
+        const checkoutChanged = this.gh?.on !== on || this.root !== root;
+        this.root = root;
+        this.resolvedKey = key;
+        this.error = null;
+        this.branch = this.context.branch;
+        if (this.context.readBranch) this.refreshBranch(cx, this.context);
         if (changed) {
-          this.repo = repo; this.gh = new Gh({ repo, cwd, on }); this.reset(); this.error = null;
+          this.repo = repo; this.gh = new Gh({ repo, cwd, on }); this.reset();
           this.applyFilterProps();
-          const top = cwd ? await exec("git", ["rev-parse", "--show-toplevel"], { cwd, on }).catch(() => null) : null;
-          this.root = top && top.code === 0 ? top.stdout.trim() : cwd;
           this.loadRuns(cx);
           this.enterTab(cx);
         } else {
           this.gh.cwd = cwd; this.gh.on = on;
+          if (checkoutChanged) this.clearDownloads();
         }
       } catch (e) {
-        // A pane outside a repository keeps showing the repository already loaded.
-        if (!this.repo) this.error = e;
+        // Keep browsing the last repository after leaving its checkout.
+        if (this.context.key === key && !this.repo) this.error = e;
       } finally {
         this.resolving = false;
-        const next = this.pending; this.pending = null;
-        if (next) this.resolve(cx, next.cwd, next.on);
+        if (this.context.key !== key) this.resolve(cx, this.context);
         cx.notify();
       }
     });
@@ -210,6 +267,7 @@ export default class CiDash extends View {
   // ---- polling -----------------------------------------------------------
 
   tick(cx) {
+    this.ensureContext(cx, true);
     if (!this.gh) return;
     if (this.dsp.locate) this.dsp.tryLocate(cx);
     const d = this.detail;
@@ -414,23 +472,29 @@ export default class CiDash extends View {
 
   download(runId, artifact, cx) {
     const key = `${runId}:${artifact.id}`;
-    if (!this.gh || !this.root || this.dl[key]?.state === "busy") return;
+    const contextKey = this.resolvedKey;
+    if (!this.hasCheckout() || location().key !== contextKey || this.dl[key]?.state === "busy") return;
     if (artifact.expired) { this.note = `Artifact "${artifact.name}" has expired.`; cx.notify(); return; }
     const dir = join(this.artifactsRoot(), String(runId), safeName(artifact.name));
-    const gh = this.gh;
-    this.dl[key] = { state: "busy" };
+    const gh = this.gh, downloads = this.dl;
+    downloads[key] = { state: "busy" };
     cx.spawn(async (cx) => {
       try {
+        if (downloads !== this.dl || location().key !== contextKey) { delete downloads[key]; return; }
         await gh.downloadArtifact(runId, artifact.name, dir);
-        this.dl[key] = { state: "done", dir };
+        if (downloads !== this.dl) return;
+        downloads[key] = { state: "done", dir };
         this.lastDir = dir;
-        if (openAfter() && !gh.on) {
-          try { await openFolder(dir); } catch (e) { this.note = `Could not open ${dir}: ${e}`; }
+        if (openAfter() && !gh.on && location().key === contextKey) {
+          try { await openFolder(dir); } catch (e) {
+            if (downloads === this.dl && location().key === contextKey) this.note = `Could not open ${dir}: ${e}`;
+          }
         }
       } catch (e) {
-        this.dl[key] = { state: "error", msg: String(e.message || e) };
+        downloads[key] = { state: "error", msg: String(e.message || e) };
+      } finally {
+        cx.notify();
       }
-      cx.notify();
     });
     cx.notify();
   }
@@ -444,6 +508,10 @@ export default class CiDash extends View {
     return dir || join(this.root, ".ci-dash", "artifacts");
   }
 
+  hasCheckout() {
+    return Boolean(this.root && !this.resolving && this.context?.key === this.resolvedKey);
+  }
+
   /** Opens the system's folder picker and keeps the folder in the shared setting. */
   chooseDownloadFolder(cx) {
     pickFolder({ prompt: "Download artifacts to" }).then((p) => {
@@ -455,17 +523,21 @@ export default class CiDash extends View {
   }
 
   openArtifactsFolder(cx) {
-    if (!this.root) return;
+    const contextKey = this.resolvedKey;
+    if (!this.hasCheckout() || this.gh.on || location().key !== contextKey) return;
     const candidates = [this.lastDir, this.artifactsRoot()].filter(Boolean);
     cx.spawn(async (cx) => {
       for (const dir of candidates) {
         if (await dirExists(dir)) {
-          try { await openFolder(dir); this.note = `Opened ${dir}`; } catch (e) { this.note = `Could not open ${dir}: ${e}`; }
+          if (location().key !== contextKey) return;
+          let note;
+          try { await openFolder(dir); note = `Opened ${dir}`; } catch (e) { note = `Could not open ${dir}: ${e}`; }
+          if (location().key === contextKey) this.note = note;
           cx.notify();
           return;
         }
       }
-      this.note = `No artifacts downloaded yet. They go to ${candidates[candidates.length - 1]}`;
+      if (location().key === contextKey) this.note = `No artifacts downloaded yet. They go to ${candidates[candidates.length - 1]}`;
       cx.notify();
     });
   }
@@ -518,9 +590,9 @@ export default class CiDash extends View {
         .child(div().font_semibold().flex_none().child("CI Dash"))
         .when(Boolean(this.repo && this.gh?.on), (e) => e.child(machineChip(t, this.gh.on)))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(this.repo ? this.repo.slug : ""))
-        .when(onArtifacts && !this.gh?.on, (e) => e.child(div().id("pick-folder-tip").tooltip(`Download folder: ${this.root ? this.artifactsRoot() : "(no repository)"}`)
+        .when(onArtifacts && !this.gh?.on, (e) => e.child(div().id("pick-folder-tip").tooltip(`Download folder: ${this.hasCheckout() ? this.artifactsRoot() : "(no repository)"}`)
           .child(this.button("pick-folder", "Folder…", (cx) => this.chooseDownloadFolder(cx), t))))
-        .when(onArtifacts, (e) => e.child(this.button("folder", "↗", (cx) => this.openArtifactsFolder(cx), t, { disabled: !this.root })))
+        .when(onArtifacts, (e) => e.child(this.button("folder", "↗", (cx) => this.openArtifactsFolder(cx), t, { disabled: !this.hasCheckout() || Boolean(this.gh?.on) })))
         .child(this.button("refresh", "⟳", (cx) => {
           if (this.tab === "artifacts") this.loadArtifactTab(cx);
           else if (this.tab === "dispatch") { this.dsp.loaded = false; this.dsp.reset(); this.dsp.load(cx); }
@@ -662,9 +734,10 @@ export default class CiDash extends View {
   artifactRow(runId, a, t) {
     const key = `${runId}:${a.id}`, dl = this.dl[key];
     const busy = dl?.state === "busy";
-    const action = a.expired ? "" : busy ? "Downloading…" : dl?.state === "error" ? "Retry" : dl?.state === "done" ? "Again" : "Download";
+    const canDownload = !a.expired && this.hasCheckout();
+    const action = !canDownload ? "" : busy ? "Downloading…" : dl?.state === "error" ? "Retry" : dl?.state === "done" ? "Again" : "Download";
     return v_flex().id(`art-${key}`).w_full().flex_none().px(14).py(8).gap(6)
-      .when(!a.expired, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.download(runId, a, cx)))
+      .when(canDownload && !busy, (e) => e.cursor_pointer().hover((s) => s.bg(t.hover)).on_click((_e, cx) => this.download(runId, a, cx)))
       .child(h_flex().gap(10).items_center()
         .child(svg(icon("package")).size(15).flex_none().text_color(a.expired ? t.dim : t.accent))
         .child(div().flex_1().min_w(0).truncate().text_size(14).text_color(a.expired ? t.dim : t.foreground).child(a.name))

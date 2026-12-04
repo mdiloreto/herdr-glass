@@ -113,7 +113,11 @@
     "ctrl-space B": "better-tabs.button:web",
     "ctrl-space shift-b": "better-tabs.button:web",
     "cmd-shift-u": "web-browser.arm",
-    "ctrl-shift-u": "web-browser.arm"
+    "ctrl-shift-u": "web-browser.arm",
+    "ctrl-space u": "web-browser.arm-terminal",
+    "ctrl-space U": "web-browser.arm-laptop",
+    "ctrl-space shift-u": "web-browser.arm-laptop",
+    "ctrl-space ctrl-u": "web-browser.open-laptop"
   },
   "layout:glass-insights": {
     "ctrl-space alt-left": "back-and-forward.back",
@@ -131,7 +135,11 @@
     "ctrl-space B": "better-tabs.button:web",
     "ctrl-space shift-b": "better-tabs.button:web",
     "cmd-shift-u": "web-browser.arm",
-    "ctrl-shift-u": "web-browser.arm"
+    "ctrl-shift-u": "web-browser.arm",
+    "ctrl-space u": "web-browser.arm-terminal",
+    "ctrl-space U": "web-browser.arm-laptop",
+    "ctrl-space shift-u": "web-browser.arm-laptop",
+    "ctrl-space ctrl-u": "web-browser.open-laptop"
   },
   "mod:tui-prefix": {
     "ctrl-space": "tui-prefix.send-prefix"

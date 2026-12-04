@@ -63,4 +63,79 @@ const remoteError = buildIndexData({
   name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
 });
 assert.equal(remoteError.items.find((it) => it.id === "pane:remote-error").status, "blocked");
+
+// Multi-pane tabs deduplicate non-empty tabFields while preserving distinct values and omitting empties.
+const dedupIndex = buildIndexData({
+  sp: [{ id: "m1/sp", name: "Work", machine: "m1", branch: "main", tabs: [{ id: "tab-dup", name: "Multi", named: true, panes: 3 }] }],
+  ps: [
+    { pane: "p1", terminal: "m1/t1", tab: "tab-dup", cwd: "/repo/shared", branch: "feat/shared", title: "Pane 1" },
+    { pane: "p2", terminal: "m1/t2", tab: "tab-dup", cwd: "/repo/shared", branch: "feat/shared", title: "Pane 2" },
+    { pane: "p3", terminal: "m1/t3", tab: "tab-dup", cwd: "/repo/other", branch: "feat/other", title: "Pane 3" },
+  ],
+  terminals: [
+    { address: "m1/t1", labels: { lane_mode: "driver", lane_name: "L1", lane_state: "working", lane_note: "same note" } },
+    { address: "m1/t2", labels: { lane_mode: "driver", lane_name: "L1", lane_state: "working", lane_note: "same note" } },
+    { address: "m1/t3", labels: { lane_mode: "unit", lane_name: "L1", lane_state: "waiting", lane_note: "" } },
+  ],
+  userHome: "",
+  prs: {
+    "/repo/shared::feat/shared": { number: 99, title: "Shared PR", state: "OPEN" },
+  },
+  order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+});
+const dedupTab = dedupIndex.items.find((it) => it.id === "tab:tab-dup");
+const countField = (fields, fieldName, text) => fields.filter((f) => f.name === fieldName && f.text === text).length;
+assert.equal(countField(dedupTab.fields, "role", "driver"), 1);
+assert.equal(countField(dedupTab.fields, "role", "unit"), 1);
+assert.equal(countField(dedupTab.fields, "lane", "L1"), 1);
+assert.equal(countField(dedupTab.fields, "lane", "working"), 1);
+assert.equal(countField(dedupTab.fields, "lane", "waiting"), 1);
+assert.equal(countField(dedupTab.fields, "note", "same note"), 1);
+assert.equal(countField(dedupTab.fields, "cwd", "/repo/shared"), 1);
+assert.equal(countField(dedupTab.fields, "cwd", "/repo/other"), 1);
+assert.equal(countField(dedupTab.fields, "branch", "feat/shared"), 1);
+assert.equal(countField(dedupTab.fields, "branch", "feat/other"), 1);
+assert.equal(dedupTab.fields.filter((f) => f.name === "pr").length, 1);
+assert.equal(dedupTab.fields.filter((f) => ["role", "lane", "note", "cwd", "pr"].includes(f.name) && f.text === "").length, 0);
+
+// terminalStatus resolution: local, machine-qualified, unqualified, machine_id, and first-match precedence.
+const statusCases = buildIndexData({
+  sp: [
+    { id: "local", name: "Local", tabs: [{ id: "t-local", name: "Local", panes: 3 }] },
+    { id: "box1/sp", name: "Box1", machine: "box1", tabs: [{ id: "t-box1", name: "Box1", panes: 4 }] },
+  ],
+  ps: [
+    { pane: "local-ok", terminal: "loc1", tab: "t-local", title: "Local1", status: "idle" },
+    { pane: "local-any", terminal: "unqual1", tab: "t-local", title: "LocalAny", status: "idle" },
+    { pane: "local-first", terminal: "dup-local", tab: "t-local", title: "LocalFirst", status: "idle" },
+    { pane: "box1-slash", terminal: "box1/s1", tab: "t-box1", title: "Slash", status: "idle" },
+    { pane: "box1-unqual", terminal: "u1", tab: "t-box1", title: "Unqual", status: "idle" },
+    { pane: "box1-mid", terminal: "box1:mid1", tab: "t-box1", title: "Mid", status: "idle" },
+    { pane: "box1-prec", terminal: "box1/prec1", tab: "t-box1", title: "Prec", status: "idle" },
+  ],
+  terminals: [
+    { address: "loc1", status: "error" },
+    { address: "remote-x/unqual1", status: "error" },
+    { address: "dup-local", status: "idle" },
+    { address: "dup-local", status: "error" },
+    { address: "s1", machine: "box1", status: "error" },
+    { address: "box1:u1", status: "error" },
+    { address: "mid1", machine_id: "box1", status: "error" },
+    // First-match precedence: earlier colon-qualified entry matches via unqualified address before later slash-exact entry.
+    { address: "box1:prec1", machine: "box1", status: "idle" },
+    { address: "box1/prec1", machine: "box1", status: "error" },
+  ],
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+});
+const paneStatus = (id) => statusCases.items.find((it) => it.id === `pane:${id}`).status;
+assert.equal(paneStatus("local-ok"), "blocked");
+assert.equal(paneStatus("local-any"), "blocked");
+assert.equal(paneStatus("local-first"), "idle");
+assert.equal(paneStatus("box1-slash"), "blocked");
+assert.equal(paneStatus("box1-unqual"), "blocked");
+assert.equal(paneStatus("box1-mid"), "blocked");
+assert.equal(paneStatus("box1-prec"), "idle");
+
 console.log("index.test.mjs: ok");

@@ -111,4 +111,67 @@ assert.deepEqual(shown, ["bk", "bl2", "bl", "v2", "v1", "r2", "r1"]);
 // A blocked pane that is also the back target is still first as the back row.
 assert.equal(orderEmpty(empty, { back: "bl" })[0].id, "bl");
 
+// Mixed ASCII + non-ASCII symbols/accents preserve exact code-point highlight indexes.
+assert.deepEqual(fuzzy("pr cafe", "◈ PR#32160 Café").hits, [2, 3, 10, 11, 12, 13, 14]);
+assert.deepEqual(fuzzy("eclair", "Éclair").hits, [0, 1, 2, 3, 4, 5]);
+assert.deepEqual(fuzzy("uber", "Über").hits, [0, 1, 2, 3]);
+assert.deepEqual(fuzzy("cafe", "Cafe\u0301").hits, [0, 1, 2, 3]);
+assert.deepEqual(fuzzy("ae", "a😀e\u0301").hits, [0, 2]);
+assert.equal(scoreItem("pr cafe", item("mixed", "pane", "◈ PR#32160 Café")).field, "label");
+assert.deepEqual(scoreItem("pr cafe", item("mixed", "pane", "◈ PR#32160 Café")).hits, [2, 3, 11, 12, 13, 14]);
+
+// ASCII fast-path multi-word scoring and label hit highlighting.
+const asciiMulti = item("ascii", "pane", "Finish Release Pipeline", {}, [
+  { name: "branch", text: "feat/goto-fast-path" },
+  { name: "cwd", text: "~/vscode/herdr-glass" },
+]);
+const asciiScored = scoreItem("fin pipe", asciiMulti);
+assert.equal(asciiScored.field, "label");
+assert.deepEqual(asciiScored.hits, [0, 1, 2, 15, 16, 17, 18]);
+const asciiSplit = scoreItem("fin glass", asciiMulti);
+assert.equal(asciiSplit.field, "label");
+assert.deepEqual(asciiSplit.hits, [0, 1, 2]);
+
+// Non-ASCII query against ASCII text returns null.
+assert.equal(fuzzy("😀", "plain ascii label"), null);
+assert.equal(fuzzy("◈", "plain ascii label"), null);
+assert.equal(scoreItem("😀", item("plain", "pane", "plain ascii label")), null);
+assert.deepEqual(rank([asciiMulti], "   "), []);
+
+// Repeated scoring on a realistic large dataset (33 spaces / 80 tabs / 113 panes).
+const largeItems = [];
+for (let si = 0; si < 33; si++) {
+  const tabCount = si === 0 ? 5 : si === 12 ? 13 : 2;
+  largeItems.push(item(`space:sp-${si}`, "space", `Init:workspace-project-${si}`, {}, [
+    { name: "branch", text: "main" },
+    { name: "cwd", text: "~/vscode/cloud-native" },
+  ]));
+  for (let ti = 0; ti < tabCount; ti++) {
+    const paneCount = ti === 0 ? 2 : 1;
+    largeItems.push(item(`tab:tb-${si}-${ti}`, "tab", `· PR#${32000 + si * 10 + ti} Lane Ticket SC-5970${si}${ti}`, {}, [
+      { name: "space", text: `Init:workspace-project-${si}` },
+      { name: "branch", text: `sc-597023/fix-workspace-issue-${si}-${ti}` },
+      { name: "note", text: `Investigating security triage and deployment checks for ticket ${si}` },
+    ]));
+    for (let pi = 0; pi < paneCount; pi++) {
+      largeItems.push(item(`pane:p-${si}-${ti}-${pi}`, "pane", `◈ PR#${32000 + si * 10 + ti} Security Triage Lane ${si}-${ti}`, {}, [
+        { name: "tab", text: `· PR#${32000 + si * 10 + ti} Lane Ticket SC-5970${si}${ti}` },
+        { name: "space", text: `Init:workspace-project-${si}` },
+        { name: "branch", text: `sc-597023/fix-workspace-issue-${si}-${ti}` },
+        { name: "cwd", text: `~/vscode/cloud-native/.worktrees/sc-597023-workspace-${si}-${ti}-${pi}` },
+        { name: "note", text: `Investigating security triage and deployment checks for ticket ${si}` },
+        { name: "pr", text: `#${32000 + si * 10 + ti} fix(pkg-workspace-api): resolve credential validation in selfhosted ${si}` },
+      ]));
+    }
+  }
+}
+assert.equal(largeItems.filter((it) => it.kind === "space").length, 33);
+assert.equal(largeItems.filter((it) => it.kind === "tab").length, 80);
+assert.equal(largeItems.filter((it) => it.kind === "pane").length, 113);
+const firstRun = rank(largeItems, "security fix");
+const secondRun = rank(largeItems, "security fix");
+assert.equal(firstRun.length, 193);
+assert.deepEqual(ids(firstRun), ids(secondRun));
+assert.deepEqual(firstRun.map((r) => r.hits), secondRun.map((r) => r.hits));
+
 console.log("score.test.mjs: ok");

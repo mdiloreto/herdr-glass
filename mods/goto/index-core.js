@@ -1,25 +1,44 @@
 import { laneMetadata, laneBadge } from "./lane.js";
 
 const field = (name, text) => ({ name, text: text ?? "" });
+const stripMachinePrefix = (value, machine) =>
+  value.startsWith(`${machine}/`) || value.startsWith(`${machine}:`) ? value.slice(machine.length + 1) : value;
+const firstMatch = (a, b) => (!a ? b : !b ? a : a.index < b.index ? a : b);
 
-export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent, here, backPane, folderState, name, programOf, modStatus, prText }) {
-  const lanes = laneMetadata(terminals);
-  const terminalStatus = (address, machine) => {
+function buildTerminalStatusLookup(terminals) {
+  const byMachineRaw = new Map();
+  const byMachineUnqual = new Map();
+  const byAnyRaw = new Map();
+  const byAnyUnqual = new Map();
+  const setFirst = (map, key, rec) => { if (!map.has(key)) map.set(key, rec); };
+  const all = terminals ?? [];
+  for (let index = 0; index < all.length; index++) {
+    const entry = all[index];
+    if (typeof entry.address !== "string") continue;
+    const inferredMachine = entry.address.match(/^([^/:]+)[/:]/)?.[1] ?? "";
+    const entryMachine = entry.machine ?? entry.machine_id ?? inferredMachine;
+    const entryAddress = stripMachinePrefix(entry.address, entryMachine);
+    const rec = { index, status: entry.status };
+    setFirst(byMachineRaw, `${entryMachine}\0${entry.address}`, rec);
+    setFirst(byMachineUnqual, `${entryMachine}\0${entryAddress}`, rec);
+    setFirst(byAnyRaw, entry.address, rec);
+    setFirst(byAnyUnqual, entryAddress, rec);
+  }
+  return (address, machine) => {
     if (typeof address !== "string" || !address) return undefined;
     const inferredPaneMachine = address.match(/^([^/:]+)[/:]/)?.[1] ?? "";
     const effectiveMachine = machine || inferredPaneMachine;
-    const paneAddress = effectiveMachine && (address.startsWith(`${effectiveMachine}/`) || address.startsWith(`${effectiveMachine}:`))
-      ? address.slice(effectiveMachine.length + 1) : address;
-    const term = terminals.find((entry) => {
-      if (typeof entry.address !== "string") return false;
-      const inferredMachine = entry.address.match(/^([^/:]+)[/:]/)?.[1] ?? "";
-      const entryMachine = entry.machine ?? entry.machine_id ?? inferredMachine;
-      const entryAddress = entry.address.startsWith(`${entryMachine}/`) || entry.address.startsWith(`${entryMachine}:`)
-        ? entry.address.slice(entryMachine.length + 1) : entry.address;
-      return (!effectiveMachine || entryMachine === effectiveMachine) && (entry.address === address || entryAddress === paneAddress);
-    });
-    return term?.status;
+    const paneAddress = effectiveMachine ? stripMachinePrefix(address, effectiveMachine) : address;
+    const hit = effectiveMachine
+      ? firstMatch(byMachineRaw.get(`${effectiveMachine}\0${address}`), byMachineUnqual.get(`${effectiveMachine}\0${paneAddress}`))
+      : firstMatch(byAnyRaw.get(address), byAnyUnqual.get(paneAddress));
+    return hit?.status;
   };
+}
+
+export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent, here, backPane, folderState, name, programOf, modStatus, prText }) {
+  const lanes = laneMetadata(terminals);
+  const terminalStatus = buildTerminalStatusLookup(terminals);
   const short = (cwd) => (cwd && userHome && (cwd === userHome || cwd.startsWith(`${userHome}/`)) ? `~${cwd.slice(userHome.length)}` : cwd ?? "");
   const prOf = (cwd, branch) => prText(prs[`${cwd}::${branch}`]);
   const prNum = (cwd, branch) => { const n = prs[`${cwd}::${branch}`]?.number; return n ? `#${n}` : ""; };
@@ -34,17 +53,31 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
     const common = { space: s.id, spaceName: s.name, folder, machine: s.machine ?? "" };
     for (const c of s.tabs) {
       const inTab = ps.filter((p) => p.tab === c.id && p.mod !== "t3-home");
-      const labels = [], tabFields = [], tabMeta = [], prTexts = [];
+      const labels = [], tabFields = [], tabFieldKeys = new Set(), tabMeta = [], prTexts = [];
+      const addTabField = (fieldName, text) => {
+        if (!text) return;
+        const key = `${fieldName}\0${text}`;
+        if (tabFieldKeys.has(key)) return;
+        tabFieldKeys.add(key);
+        tabFields.push(field(fieldName, text));
+      };
       for (const p of inTab) {
         const label = name(p), program = programOf(p), branch = p.branch ?? s.branch ?? "";
         const lane = lanes.get(p.terminal, s.machine ?? p.machine ?? "");
         const cwd = short(p.cwd);
         const pr = prOf(p.cwd, branch);
         labels.push(label);
-        tabFields.push(field("role", lane.role), field("lane", lane.lane), field("lane", lane.state),
-          field("note", lane.note), field("role", lane.parent?.role), field("lane", lane.parent?.lane),
-          field("lane", lane.parent?.state), field("note", lane.parent?.note), field("branch", branch), field("cwd", cwd));
-        if (pr) { prTexts.push(pr); tabFields.push(field("pr", pr)); }
+        addTabField("role", lane.role);
+        addTabField("lane", lane.lane);
+        addTabField("lane", lane.state);
+        addTabField("note", lane.note);
+        addTabField("role", lane.parent?.role);
+        addTabField("lane", lane.parent?.lane);
+        addTabField("lane", lane.parent?.state);
+        addTabField("note", lane.parent?.note);
+        addTabField("branch", branch);
+        addTabField("cwd", cwd);
+        if (pr) { prTexts.push(pr); addTabField("pr", pr); }
         tabMeta.push(laneBadge(lane.role), lane.lane, lane.state, lane.note,
           laneBadge(lane.parent?.role), lane.parent?.lane, lane.parent?.state, lane.parent?.note);
         panesOut.push({

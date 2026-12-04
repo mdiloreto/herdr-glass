@@ -6,6 +6,7 @@ import { diffRows, splitDiffRows, conflictRows } from "../git/model.js";
 import { TEXT, SIZE, codeFont, codeSize, Icon, Panel, PaneBar, DiffStat, Message, TextButton } from "./ui.js";
 
 const TAB_OPEN_TIMEOUT_MS = 1500;
+const REMOTE_ADDITION_LIMIT = 1024 * 1024;
 // In widths of the code font's size, so a diff looks the same at any terminal size.
 const CHAR_WIDTH = 0.62;
 const GUTTERS = 10;
@@ -42,6 +43,7 @@ export const diffMethods = {
   },
 
   pick(file, scope, cx) {
+    if (!this.root || !this.isCurrent(this.context)) return;
     const space = spaces().find((s) => s.active);
     if (!space) return;
     const selected = {
@@ -238,12 +240,16 @@ export const diffMethods = {
   },
 
   async readDiffContent(file, path, root, on) {
-    if (file.fresh) return this.readFreshFile(path, root, on);
-    if (file.conflict) {
+    if (!file.fresh && !file.conflict)
+      return { lines: await this.readDiffLines(file, path, root, on) };
+    try {
+      if (file.fresh) return await this.readFreshFile(path, root, on);
       const { rows, message } = await this.readConflict(path, root, on);
       return rows ? { conflict: rows } : { lines: [message] };
+    } catch (error) {
+      if (error?.message !== "`herdr.readTextFile`: Text file exceeds 1 MiB") throw error;
+      return { lines: ["Cannot preview this file: it exceeds the 1 MiB text preview limit."] };
     }
-    return { lines: await this.readDiffLines(file, path, root, on) };
   },
 
   // An untracked file has nothing to diff against, so every line is an addition.
@@ -265,6 +271,12 @@ export const diffMethods = {
     // shortcut: a file over 1,000,000 lines still shows in pieces, fine for a diff view.
     if (this.shownFull) args.push("--unified=1000000");
     args.push("--no-ext-diff", "--no-textconv", "--no-color", "--", path);
+    if (on && this.scope === "staged" && file.stagedStatus === "A") {
+      // On remote machines the exec cap applies to the JSON-wrapped patch.
+      const size = await this.git(["cat-file", "-s", `:0:${path}`], root, on);
+      if (size.code === 0 && Number(size.stdout.trim()) > REMOTE_ADDITION_LIMIT)
+        return ["Remote preview unavailable: this staged addition exceeds the 1 MiB preview limit."];
+    }
     const result = await this.git(args, root, on);
     if (result.code !== 0) throw Error(result.stderr || "Cannot read diff");
     const all = result.stdout.replace(/\n$/, "").split("\n");

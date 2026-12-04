@@ -94,10 +94,14 @@ export const gitMethods = {
     this.context = context;
     this.root = null;
     this.files = [];
+    this.allFiles = [];
+    this.total = 0;
     this.committed = null;
     this.path = null;
     this.rows = [];
     this.closed = new Set();
+    this.closedVersion = (this.closedVersion ?? 0) + 1;
+    this.lastPressFromRight = null;
     this.diffToken++;
     this.selection = null;
     this.error = null;

@@ -14,7 +14,7 @@ LICENSES/.
 --------------------------------------------------------------------------
 Shipped unchanged, Apache License 2.0
 
-munza/herdr-mods: mods better-alerts, better-changes, better-files. Licenses
+munza/herdr-mods: mods better-alerts, better-files. Licenses
 and NOTICE files are in LICENSES/munza-herdr-mods-<commit>.txt and
 LICENSES/munza-herdr-mods-<commit>.NOTICE.txt, one set per pinned commit.
 
@@ -44,7 +44,7 @@ in mods/usage-limits/icons/.
 --------------------------------------------------------------------------
 munza/herdr-mods, Apache License 2.0 (LICENSES/Apache-2.0.txt)
 
-Mods: better-tabs, branch-pr, better-sidebar-rail, rail-next. The last two
+Mods: better-changes, better-tabs, branch-pr, better-sidebar-rail, rail-next. The last two
 derive from its better-sidebar.
 
 Upstream NOTICE:

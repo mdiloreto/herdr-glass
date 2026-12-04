@@ -64,6 +64,7 @@ The base commit is the closest match found, not a recorded fork point.
 
 | Mod | Upstream (repo:path) | Base commit | License | What we changed |
 | --- | --- | --- | --- | --- |
+| `better-changes` | `munza/herdr-mods:better-changes/mods/better-changes` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Apache-2.0 | Virtualized the Changes and Commit detail file lists with `v_virtual_list`, cached flattened list items across renders, and avoided per-row host calls so large repositories stay within QuickJS's render budget. |
 | `better-tabs` | `munza/herdr-mods:better-tabs/mods/better-tabs` | `00fedb71cfb0151a790febbafe7ebbafd90b1dd5` | Apache-2.0 | Added a `mod-tab` toolbar action, width-aware toolbar overflow, and publishing of tab drags so the spaces sidebar can take a drop. Tabs stay on one line that scrolls sideways, so the bar never resizes the terminals under it. |
 | `branch-pr` | `munza/herdr-mods:branch-pr/mods/branch-pr` | `02b4a5cc4aef67bd5340d1e92eef934a18f10b5a` | Apache-2.0 (`main.js` only; its Go helper is built from `munza/herdr-mods` `9bd1f7e9a55a264563bfd82d2552502fda1cca6d`) | A Claude Code pane's folder follows its statusline `claude.cwd` label instead of the process folder. |
 | `better-sidebar-rail` | `munza/herdr-mods:better-sidebar/mods/better-sidebar` | `aa4e6115c70f08b17848d37647ccd4752abe1257` | Apache-2.0 | Added `bot`/`home` icons, fixed agent-to-pane title matching, publishes the agent order, restyled space avatars. |
@@ -81,7 +82,7 @@ The base commit is the closest match found, not a recorded fork point.
 | Repo | License | Mods |
 | --- | --- | --- |
 | `tahadx/workspace` | MIT | `agents-list`, `footer`, `hoverfocus`, `icons`, `shortcuts`, `sidebar-menu`, `terminals-list`, `worktrees` |
-| `munza/herdr-mods` | Apache-2.0 | `better-alerts`*, `better-changes`*, `better-files`* |
+| `munza/herdr-mods` | Apache-2.0 | `better-alerts`*, `better-files`* |
 | `dougcunha/herdr-mods` | MIT | `ci-dash`* |
 | `quaresc/cockpit` | MIT; bundles Apache-2.0 and MIT code and ISC (Lucide) icons, see `LICENSES/quaresc-cockpit.THIRD_PARTY_NOTICES.md`. Its OFL-1.1 fonts are only in upstream `docs/` and test fixtures, not in `mods/cockpit`; the OFL text is kept in `LICENSES/` for completeness. | `cockpit` |
 | `mrolafsson/herdr-recap` | MIT | `recap` |

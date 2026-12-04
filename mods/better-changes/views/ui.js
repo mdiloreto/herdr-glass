@@ -40,8 +40,7 @@ export const codeSize = () => settings().font_size ?? 14;
 export const Icon = (name, size = 14) => svg(`${ICONS}/${name}.svg`).size(size).flex_none();
 
 // A folder's first column.
-export function Chevron(open) {
-  const t = theme();
+export function Chevron(open, t = theme()) {
   return div()
     .w(SLOT)
     .flex_none()
@@ -92,8 +91,7 @@ export function PaneBar() {
     .text_size(TEXT.small);
 }
 
-function Badge(text) {
-  const t = theme();
+function Badge(text, t = theme()) {
   return div()
     .flex_none()
     .px(5)
@@ -128,7 +126,7 @@ export function HeaderTab({ id, label, count, active, onClick }) {
     .aria_selected(Boolean(active))
     .on_click((_e, cx) => onClick(cx))
     .child(label)
-    .when(count !== undefined && count !== null, (el) => el.child(Badge(count)));
+    .when(count !== undefined && count !== null, (el) => el.child(Badge(count, t)));
 }
 
 export function IconButton({
@@ -139,8 +137,8 @@ export function IconButton({
   small = false,
   disabled = false,
   spinning = false,
+  t = theme(),
 }) {
-  const t = theme();
   const size = small ? SIZE.iconSmall : SIZE.icon;
   return div()
     .id(id)
@@ -164,8 +162,7 @@ export function IconButton({
 }
 
 // A small labelled action, for a heading with room to say what it does.
-export function TextButton({ id, icon, label, onClick, active = false }) {
-  const t = theme();
+export function TextButton({ id, icon, label, onClick, active = false, t = theme() }) {
   return h_flex()
     .id(id)
     .h(SIZE.iconSmall)
@@ -179,10 +176,12 @@ export function TextButton({ id, icon, label, onClick, active = false }) {
     .when(active, (el) => el.bg(t.selected))
     .cursor_pointer()
     .hover((s) => s.bg(t.hover).text_color(t.foreground))
-    .on_click((_e, cx) => {
-      cx.stop_propagation();
-      onClick(cx);
-    })
+    .when(Boolean(onClick), (el) =>
+      el.on_click((_e, cx) => {
+        cx.stop_propagation();
+        onClick(cx);
+      }),
+    )
     .when(Boolean(icon), (el) => el.child(Icon(icon, 12)))
     .child(label);
 }
@@ -197,12 +196,16 @@ export function GroupHeader({
   danger = false,
   collapsed = false,
   divided = false,
+  divideMargin = true,
+  collapsible,
   action,
   onClick,
+  t = theme(),
 }) {
-  const t = theme();
+  const isCollapsible = collapsible ?? Boolean(onClick);
   return h_flex()
     .id(id)
+    .w_full()
     .h(SIZE.group)
     .flex_none()
     .px(ROW_PADDING)
@@ -210,14 +213,19 @@ export function GroupHeader({
     .items_center()
     .text_size(TEXT.caption)
     .text_color(t.muted)
-    .when(divided, (el) => el.mt(4).border_t(1).border_color(t.border))
-    .when(Boolean(onClick), (el) =>
+    .when(divided, (el) =>
+      el
+        .when(divideMargin, (el) => el.mt(4))
+        .border_t(1)
+        .border_color(t.border),
+    )
+    .when(isCollapsible, (el) =>
       el
         .cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
-        .on_click((_e, cx) => onClick(cx))
-        .child(Chevron(!collapsed)),
+        .child(Chevron(!collapsed, t)),
     )
+    .when(Boolean(onClick), (el) => el.on_click((_e, cx) => onClick(cx)))
     .child(
       div()
         .flex_none()
@@ -225,7 +233,7 @@ export function GroupHeader({
         .when(danger, (el) => el.text_color(t.ansi1))
         .child(label),
     )
-    .child(Badge(count))
+    .child(Badge(count, t))
     .child(
       div()
         .flex_1()
@@ -241,8 +249,7 @@ export function GroupHeader({
 // A list row. `depth` indents it, with a guide under each ancestor's chevron;
 // rows touch, so the guides read as one line. `stem` starts an open folder's
 // guide right under its own chevron, so it joins the rows inside.
-export function Row({ id, depth = 0, selected = false, stem = false, onClick }) {
-  const t = theme();
+export function Row({ id, depth = 0, selected = false, stem = false, onClick, t = theme() }) {
   const guide = (level) =>
     div()
       .absolute()
@@ -254,6 +261,7 @@ export function Row({ id, depth = 0, selected = false, stem = false, onClick }) 
   if (stem) guides.push(guide(depth).h(STEM));
   return h_flex()
     .id(id)
+    .w_full()
     .relative()
     .h(SIZE.row)
     .flex_none()
@@ -265,12 +273,11 @@ export function Row({ id, depth = 0, selected = false, stem = false, onClick }) 
     .cursor_pointer()
     .when(selected, (el) => el.bg(t.selected))
     .hover((s) => s.bg(t.hover))
-    .on_click((_e, cx) => onClick(cx))
+    .when(Boolean(onClick), (el) => el.on_click((_e, cx) => onClick(cx)))
     .children(guides);
 }
 
-export function DiffStat({ add, del }) {
-  const t = theme();
+export function DiffStat({ add, del }, t = theme()) {
   return h_flex()
     .flex_none()
     .gap(5)
@@ -279,8 +286,7 @@ export function DiffStat({ add, del }) {
     .when(del > 0, (el) => el.child(div().text_color(t.ansi1).child(`−${del}`)));
 }
 
-export function StatusLetter(status) {
-  const t = theme();
+export function StatusLetter(status, t = theme()) {
   const color = status === "A" ? t.ansi2 : status === "D" || status === "U" ? t.ansi1 : t.blocked;
   return div()
     .w(12)
@@ -291,8 +297,7 @@ export function StatusLetter(status) {
     .child(status);
 }
 
-export function Message(text, error = false) {
-  const t = theme();
+export function Message(text, error = false, t = theme()) {
   return div()
     .flex_none()
     .p(8)

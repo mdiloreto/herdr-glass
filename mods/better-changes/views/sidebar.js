@@ -1,10 +1,11 @@
 // The sidebar: its tabs, options menu, file groups and commit views.
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { theme, shared, setShared } from "herdr";
-import { fileTree, timeAgo } from "../git/model.js";
+import { timeAgo } from "../git/model.js";
 import {
   TEXT,
+  SIZE,
   SPIN_MS,
   codeFont,
   Icon,
@@ -27,6 +28,15 @@ import {
   SplitButton,
   SplitTrigger,
 } from "./ui.js";
+import {
+  FILE_ACTION_HIT_WIDTH,
+  GROUP_DIVIDER_GAP,
+  NOTICE_HEIGHT,
+  buildChangesList,
+  buildCommitChangesList,
+  pressFromRight,
+  isActionHit,
+} from "./changes-list.js";
 
 const VIEWS = [
   { id: "flat", label: "Flat", icon: "flat" },
@@ -55,7 +65,15 @@ export const sidebarMethods = {
 
   toggleGroup(scope, cx) {
     if (!this.collapsed.delete(scope)) this.collapsed.add(scope);
+    this.collapsedVersion = (this.collapsedVersion ?? 0) + 1;
     localStorage.setItem("collapsed", JSON.stringify([...this.collapsed]));
+    cx.notify();
+  },
+
+  toggleFolder(scope, path, cx) {
+    const key = `${scope}:${path}`;
+    if (!this.closed.delete(key)) this.closed.add(key);
+    this.closedVersion = (this.closedVersion ?? 0) + 1;
     cx.notify();
   },
 
@@ -180,31 +198,155 @@ export const sidebarMethods = {
     });
   },
 
-  renderChanges() {
-    const list = v_flex().id("changes-list").flex_1().min_h(0).overflow_y_scrollbar().p(6);
-    if (this.error) return list.child(Message(this.error, true));
-    const conflicts = this.files.filter((f) => f.conflict);
-    const unstaged = this.files.filter((f) => f.unstaged && !f.conflict);
-    const staged = this.files.filter((f) => f.staged);
-    const committed = this.committed?.total ? this.committed : null;
-    if (!conflicts.length && !unstaged.length && !staged.length && !committed)
-      list.child(Message(this.loading || !this.root ? "Loading changes…" : "No changes"));
-    this.groupsDrawn = 0;
-    this.addGroup(list, "conflict", "Conflicts", conflicts);
-    this.addGroup(list, "staged", "Staged", staged);
-    this.addGroup(list, "unstaged", "Unstaged", unstaged);
-    if (committed)
-      this.addGroup(
-        list,
-        "committed",
-        "Committed",
-        committed.files,
-        `not on ${committed.name}`,
-        committed.total,
-      );
+  getChangesList() {
     const limit = this.settings.limits.files;
-    if (this.total > limit)
-      list.child(Message(`Showing the first ${limit.toLocaleString()} changed files.`));
+    const collapsedVersion = this.collapsedVersion ?? 0;
+    const closedVersion = this.closedVersion ?? 0;
+    const cache = this.changesListCache;
+    if (
+      cache &&
+      cache.files === this.files &&
+      cache.committed === this.committed &&
+      cache.view === this.view &&
+      cache.collapsedVersion === collapsedVersion &&
+      cache.closedVersion === closedVersion &&
+      cache.total === this.total &&
+      cache.limit === limit
+    ) {
+      return cache.list;
+    }
+    const list = buildChangesList({
+      files: this.files,
+      committed: this.committed,
+      view: this.view,
+      collapsed: this.collapsed,
+      closed: this.closed,
+      total: this.total,
+      limit,
+      rowHeight: SIZE.row,
+      groupHeight: SIZE.group,
+    });
+    this.changesListCache = {
+      files: this.files,
+      committed: this.committed,
+      view: this.view,
+      collapsedVersion,
+      closedVersion,
+      total: this.total,
+      limit,
+      list,
+    };
+    return list;
+  },
+
+  getCommitChangesList() {
+    const closedVersion = this.closedVersion ?? 0;
+    const cache = this.commitListCache;
+    if (
+      cache &&
+      cache.files === this.commitFiles &&
+      cache.view === this.view &&
+      cache.closedVersion === closedVersion
+    ) {
+      return cache.list;
+    }
+    const list = buildCommitChangesList({
+      files: this.commitFiles,
+      view: this.view,
+      closed: this.closed,
+      rowHeight: SIZE.row,
+      groupHeight: SIZE.group,
+    });
+    this.commitListCache = {
+      files: this.commitFiles,
+      view: this.view,
+      closedVersion,
+      list,
+    };
+    return list;
+  },
+
+  recordListPress(event) {
+    this.lastPressFromRight = pressFromRight(event);
+  },
+
+  handleChangesItemClick(key, byKey, cx) {
+    const fromRight = this.lastPressFromRight ?? null;
+    this.lastPressFromRight = null;
+    const item = byKey.get(key);
+    if (!item) return;
+    if (item.kind === "file") {
+      if (
+        (item.scope === "unstaged" || item.scope === "staged") &&
+        isActionHit(fromRight, FILE_ACTION_HIT_WIDTH)
+      ) {
+        this.indexAction(item.scope === "unstaged" ? "stage" : "unstage", item.file.path, cx);
+        return;
+      }
+      this.pick(item.file, item.scope, cx);
+      return;
+    }
+    if (item.kind === "group") {
+      if (item.bulk && isActionHit(fromRight, item.actionHitWidth)) {
+        this.indexAction(item.bulk.action, null, cx);
+        return;
+      }
+      if (item.collapsible) this.toggleGroup(item.scope, cx);
+      return;
+    }
+    if (item.kind === "folder") {
+      this.toggleFolder(item.scope, item.path, cx);
+    }
+  },
+
+  handleCommitItemClick(key, byKey, cx) {
+    const item = byKey.get(key);
+    if (!item) return;
+    if (item.kind === "file") {
+      this.pick(item.file, "commit", cx);
+      return;
+    }
+    if (item.kind === "folder") {
+      this.toggleFolder("commit", item.path, cx);
+    }
+  },
+
+  renderChanges() {
+    const list = v_flex().id("changes-list").flex_1().min_h(0).p(6);
+    if (this.error) return list.child(Message(this.error, true));
+    const { items, sizes, byKey } = this.getChangesList();
+    if (!items.length) {
+      list.child(Message(this.loading || !this.root ? "Loading changes…" : "No changes"));
+      return v_flex().id("changes").flex_1().min_h(0).child(list).child(this.renderCommitBox());
+    }
+    const listId = `changes-list-${this.context ?? "none"}`;
+    const virtualList = v_virtual_list(
+      listId,
+      items.length,
+      sizes,
+      (i) => items[i].key,
+      (range) => {
+        const t = theme();
+        const open = shared("better-changes.selection");
+        return items
+          .slice(range.start, range.end)
+          .map((item) => this.renderVirtualItem(item, t, open));
+      },
+    )
+      .size_full()
+      .on_item_click((key, cx) => this.handleChangesItemClick(key, byKey, cx));
+
+    list.child(
+      div()
+        .id("changes-list-box")
+        .relative()
+        .flex_1()
+        .min_h(0)
+        .w_full()
+        .on_mouse_down("left", (e) => this.recordListPress(e))
+        .child(virtualList)
+        .child(Scrollbar.vertical(listId).viewport_from_layout().absolute().inset_0()),
+    );
     return v_flex().id("changes").flex_1().min_h(0).child(list).child(this.renderCommitBox());
   },
 
@@ -312,75 +454,57 @@ export const sidebarMethods = {
     });
   },
 
-  addGroup(list, scope, label, files, detail, count = files.length) {
-    if (!files.length) return;
-    const collapsed = this.collapsed.has(scope);
-    const bulk = {
-      unstaged: { action: "stage", icon: "plus", label: "Stage all" },
-      staged: { action: "unstage", icon: "minus", label: "Unstage all" },
-    }[scope];
-    list.child(
-      GroupHeader({
-        id: `group-${scope}`,
-        label,
-        count,
-        detail,
-        danger: scope === "conflict",
-        collapsed,
-        divided: this.groupsDrawn++ > 0,
-        action:
-          bulk &&
-          TextButton({
-            id: `${bulk.action}-all`,
-            icon: bulk.icon,
-            label: bulk.label,
-            onClick: (cx) => this.indexAction(bulk.action, null, cx),
-          }),
-        onClick: (cx) => this.toggleGroup(scope, cx),
-      }),
-    );
-    if (collapsed) return;
-    this.addRows(list, scope, files);
+  renderVirtualItem(item, t, open) {
+    if (item.kind === "group") return this.virtualGroupRow(item, t);
+    if (item.kind === "folder") return this.virtualFolderRow(item, t);
+    if (item.kind === "file") return this.virtualFileRow(item, t, open);
+    return Message(item.text, false, t).w_full().h(NOTICE_HEIGHT);
   },
 
-  // A group's files, flat or nested as chosen in the options menu.
-  addRows(list, scope, files) {
-    if (this.view === "flat") {
-      for (const file of files) list.child(this.fileRow(file, scope, 0));
-      return;
-    }
-    const closed = new Set(
-      [...this.closed]
-        .filter((key) => key.startsWith(`${scope}:`))
-        .map((key) => key.slice(scope.length + 1)),
-    );
-    for (const row of fileTree(files, closed))
-      list.child(
-        row.kind === "folder"
-          ? this.folderRow(row, scope, closed.has(row.path))
-          : this.fileRow(row.file, scope, row.depth),
-      );
+  virtualGroupRow(item, t) {
+    const header = GroupHeader({
+      id: `group-${item.scope}`,
+      label: item.label,
+      count: item.count,
+      detail: item.detail,
+      danger: item.danger,
+      collapsed: item.collapsed,
+      divided: item.divided,
+      divideMargin: false,
+      collapsible: item.collapsible,
+      action:
+        item.bulk &&
+        TextButton({
+          id: `${item.bulk.action}-all`,
+          icon: item.bulk.icon,
+          label: item.bulk.label,
+          t,
+        }),
+      t,
+    });
+    return item.divided
+      ? div()
+          .w_full()
+          .h(SIZE.group + GROUP_DIVIDER_GAP)
+          .pt(GROUP_DIVIDER_GAP)
+          .child(header)
+      : header;
   },
 
-  folderRow(row, scope, closed) {
-    const t = theme();
-    const key = `${scope}:${row.path}`;
+  virtualFolderRow(item, t) {
+    const key = `${item.scope}:${item.path}`;
     return Row({
       id: `folder-${key}`,
-      depth: row.depth,
-      stem: !closed,
-      onClick: (cx) => {
-        if (closed) this.closed.delete(key);
-        else this.closed.add(key);
-        cx.notify();
-      },
+      depth: item.depth,
+      stem: !item.closed,
+      t,
     })
-      .child(Chevron(!closed))
-      .child(div().flex_1().min_w(0).truncate().child(row.name));
+      .child(Chevron(!item.closed, t))
+      .child(div().flex_1().min_w(0).truncate().child(item.name));
   },
 
-  fileRow(file, scope, depth) {
-    const t = theme();
+  virtualFileRow(item, t, open) {
+    const { file, scope, depth } = item;
     const parts = file.path.split("/");
     const name = parts.pop();
     const tree = this.view === "tree";
@@ -392,12 +516,11 @@ export const sidebarMethods = {
         : scope === "unstaged"
           ? file.unstagedStatus
           : file.status;
-    const open = shared("better-changes.selection");
     const row = Row({
       id: `file-${scope}-${file.path}`,
       depth,
       selected: open?.path === file.path && open?.scope === scope,
-      onClick: (cx) => this.pick(file, scope, cx),
+      t,
     }).child(Icon("file", 14).text_color(t.muted));
     if (tree) row.child(div().flex_1().min_w(0).truncate().child(name));
     else
@@ -422,7 +545,7 @@ export const sidebarMethods = {
       row.child(
         div().flex_none().text_size(TEXT.caption).text_color(t.ansi1).child(file.conflictKind),
       );
-    else row.child(DiffStat(stats)).child(StatusLetter(status));
+    else row.child(DiffStat(stats, t)).child(StatusLetter(status, t));
     if (scope === "unstaged")
       row.child(
         IconButton({
@@ -430,7 +553,7 @@ export const sidebarMethods = {
           icon: "plus",
           label: "Stage",
           small: true,
-          onClick: (cx) => this.indexAction("stage", file.path, cx),
+          t,
         }),
       );
     if (scope === "staged")
@@ -440,7 +563,7 @@ export const sidebarMethods = {
           icon: "minus",
           label: "Unstage",
           small: true,
-          onClick: (cx) => this.indexAction("unstage", file.path, cx),
+          t,
         }),
       );
     return row;
@@ -579,15 +702,8 @@ export const sidebarMethods = {
       .flex_1()
       .min_h(0)
       .child(this.renderCommitTopRow())
-      .child(
-        v_flex()
-          .id("commit-scroll")
-          .flex_1()
-          .min_h(0)
-          .overflow_y_scrollbar()
-          .child(this.renderCommitAbout())
-          .child(this.renderCommitChanges()),
-      );
+      .child(this.renderCommitAbout())
+      .child(this.renderCommitChanges());
   },
 
   // Only a commit the remote has can be opened there.
@@ -645,6 +761,8 @@ export const sidebarMethods = {
     const about = v_flex()
       .id("commit-about")
       .flex_none()
+      .max_h(220)
+      .overflow_y_scrollbar()
       .px(14)
       .py(10)
       .gap(4)
@@ -672,15 +790,37 @@ export const sidebarMethods = {
   },
 
   renderCommitChanges() {
-    const changes = v_flex().id("commit-changes").flex_none().p(6);
+    const changes = v_flex().id("commit-changes").flex_1().min_h(0).p(6);
     if (this.commitFilesError) return changes.child(Message(this.commitFilesError, true));
     if (this.commitFilesLoading) return changes.child(Message("Loading changes…"));
-    if (this.commitFiles.length) {
-      changes.child(
-        GroupHeader({ id: "group-commit", label: "Changes", count: this.commitFiles.length }),
-      );
-    }
-    this.addRows(changes, "commit", this.commitFiles);
-    return changes;
+    const { items, sizes, byKey } = this.getCommitChangesList();
+    if (!items.length) return changes;
+    const listId = `commit-changes-${this.selectedCommit?.hash ?? "none"}`;
+    const virtualList = v_virtual_list(
+      listId,
+      items.length,
+      sizes,
+      (i) => items[i].key,
+      (range) => {
+        const t = theme();
+        const open = shared("better-changes.selection");
+        return items
+          .slice(range.start, range.end)
+          .map((item) => this.renderVirtualItem(item, t, open));
+      },
+    )
+      .size_full()
+      .on_item_click((key, cx) => this.handleCommitItemClick(key, byKey, cx));
+
+    return changes.child(
+      div()
+        .id("commit-changes-box")
+        .relative()
+        .flex_1()
+        .min_h(0)
+        .w_full()
+        .child(virtualList)
+        .child(Scrollbar.vertical(listId).viewport_from_layout().absolute().inset_0()),
+    );
   },
 };

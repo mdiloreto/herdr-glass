@@ -29,7 +29,6 @@
     "commit": "9bd1f7e9a55a264563bfd82d2552502fda1cca6d",
     "license": "Apache-2.0",
     "paths": {
-      "mods/better-changes": "better-changes/mods/better-changes",
       "mods/better-files": "better-files/mods/better-files"
     }
   },

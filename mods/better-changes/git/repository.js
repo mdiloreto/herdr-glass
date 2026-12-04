@@ -98,6 +98,8 @@ export const gitMethods = {
     this.path = null;
     this.rows = [];
     this.closed = new Set();
+    this.closedVersion = (this.closedVersion ?? 0) + 1;
+    this.lastPressFromRight = null;
     this.diffToken++;
     this.selection = null;
     this.error = null;

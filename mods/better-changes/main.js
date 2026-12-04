@@ -60,7 +60,12 @@ class BetterChanges extends View {
     this.menuOpen = false;
     this.menuFocus = cx.focus_handle();
     this.closed = new Set();
+    this.closedVersion = 0;
     this.collapsed = new Set(JSON.parse(localStorage.getItem("collapsed") ?? "[]"));
+    this.collapsedVersion = 0;
+    this.lastPressFromRight = null;
+    this.changesListCache = null;
+    this.commitListCache = null;
     this.files = [];
     this.rows = [];
     this.splitOffset = 0;

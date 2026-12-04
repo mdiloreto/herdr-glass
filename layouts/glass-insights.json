@@ -235,6 +235,18 @@
                       }
                     },
                     {
+                      "id": "lanes",
+                      "label": "Lanes",
+                      "icon": "mods/lanes-board/lanes.svg",
+                      "group": "panels",
+                      "action": {
+                        "type": "panel",
+                        "container": "panel",
+                        "stack": "panel-body",
+                        "target": "lanes"
+                      }
+                    },
+                    {
                       "id": "insights",
                       "label": "Insights",
                       "icon": "mods/insights/insights.svg",
@@ -366,6 +378,13 @@
                       "type": "block",
                       "content": {
                         "mod": "vitals"
+                      }
+                    },
+                    {
+                      "id": "lanes",
+                      "type": "block",
+                      "content": {
+                        "mod": "lanes-board"
                       }
                     }
                   ],

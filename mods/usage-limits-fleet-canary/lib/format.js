@@ -19,6 +19,15 @@ export function tokens(n) {
   return `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M`;
 }
 
+function amount(minor, currency, exponent) {
+  const text = (minor / 10 ** exponent).toLocaleString("en-US", { minimumFractionDigits: exponent, maximumFractionDigits: exponent });
+  return currency === "USD" ? `$${text}` : `${text} ${currency}`;
+}
+
+export function moneyDetail({ currency, usedMinor, limitMinor, exponent }) {
+  return `${amount(usedMinor, currency, exponent)} / ${amount(limitMinor, currency, exponent)} spent`;
+}
+
 export function level(percent) {
   if (percent >= HOT) return "hot";
   if (percent >= WARN) return "warn";

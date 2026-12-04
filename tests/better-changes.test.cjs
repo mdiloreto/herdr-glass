@@ -216,6 +216,7 @@ before(async () => {
       "setShared",
       "spaces",
       "panes",
+      "terminals",
       "focused",
       "exec",
       "watchFolder",
@@ -286,6 +287,7 @@ function createSidebar(overrides = {}) {
     setShared: (key, value) => sharedState.set(key, value),
     spaces: () => [{ id: "sp1", active: true, folder: "/repo", machine: null, tabs: [] }],
     panes: () => [],
+    terminals: () => [],
     focused: () => ({ cwd: "/repo" }),
     exec: async () => ({ code: 0, stdout: "", stderr: "" }),
     watchFolder: () => new Promise(() => {}),
@@ -320,6 +322,128 @@ function createSidebar(overrides = {}) {
 
   return { mod, cx, counts, sharedState, themeObj };
 }
+
+for (const scope of ["unstaged", "conflict"]) {
+  test(`Better Changes previews an oversized ${scope === "unstaged" ? "untracked" : "both-edited conflicted"} file with a size-limit message`, async () => {
+    const { mod } = createSidebar();
+    const file = makeFile("data/large.txt", scope === "unstaged" ? { fresh: true } : { conflict: true });
+    const root = "/srv/repo";
+    const on = "devbox";
+    globalThis.__herdr.exec = async (program, args, options) => {
+      assert.equal(program, "git");
+      assert.deepEqual(args.slice(-5), ["ls-files", "-u", "-z", "--", file.path]);
+      assert.deepEqual(options, { cwd: root, on });
+      const stdout = [
+        `100644 ce013625030ba8dba906f756967f9e9ca394464a 1\t${file.path}\0`,
+        `100644 cc628ccd10742baea8241c5924df992b5c019f71 2\t${file.path}\0`,
+        `100644 9daeafb9864cf43055ae93beb0afd6c7d144bfa4 3\t${file.path}\0`,
+      ].join("");
+      return { code: 0, stdout, stderr: "" };
+    };
+    globalThis.__herdr.readTextFile = async (filePath, options) => {
+      assert.equal(filePath, `${root}/${file.path}`);
+      assert.deepEqual(options, { on });
+      throw new Error("`herdr.readTextFile`: Text file exceeds 1 MiB");
+    };
+
+    const { lines } = await mod.readDiffContent(file, file.path, root, on);
+    assert.match(lines.join("\n"), /preview\b.*\b1 MiB/i);
+  });
+}
+
+test("Better Changes follows focused() ahead of the first split pane", () => {
+  const { mod } = createSidebar();
+  const first = { pane: "p1", tab: "split", terminal: "t1", cwd: "/first" };
+  const second = { pane: "p2", tab: "split", terminal: "t2", cwd: "/second" };
+  globalThis.__herdr.spaces = () => [
+    { id: "sp1", active: true, folder: "/repo", machine: null, tabs: [{ id: "split", active: true }] },
+  ];
+  globalThis.__herdr.panes = () => [first, second];
+  globalThis.__herdr.focused = () => ({ ...second, space: "sp1" });
+
+  assert.deepEqual(mod.location(), { cwd: "/second", on: null });
+});
+
+for (const { app, cwd, expected, scenario } of [
+  { app: "claude-code", cwd: "/srv/process", expected: "/srv/claude-worktree", scenario: "prefers the running Claude session's worktree to its process cwd" },
+  { app: "claude-code", cwd: null, expected: "/srv/claude-worktree", scenario: "uses the Claude worktree even without a process cwd" },
+  { app: null, cwd: "/srv/process", expected: "/srv/process", scenario: "ignores a stale Claude label after Claude exits" },
+]) {
+  test(`Better Changes ${scenario}`, () => {
+    const { mod } = createSidebar();
+    const current = { pane: "p2", tab: "split", terminal: "devbox/t2", cwd, app };
+    globalThis.__herdr.spaces = () => [
+      { id: "sp1", active: true, folder: "/srv/repo", machine: "devbox", tabs: [{ id: "split", active: true }] },
+    ];
+    globalThis.__herdr.panes = () => [
+      { pane: "p1", tab: "split", terminal: "devbox/t1", cwd: "/srv/other" },
+      { ...current, focused: true },
+    ];
+    globalThis.__herdr.focused = () => ({ ...current, space: "sp1" });
+    globalThis.__herdr.terminals = () => [
+      { address: "t2", labels: { "claude.cwd": "/local/wrong-worktree" } },
+      { address: "devbox/t2", labels: { "claude.cwd": "/srv/claude-worktree" } },
+    ];
+
+    assert.deepEqual(mod.location(), { cwd: expected, on: "devbox" });
+  });
+}
+
+test("Better Changes pins its focused diff to its source and follows another tab in the same space on return", () => {
+  const source = { cwd: "/srv/source-worktree", on: "devbox" };
+  const { mod, cx } = createSidebar({ shared: { "better-changes.diff-tabs": { sp1: { source } } } });
+  const diff = { pane: "p1", tab: "diff", mod: "better-changes", cwd: null };
+  const other = { pane: "p3", tab: "work", terminal: "devbox/t3", cwd: "/srv/other-worktree" };
+  let active = diff;
+  globalThis.__herdr.spaces = () => [
+    {
+      id: "sp1",
+      active: true,
+      folder: "/srv/repo",
+      machine: "devbox",
+      tabs: ["diff", "work"].map((id) => ({ id, active: active.tab === id })),
+    },
+  ];
+  globalThis.__herdr.panes = () => [
+    diff,
+    { pane: "p2", tab: "diff", terminal: "devbox/t2", cwd: "/srv/adjacent" },
+    other,
+  ];
+  globalThis.__herdr.focused = () => ({ ...active, space: "sp1" });
+
+  mod.follow(cx);
+  assert.deepEqual(JSON.parse(mod.context), source);
+
+  active = other;
+  mod.loading = false; // The harness does not run spawned Git refreshes.
+  mod.follow(cx);
+  assert.deepEqual(JSON.parse(mod.context), { cwd: "/srv/other-worktree", on: "devbox" });
+});
+
+test("Better Changes does not publish a clicked row from the previous repository before the context poll", () => {
+  const { mod, cx, sharedState } = createSidebar();
+  const file = makeFile("old.js");
+  mod.storeStatus("/repo", null, { files: [file], hasHead: true });
+  const list = findNode(mod.render(), (node) => node.elTag === "v_virtual_list");
+  const commands = [];
+  globalThis.__herdr.run = (command) => commands.push(command);
+  globalThis.__herdr.focused = () => ({ cwd: "/other", pane: "p2", tab: "next", space: "sp1" });
+  globalThis.__herdr.spaces = () => [
+    { id: "sp1", active: true, folder: "/repo", machine: null, tabs: [{ id: "next", active: true }] },
+  ];
+  globalThis.__herdr.panes = () => [{ pane: "p2", tab: "next", terminal: "t2", cwd: "/other" }];
+
+  list.elHandlers.on_item_click("file:unstaged:old.js", cx);
+
+  assert.deepEqual(
+    {
+      selection: sharedState.get("better-changes.selection")?.path,
+      diffTabs: sharedState.has("better-changes.diff-tabs"),
+      commands,
+    },
+    { selection: undefined, diffTabs: false, commands: [] },
+  );
+});
 
 test("large repo in tree view virtualizes Changes list, enforces zero item handlers, and batches host calls", () => {
   const { mod, counts } = createSidebar();

@@ -11,9 +11,8 @@ export const worktreeMethods = {
   // Worktrees already checked out for this PR: branches bound through
   // `branch.<name>.herdr-pr`, joined to the paths in `git worktree list`.
   loadWorktrees(cx) {
-    const { sp, pr } = this;
+    const { sp, pr, spaceKey } = this;
     if (!sp || !pr) return;
-    const repo = pr.repository;
     const key = this.worktreeKey();
     cx.spawn(async (cx) => {
       const options = { cwd: sp.folder, on: sp.machine };
@@ -37,14 +36,15 @@ export const worktreeMethods = {
             list.push({ path, branch, name: path.split(/[\\/]/).pop() });
         }
       }
-      if (this.pr?.number === pr.number && this.pr?.repository === repo)
-        this.worktrees = { key, list };
+      if (spaceKey !== this.spaceKey || key !== this.worktreeKey()) return;
+      this.worktrees = { spaceKey, key, list };
       cx.notify();
     });
   },
 
   currentWorktrees() {
-    return this.worktrees?.key === this.worktreeKey() ? this.worktrees.list : [];
+    return this.worktrees?.spaceKey === this.spaceKey && this.worktrees?.key === this.worktreeKey()
+      ? this.worktrees.list : [];
   },
 
   worktreeSpace(worktree) {

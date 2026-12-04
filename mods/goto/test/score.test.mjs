@@ -68,6 +68,9 @@ assert.equal(scoreItem("zzz", where("tab")), null);
 assert.deepEqual(parseQuery("fix"), { scope: "all", q: "fix" });
 assert.deepEqual(parseQuery("@fix up"), { scope: "pane", q: "fix up" });
 assert.deepEqual(parseQuery("#Docs"), { scope: "tab", q: "docs" });
+assert.deepEqual(parseQuery("#"), { scope: "tab", q: "" });
+assert.deepEqual(parseQuery("#50docs"), { scope: "tab", q: "50docs" });
+assert.deepEqual(parseQuery("  #50"), { scope: "tab", q: "", prNumber: 50 });
 assert.deepEqual(parseQuery("/cloud"), { scope: "space", q: "cloud" });
 assert.deepEqual(parseQuery("!"), { scope: "blocked", q: "" });
 assert.deepEqual(parseQuery(">layout"), { scope: "palette", q: "layout" });
@@ -88,6 +91,23 @@ assert.deepEqual(of("pane"), ["p1", "p2"]);
 assert.deepEqual(of("tab"), ["t1"]);
 assert.deepEqual(of("space"), ["s1"]);
 assert.deepEqual(of("blocked"), ["p1"]);
+
+const exactPr = { number: 50, title: "Fix sidebar" };
+const otherPr = { number: 150, title: "Rework search" };
+const pullRequests = [
+  item("label-only", "tab", "PR #50"),
+  item("another-number", "tab", "Other", { prs: [otherPr] }),
+  item("matching-pane", "pane", "Pane", { prs: [exactPr] }),
+  item("matching-tab", "tab", "Tab", { prs: [otherPr, exactPr] }),
+];
+const searchPr = (raw) => {
+  const { scope, q, prNumber } = parseQuery(raw);
+  return rank(pullRequests.filter((it) => inScope(it, scope)), q, [], prNumber);
+};
+assert.deepEqual(ids(searchPr("#50")), ["matching-tab"]);
+assert.equal(searchPr("#50 fix side")[0]?.pr, exactPr);
+assert.deepEqual(ids(searchPr("#50 search")), [], "title words must match PR #50 itself");
+assert.deepEqual(ids(searchPr("#150")), ["another-number", "matching-tab"]);
 
 // Recency breaks a tie, newest visit first; no visit comes last, in the order given.
 const same = [item("a", "pane", "build"), item("b", "pane", "build"), item("c", "pane", "build"), item("d", "pane", "build")];

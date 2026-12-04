@@ -11,7 +11,7 @@
 // goto.move-tab / goto.move-space keys, because an overlay that is not shown never receives key commands.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, run, hc, closeOverlay, openOverlay, nextCommand, notify, props, focused, shared, setShared, settings, exec, panes, spaces, checking, agents, layout } from "herdr";
+import { theme, run, hc, closeOverlay, openOverlay, nextCommand, notify, props, focused, shared, setShared, settings, exec, panes, spaces, terminals, checking, agents, layout } from "herdr";
 import { buildIndex } from "./index.js";
 import { moveTab } from "./move.js";
 import { refreshPrs } from "./prs.js";
@@ -20,7 +20,7 @@ import { focusPane } from "./zoom.js";
 import { row, header, preview, ROW_H, HEAD_H } from "./rows.js";
 
 const GROUPS = [["pane", "Agents & panes"], ["tab", "Tabs"], ["space", "Spaces"]];
-const CHIPS = [["@", "agents"], ["#", "tabs"], ["/", "spaces"], ["!", "blocked"], [">", "commands"]];
+const CHIPS = [["@", "agents"], ["#", "tabs / PR number"], ["/", "spaces"], ["!", "blocked"], [">", "commands"]];
 // The preview needs room beside the list.
 const PREVIEW_MIN = 700;
 // A popup can size itself to its content, and the list's rows are absolute (no height of their own),
@@ -91,7 +91,7 @@ export default class Goto extends View {
     this.moveId = given.tab ?? given.space;
     this.busy = false;
     this.status = null;
-    let placeholder = "Go to an agent, tab or space…";
+    let placeholder = "Go to an agent, tab, space or #PR…";
     if (this.mode === "move-tab") placeholder = `Move tab "${buildIndex().items.find((it) => it.id === `tab:${this.moveId}`)?.label ?? ""}" to…`;
     else if (this.mode === "move-space") placeholder = `Move space "${spaces().find((s) => s.id === this.moveId)?.name ?? ""}" to folder…`;
     this.at = 0;
@@ -128,7 +128,7 @@ export default class Goto extends View {
     // The screen of the selected pane, again every 1.5 s, at once for a new selection. Only while this is open.
     cx.timer.every(400, (cx) => this.tick(cx));
     // PRs of the panes' branches, fetched in the background; shared changes re-render this by themselves.
-    if (!checking() && !this.moving) cx.spawn(async () => { await refreshPrs({ exec, panes, spaces, shared, setShared }); });
+    if (!checking() && !this.moving) cx.spawn(async () => { await refreshPrs({ exec, panes, spaces, terminals, shared, setShared }); });
   }
 
   async close() { this.closed = true; }
@@ -164,7 +164,7 @@ export default class Goto extends View {
   // The rows for the query: grouped when nothing is typed, else ranked.
   build() {
     if (this.moving) return this.buildMove();
-    const { scope, q } = parseQuery(this.query);
+    const { scope, q, prNumber } = parseQuery(this.query);
     const idx = buildIndex();
     const pool = idx.items.filter((it) => inScope(it, scope));
     const entries = [];
@@ -175,10 +175,10 @@ export default class Goto extends View {
         const list = orderEmpty(pool.filter((it) => it.kind === kind), idx);
         if (list.length) entries.push({ head }, ...plain(list));
       }
-    } else if (!q) {
+    } else if (!q && prNumber === undefined) {
       entries.push(...plain(orderEmpty(pool, idx)));
     } else {
-      entries.push(...rank(pool, q, idx.recent).map((r) => ({ it: r.item, hits: r.hits })));
+      entries.push(...rank(pool, q, idx.recent, prNumber).map((r) => ({ it: r.item, hits: r.hits, pr: r.pr })));
     }
     return { scope, q, entries, grouped };
   }
@@ -374,7 +374,7 @@ export default class Goto extends View {
       if (e.head) return drawn.push(header(t, e.head).absolute().left(0).right(0).top(top));
       if (top + h / 2 > 0 && top + h / 2 < H) this.visible.push(e.it);
       const idx = r;
-      drawn.push(row(t, { it: e.it, hits: e.hits, back: e.back, tagged: !grouped && !this.moving, on: idx === this.at, armed: this.armed === e.it.id })
+      drawn.push(row(t, { it: e.it, hits: e.hits, pr: e.pr, back: e.back, tagged: !grouped && !this.moving, on: idx === this.at, armed: this.armed === e.it.id })
         .id(`g-${e.it.id}`).absolute().left(0).right(0).top(top)
         .on_hover((over, cx) => { if (over && this.at !== idx) { this.at = idx; cx.notify(); } })
         .on_click((_e, cx) => this.go(e.it, cx)));

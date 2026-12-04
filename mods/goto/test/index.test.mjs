@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { buildIndexData } from "../index-core.js";
 import { prText } from "../prs.js";
+import { rank } from "../score.js";
 
 const sp = [{
   id: "machine-a/work", name: "Workspace", machine: "machine-a", branch: "workspace-branch",
@@ -16,7 +17,7 @@ const terminals = [
   { address: "machine-a/driver", parent: "machine-a/coordinator", labels: { lane_mode: "driver", lane_state: "waiting" } },
   { address: "machine-b/coordinator", labels: { lane_mode: "driver", lane_name: "Wrong machine" } },
 ];
-const index = buildIndexData({
+const input = {
   sp, ps, terminals, userHome: "/home/test",
   prs: {
     "/repo/unit::unit-branch": { number: 41, title: "Unit integration", state: "OPEN" },
@@ -24,7 +25,8 @@ const index = buildIndexData({
   },
   order: [], recent: [], here: null, backPane: null, folderState: {},
   name: (p) => p.title, programOf: (p) => p.program, modStatus: () => null, prText,
-});
+};
+const index = buildIndexData(input);
 const pane = index.items.find((it) => it.id === "pane:pane-unit");
 const tab = index.items.find((it) => it.id === "tab:tab-a");
 
@@ -35,7 +37,8 @@ assert.ok(pane.fields.some((f) => f.name === "note" && f.text === "run integrati
 assert.ok(pane.meta.includes("↳ driver") && pane.meta.includes("Release") && pane.meta.includes("run integration tests"));
 assert.ok(tab.fields.some((f) => f.name === "branch" && f.text === "unit-branch"));
 assert.ok(tab.fields.some((f) => f.name === "cwd" && f.text === "/repo/unit"));
-assert.ok(tab.fields.some((f) => f.name === "pr" && f.text.includes("#41 Unit integration")));
+assert.ok(!tab.fields.some((f) => f.name === "pr"), "a remote tab cannot inherit local PRs");
+assert.equal(pane.fields.find((f) => f.name === "pr").text, "");
 assert.ok(tab.fields.some((f) => f.name === "role" && f.text === "coordinator"));
 assert.ok(tab.fields.some((f) => f.name === "note" && f.text === "coordinate deploy"));
 assert.ok(pane.meta.includes("↳ driver"));
@@ -66,20 +69,21 @@ assert.equal(remoteError.items.find((it) => it.id === "pane:remote-error").statu
 
 // Multi-pane tabs deduplicate non-empty tabFields while preserving distinct values and omitting empties.
 const dedupIndex = buildIndexData({
-  sp: [{ id: "m1/sp", name: "Work", machine: "m1", branch: "main", tabs: [{ id: "tab-dup", name: "Multi", named: true, panes: 3 }] }],
+  sp: [{ id: "sp", name: "Work", branch: "main", tabs: [{ id: "tab-dup", name: "Multi", named: true, panes: 3 }] }],
   ps: [
-    { pane: "p1", terminal: "m1/t1", tab: "tab-dup", cwd: "/repo/shared", branch: "feat/shared", title: "Pane 1" },
-    { pane: "p2", terminal: "m1/t2", tab: "tab-dup", cwd: "/repo/shared", branch: "feat/shared", title: "Pane 2" },
+    { pane: "p1", terminal: "t1", tab: "tab-dup", cwd: "/repo/shared", branch: "feat/shared", title: "Pane 1" },
+    { pane: "p2", terminal: "t2", tab: "tab-dup", cwd: "/repo/shared", branch: "feat/shared", title: "Pane 2" },
     { pane: "p3", terminal: "m1/t3", tab: "tab-dup", cwd: "/repo/other", branch: "feat/other", title: "Pane 3" },
   ],
   terminals: [
-    { address: "m1/t1", labels: { lane_mode: "driver", lane_name: "L1", lane_state: "working", lane_note: "same note" } },
-    { address: "m1/t2", labels: { lane_mode: "driver", lane_name: "L1", lane_state: "working", lane_note: "same note" } },
+    { address: "t1", labels: { lane_mode: "driver", lane_name: "L1", lane_state: "working", lane_note: "same note" } },
+    { address: "t2", labels: { lane_mode: "driver", lane_name: "L1", lane_state: "working", lane_note: "same note" } },
     { address: "m1/t3", labels: { lane_mode: "unit", lane_name: "L1", lane_state: "waiting", lane_note: "" } },
   ],
   userHome: "",
   prs: {
     "/repo/shared::feat/shared": { number: 99, title: "Shared PR", state: "OPEN" },
+    "/repo/other::feat/other": { number: 100, title: "Wrong machine", state: "OPEN" },
   },
   order: [], recent: [], here: null, backPane: null, folderState: {},
   name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
@@ -97,7 +101,28 @@ assert.equal(countField(dedupTab.fields, "cwd", "/repo/other"), 1);
 assert.equal(countField(dedupTab.fields, "branch", "feat/shared"), 1);
 assert.equal(countField(dedupTab.fields, "branch", "feat/other"), 1);
 assert.equal(dedupTab.fields.filter((f) => f.name === "pr").length, 1);
+assert.deepEqual(dedupTab.prs.map(prText), ["#99 Shared PR"]);
+assert.deepEqual(dedupIndex.items.find((it) => it.kind === "space").prs.map(prText), ["#99 Shared PR"]);
 assert.equal(dedupTab.fields.filter((f) => ["role", "lane", "note", "cwd", "pr"].includes(f.name) && f.text === "").length, 0);
+
+const claudeInput = {
+  ...input,
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "claude-tab", name: "Claude", panes: 1 }] }],
+  ps: [{
+    pane: "claude-pane", tab: "claude-tab", terminal: "t168", title: "Claude",
+    cwd: "/repo", branch: "main", program: { key: "claude", agent: true },
+  }],
+  prs: { "/repo/.worktrees/feature::": { number: 32142, title: "Public buckets", state: "OPEN", branch: "spec/s3-access" } },
+};
+const claudeTab = (cwd) => buildIndexData({
+  ...claudeInput,
+  terminals: [{ address: "t168", labels: { "claude.cwd": cwd } }],
+}).items.find((it) => it.id === "tab:claude-tab");
+const match = claudeTab("/repo/.worktrees/feature");
+assert.deepEqual(match.prs.map(prText), ["#32142 Public buckets"]);
+assert.equal(rank([match], "pub buck")[0]?.pr?.number, 32142);
+assert.equal(rank([match], "s3 access")[0]?.item.id, "tab:claude-tab");
+assert.deepEqual(claudeTab("/repo/.worktrees/another").prs, []);
 
 // terminalStatus resolution: local, machine-qualified, unqualified, machine_id, and first-match precedence.
 const statusCases = buildIndexData({

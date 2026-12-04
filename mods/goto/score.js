@@ -74,6 +74,8 @@ export function fuzzy(q, text) {
 // "@fix up" -> { scope: "pane", q: "fix up" }; no leading character: scope "all".
 export function parseQuery(raw) {
   const s = raw.trimStart();
+  const pr = /^#([0-9]+)(?:\s|$)/.exec(s);
+  if (pr) return { scope: "tab", q: normalize(s.slice(pr[0].length)), prNumber: Number(pr[1]) };
   const scope = SCOPES[s[0]];
   return scope ? { scope, q: normalize(s.slice(1)) } : { scope: "all", q: normalize(raw) };
 }
@@ -104,7 +106,7 @@ function scorePrepared(words, joined, item) {
       if (!m) continue;
       if (f === label) labelHits = m.hits;
       const weighted = Math.max(m.score, 0.1) * (WEIGHTS[f.name] ?? 0.4);
-      if (!match || weighted > match.score) match = { score: weighted, field: f.name, hits: m.hits };
+      if (!match || weighted > match.score) match = { score: weighted, field: f.name, pr: f.pr };
     }
     if (!match) return null;
     score += match.score;
@@ -112,7 +114,8 @@ function scorePrepared(words, joined, item) {
     if (labelHits) for (const i of labelHits) hits.add(i);
   }
   const concatenated = words.length > 1 && item.fields.some((f) => f.text && fuzzyFolded(joined, folded(f.text)));
-  return { score: score * (concatenated ? 1.05 : 1), field: best.field, hits: [...hits].sort((a, b) => a - b) };
+  return { score: score * (concatenated ? 1.05 : 1), field: best.field, hits: [...hits].sort((a, b) => a - b),
+    ...(best.pr ? { pr: best.pr } : {}) };
 }
 
 // The best field of `item` for `q`: { score, field, hits }, hits being the label's, or null: no match.
@@ -123,20 +126,31 @@ export function scoreItem(q, item) {
   return scorePrepared(words, joined, item);
 }
 
+function scorePrNumber(words, joined, item, number) {
+  let best = null;
+  for (const pr of item.prs ?? []) {
+    if (pr.number !== number) continue;
+    const result = words.length ? scorePrepared(words, joined, { fields: [{ name: "pr", text: pr.title }] })
+      : { score: 0, field: "pr", hits: [] };
+    if (result && (!best || result.score > best.score)) best = { ...result, pr };
+  }
+  return best;
+}
+
 // Matching items, best first; equal scores go to the one visited last (`recent`: ids, newest first),
 // then to the order they came in.
-export function rank(items, q, recent = []) {
+export function rank(items, q, recent = [], prNumber) {
   const { words, joined } = prepareQuery(q);
-  if (!words.length) return [];
+  if (!words.length && prNumber === undefined) return [];
   const seen = (it) => { const i = recent.indexOf(it.id); return i < 0 ? Infinity : i; };
   const out = [];
   for (let n = 0; n < items.length; n++) {
     const item = items[n];
-    const res = scorePrepared(words, joined, item);
-    if (res) out.push({ item, n, score: res.score, field: res.field, hits: res.hits });
+    const res = prNumber === undefined ? scorePrepared(words, joined, item) : scorePrNumber(words, joined, item, prNumber);
+    if (res) out.push({ item, n, ...res });
   }
   out.sort((a, b) => (Math.abs(b.score - a.score) > 1e-9 ? b.score - a.score : seen(a.item) - seen(b.item) || a.n - b.n));
-  return out.map(({ item, score, field, hits }) => ({ item, score, field, hits }));
+  return out.map(({ n, ...result }) => result);
 }
 
 // With nothing typed: the pane you came from, then those needing you, then the ones you visited, newest first,

@@ -78,6 +78,10 @@ A token dashboard built from Claude Code, Codex, OpenCode, Pi and Antigravity lo
 
 In `glass` and `glass-insights`, the Vitals panel shows a card for this computer and each connected machine: CPU, memory, swap, the `/` disk and network, with graphs for CPU, memory and network, and the battery on a Mac. Hover a CPU row for the busiest processes.
 
+### Lanes
+
+In `glass` and `glass-insights`, the Lanes panel (`ctrl-space alt-l`) shows active `herdr-spawn` lanes grouped by coordinator and ordered by urgency (`HUMAN`, `COORD`, `EXITED`, `STOPPED`, `START`, `WORK`, `DONE`). It reads live labels from `terminals()` without status polling, lets you jump straight to a lane, preview its report or escalation question inline, toggle `lane_owner=human`, and raises tiered notifications (`NOW`, `SOON`, `FYI`) with a mute control.
+
 ### Resource alerts
 
 In `glass` and `glass-insights`, the `fleet-resources` daemon checks this computer and every connected machine every 15 seconds, whether or not any panel is open. It notifies you in Herdr App and on the desktop of the computer you are looking at, so a spike on another machine does not go unseen.

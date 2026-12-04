@@ -131,9 +131,8 @@ function icon(p, size, color) {
 }
 
 // What a row calls an agent: its tab's title, or failing that its own.
-function agentLabel() {
+function agentLabel(all = panes()) {
   const tabs = spaces().flatMap((s) => s.tabs);
-  const all = panes();
   return (a) => {
     const tab = tabs.find((candidate) => candidate.id === a.tab);
     if (tab) return title(tab, lead(tab, all));
@@ -494,7 +493,9 @@ export class Agents {
     const pinned = this.pins.map((p) => ordered.find((a) => a.address === p)).filter(Boolean);
     const unpinned = ordered.filter((a) => !this.pins.includes(a.address));
 
-    const label = agentLabel();
+    const allPanes = panes();
+    const paneBranches = new Map(allPanes.map((p) => [p.pane, p.branch]));
+    const label = agentLabel(allPanes);
     const groupOf = grouping(sort.id, label);
     const rest = groupOf ? gatherGroups(unpinned, groupOf, sort.id, this.draftAddresses) : unpinned;
     const list = [...pinned, ...rest];
@@ -507,6 +508,7 @@ export class Agents {
       shown: focused()?.agent,
       list,
       label,
+      paneBranches,
       details: agentDetails(list, label),
       groups: this.makeGroups(pinned, rest, groupOf, byPriority, urgency),
     };
@@ -648,7 +650,7 @@ export class Agents {
   agentWithSubs(a, i, view, t) {
     const subs = this.tree(view.all, a.address);
     const row = view.collapsed ? this.railRow(a, i, t, view) : this.agentRow(a, subs, view, t);
-    if (this.folded.has(a.address)) return [row];
+    if (!view.collapsed && this.folded.has(a.address)) return [row];
     const sub = view.collapsed
       ? (s, j) => this.railSubRow(s, t, view, j === subs.length - 1)
       : (s) => this.subRow(t, s, view.shown, view.byPriority);
@@ -809,7 +811,7 @@ export class Agents {
     const when = this.since(a);
     // An agent on another machine (`vps/t7`) says which.
     const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
-    const branch = panes().find((p) => p.pane === a.pane)?.branch;
+    const branch = view.paneBranches.get(a.pane);
     const facts = [machine, a.space_name, branch, when ? duration(view.now - when) : null];
     // Without a named tab, the agent's own title, unless it is a path, user@host or the program's name.
     const own = clean(a.title);

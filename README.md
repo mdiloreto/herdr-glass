@@ -16,6 +16,10 @@ Group spaces into colored folders. Below them, agents are sorted into Needs you,
 
 The agents list and the Inbox are two views of one sidebar, shown side by side here.
 
+### Back and Forward
+
+In `glass-insights`, the arrows next to the workspace breadcrumb revisit tabs across spaces and restore the last focused pane and side panel. Right-click either arrow for recent workspaces, or use **Go Back** and **Go Forward** in the command palette. The optional layout shortcuts are `ctrl-space alt-left` and `ctrl-space alt-right`. The mod stores up to 100 tab visits and 100 recent workspace IDs locally across restarts.
+
 ### Changes
 
 Stage, commit and amend, browse commit history, and open diffs inline or side by side. It does not fetch, pull, push or discard.
@@ -257,6 +261,7 @@ Much of this pack is other people's work. [`PROVENANCE.md`](./PROVENANCE.md) rec
 
 | Source | What comes from it | License |
 | --- | --- | --- |
+| [stefanoginella/herdr-powertools](https://github.com/stefanoginella/herdr-powertools) | Our `back-and-forward` fork, from [PostHog/herdr](https://github.com/PostHog/herdr) via Herdr Power Tools | [MIT](./mods/back-and-forward/LICENSE) for the mod; [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt) for the upstream repository and its test helper |
 | [munza/herdr-mods](https://github.com/munza/herdr-mods) | `better-alerts`; our forks `better-changes`, `better-files`, `better-tabs`, `branch-pr`, `better-sidebar-rail`, `rail-next` | Apache-2.0 |
 | [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) | The `t3-*` mods, including the Inbox, and the `herdr-t3` layout; parts of `goto`, from its picker | Apache-2.0 |
 | [tahadx/workspace](https://github.com/tahadx/workspace) | `agents-list`, `footer`, `hoverfocus`, `icons`, `shortcuts`, `sidebar-menu`, `terminals-list`, `worktrees`, and the `workspace` layout | MIT |

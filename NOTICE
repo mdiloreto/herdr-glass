@@ -169,3 +169,17 @@ ohneda/herdr-markdown-browser, MIT License
 
 Mod: markdown-browser. Its license ships inside the mod as
 mods/markdown-browser/LICENSE.
+
+--------------------------------------------------------------------------
+Herdr Power Tools (stefanoginella/herdr-powertools)
+Copyright 2026 Stefano Ginella
+
+Upstream distributes the repository under Apache License 2.0. Its root license
+is copied verbatim to LICENSES/stefanoginella-herdr-powertools.txt and covers
+the upstream mod-view test helper adapted in tests/back-and-forward.test.cjs.
+
+The upstream NOTICE identifies Back and Forward as coming from PostHog/herdr
+and distributed under the MIT license in the mod folder. That license
+(Copyright (c) 2026 PostHog Inc.) is preserved in mods/back-and-forward/LICENSE.
+This fork removes unsupported side-mouse navigation and adapts the mod's
+history tests in tests/back-and-forward.test.cjs.

@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "link_handlers": [
     "markdown-browser",
     "web-browser"
@@ -116,6 +116,16 @@
                 "px": 150
               },
               "window_drag": true
+            },
+            {
+              "id": "back-forward",
+              "type": "block",
+              "size": {
+                "px": 76
+              },
+              "content": {
+                "mod": "back-and-forward"
+              }
             },
             {
               "id": "tabs",

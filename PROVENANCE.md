@@ -60,10 +60,11 @@ All Apache-2.0. Line ranges are those of this repository's files and of the upst
 
 ## Forked mods shipped here
 
-The base commit is the closest match found, not a recorded fork point.
+Unless noted, the base commit is the closest match found, not a recorded fork point.
 
 | Mod | Upstream (repo:path) | Base commit | License | What we changed |
 | --- | --- | --- | --- | --- |
+| `back-and-forward` | `stefanoginella/herdr-powertools:packages/back-and-forward/mods/back-and-forward` | `07e740b266ac55e13d1ef60f1a5fb3d9df64bcad` (exact fork point) | MIT ([PostHog license](./mods/back-and-forward/LICENSE)); the upstream repository is [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt) | Removed the side-mouse history handler and listeners for Herdr compatibility. Moved and adapted the mod's history tests in `tests/back-and-forward.test.cjs`, including the needed part of the upstream Apache-2.0 test helper `docs/tests/mod-view.mjs`. |
 | `better-changes` | `munza/herdr-mods:better-changes/mods/better-changes` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Apache-2.0 | Virtualized the Changes and Commit detail file lists with `v_virtual_list`, cached flattened list items across renders, and avoided per-row host calls so large repositories stay within QuickJS's render budget. |
 | `better-files` | `munza/herdr-mods:better-files/mods/better-files` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Apache-2.0 | Added cross-platform desktop actions and editor discovery, Windows folder listing, Claude Code worktree following, and bounded large-text previews. |
 | `better-tabs` | `munza/herdr-mods:better-tabs/mods/better-tabs` | `00fedb71cfb0151a790febbafe7ebbafd90b1dd5` | Apache-2.0 | Added a `mod-tab` toolbar action, width-aware toolbar overflow, and publishing of tab drags so the spaces sidebar can take a drop. Tabs stay on one line that scrolls sideways, so the bar never resizes the terminals under it. |

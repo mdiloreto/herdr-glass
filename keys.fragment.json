@@ -120,6 +120,8 @@
     "ctrl-space ctrl-u": "web-browser.open-laptop"
   },
   "layout:glass-insights": {
+    "ctrl-space alt-left": "back-and-forward.back",
+    "ctrl-space alt-right": "back-and-forward.forward",
     "alt-down": "space-folders-next.next",
     "alt-up": "space-folders-next.prev",
     "ctrl-shift-pagedown": "space-folders-next.next",

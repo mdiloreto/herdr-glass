@@ -199,7 +199,7 @@ On macOS, if `herdr-app` is not on your PATH, use `/Applications/Herdr.app/Conte
 
 To update, run `git -C herdr-glass pull`, then `herdr-glass/scripts/install.sh --apply`. [`RECIPE.md`](./RECIPE.md) covers the other options and manual installation.
 
-Releases up to v0.1.20 also shipped other layouts, two themes and more mods. Updating from one of them leaves those in `~/.config/herdr-app`, and the installer does not report them; with `--link`, their mod links point at folders the checkout no longer has. Switch to `glass-insights` first, then delete the ones you do not use. This lists the broken mod links:
+Releases up to v0.1.20 also shipped the layouts `glass`, `omarchy`, `omarchy-next`, `cockpit`, `herdr-t3` and `workspace`, the themes `omarchy` and `catppuccin`, and more mods. Updating from one of them leaves those in `~/.config/herdr-app`, and the installer does not report them; with `--link`, their mod links point at folders the checkout no longer has. Switch to `glass-insights` first, then delete the ones you do not use. This lists the broken mod links:
 
 ```bash
 find -L ~/.config/herdr-app/mods -maxdepth 1 -type l

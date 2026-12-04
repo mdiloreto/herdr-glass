@@ -264,7 +264,7 @@ Much of this pack is other people's work. [`PROVENANCE.md`](./PROVENANCE.md) rec
 | [linziyanleo/herdr-mods](https://github.com/linziyanleo/herdr-mods) | our fork `preview-plus` ([notices](./mods/preview-plus/THIRD_PARTY.md)) | MIT and bundled licenses |
 | [nozikov/herdr-usage-limits](https://github.com/nozikov/herdr-usage-limits) | `usage-limits`, whose panel icons upstream credits to [Lucide](https://github.com/lucide-icons/lucide) ([notice](./LICENSES/nozikov-herdr-usage-limits.lucide.txt)) | MIT; icons ISC |
 | [mdiloreto/usage-insights](https://github.com/mdiloreto/usage-insights), a fork of [harshcurious/usage-insights](https://github.com/harshcurious/usage-insights) | `insights`, `usage-limits-fleet-canary` (derived from `nozikov/herdr-usage-limits`, MIT) | MIT |
-| [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods) | `ci-dash`, which bundles the ISC `yaml` library ([notice](./mods/ci-dash/yaml.LICENSE)) | MIT and ISC |
+| [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods) | Our fork `ci-dash`, which bundles the ISC `yaml` library ([notice](./mods/ci-dash/yaml.LICENSE)) | MIT and ISC |
 | [l4ci/herdr-mods](https://github.com/l4ci/herdr-mods) | `vitals`, whose panel design and macOS parsers come from [ozcberkay/herdr-coban](https://github.com/ozcberkay/herdr-coban) ([notice](./mods/vitals/NOTICE)) | Apache-2.0 |
 | [ananjaemin/herdr-health-watch](https://github.com/ananjaemin/herdr-health-watch) | The model for the hold and recovery rules in `fleet-resources`; no code copied | MIT |
 | [mrolafsson/herdr-recap](https://github.com/mrolafsson/herdr-recap) | `recap` | MIT |

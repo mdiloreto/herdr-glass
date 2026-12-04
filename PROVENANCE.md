@@ -68,6 +68,7 @@ The base commit is the closest match found, not a recorded fork point.
 | `better-files` | `munza/herdr-mods:better-files/mods/better-files` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Apache-2.0 | Added cross-platform desktop actions and editor discovery, Windows folder listing, Claude Code worktree following, and bounded large-text previews. |
 | `better-tabs` | `munza/herdr-mods:better-tabs/mods/better-tabs` | `00fedb71cfb0151a790febbafe7ebbafd90b1dd5` | Apache-2.0 | Added a `mod-tab` toolbar action, width-aware toolbar overflow, and publishing of tab drags so the spaces sidebar can take a drop. Tabs stay on one line that scrolls sideways, so the bar never resizes the terminals under it. |
 | `branch-pr` | `munza/herdr-mods:branch-pr/mods/branch-pr` | `02b4a5cc4aef67bd5340d1e92eef934a18f10b5a` | Apache-2.0 (`main.js` only; its Go helper is built from `munza/herdr-mods` `9bd1f7e9a55a264563bfd82d2552502fda1cca6d`) | Resolves the focused terminal checkout, including Claude Code and Antigravity agent CWD labels, and scopes PR/worktree reads to that checkout. |
+| `ci-dash` | `dougcunha/herdr-mods:ci-dash-app/mods/ci-dash` | `9e0b6e7126a7db608471acb9497159c7bd2fae53` | MIT ([notice](./LICENSES/dougcunha-herdr-mods.txt)); bundles ISC `yaml` ([notice](./mods/ci-dash/yaml.LICENSE)) | Scoped folder memory by machine and space, followed Claude Code worktree labels, refreshed the artifact destination on checkout changes, and cleared stale branch state. |
 | `better-sidebar-rail` | `munza/herdr-mods:better-sidebar/mods/better-sidebar` | `aa4e6115c70f08b17848d37647ccd4752abe1257` | Apache-2.0 | Added `bot`/`home` icons, fixed agent-to-pane title matching, publishes the agent order, restyled space avatars. |
 | `rail-next` | `munza/herdr-mods:better-sidebar/mods/better-sidebar` | `aa4e6115c70f08b17848d37647ccd4752abe1257` | Apache-2.0 | Same base as `better-sidebar-rail` with further agent-view and avatar changes and a `ring-gap` icon. |
 | `over9k-prompts` | `herunan/herdr-over9k:over9k-timeline/mods/over9k-prompts` | `6c595d3e16d9706026b3bc42c854f83755d8d7e2` | MIT | Panel placement changed to `none`; local transcript/session support for Claude Code, OpenCode, oh-my-pi, and Codex. |
@@ -84,7 +85,6 @@ The base commit is the closest match found, not a recorded fork point.
 | --- | --- | --- |
 | `tahadx/workspace` | MIT | `agents-list`, `footer`, `hoverfocus`, `icons`, `shortcuts`, `sidebar-menu`, `terminals-list`, `worktrees` |
 | `munza/herdr-mods` | Apache-2.0 | `better-alerts`* |
-| `dougcunha/herdr-mods` | MIT | `ci-dash`* |
 | `quaresc/cockpit` | MIT; bundles Apache-2.0 and MIT code and ISC (Lucide) icons, see `LICENSES/quaresc-cockpit.THIRD_PARTY_NOTICES.md`. Its OFL-1.1 fonts are only in upstream `docs/` and test fixtures, not in `mods/cockpit`; the OFL text is kept in `LICENSES/` for completeness. | `cockpit` |
 | `mrolafsson/herdr-recap` | MIT | `recap` |
 | `JinJieBeWater/herdr-t3` | Apache-2.0 | `t3-actions`, `t3-agents`, `t3-chrome`, `t3-home`, `t3-inbox`*, `t3-menu`, `t3-new-menu`, `t3-pane`, `t3-picker`, `t3-spaces`, `t3-tabs` |

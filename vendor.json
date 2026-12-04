@@ -25,14 +25,6 @@
     }
   },
   {
-    "repo": "dougcunha/herdr-mods",
-    "commit": "9e0b6e7126a7db608471acb9497159c7bd2fae53",
-    "license": "MIT",
-    "paths": {
-      "mods/ci-dash": "ci-dash-app/mods/ci-dash"
-    }
-  },
-  {
     "repo": "quaresc/cockpit",
     "commit": "02c0ad112383a252db054ef471d6baa21ba8091c",
     "license": "MIT",

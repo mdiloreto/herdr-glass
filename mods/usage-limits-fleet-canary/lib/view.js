@@ -1,4 +1,4 @@
-import { timeLeft, level, pace, ago, tokens } from "./format.js";
+import { timeLeft, level, pace, ago, tokens, moneyDetail } from "./format.js";
 import { isShown, inPanel, isFolded, spendOnBar, effectivePrefs } from "./prefs.js";
 import { PROVIDERS } from "../providers/index.js";
 import { PROVIDER_ICONS } from "../ui/icons.js";
@@ -59,7 +59,7 @@ function cardRow(w, now) {
     tick: p?.elapsed ?? null,
     hint: tickHint(w.percent, p),
     left: w.resetsAt != null ? timeLeft(w.resetsAt - now) : "",
-    detail: "",
+    detail: w.money ? moneyDetail(w.money) : "",
   };
 }
 

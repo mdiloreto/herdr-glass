@@ -566,6 +566,44 @@ test("a symlink inside a pack mod is installed as a symlink and stays ok", (t) =
   assert.equal(fs.readlinkSync(path.join(f.app, "mods", "alpha", "c")), "a.js");
 });
 
+test("stale mod dir without mod.json and main.js is ignored on install, check, and layoutRefs", (t) => {
+  const f = build(t);
+  write(path.join(f.pack, "mods", "retired-mod", "gpui-kit.d.ts"), "// generated\n");
+  write(path.join(f.pack, "mods", "retired-mod", "jsconfig.json"), "{}\n");
+  write(
+    path.join(f.pack, "layouts", "retired.json"),
+    JSON.stringify({ id: "root", children: [{ id: "r", type: "block", content: { mod: "retired-mod" } }] }),
+  );
+  write(path.join(f.app, "installed.json"), JSON.stringify({ agents: {} }));
+
+  const runSh = (args) =>
+    spawnSync("/bin/sh", [path.join(f.pack, "scripts", "install.sh"), ...args, "--app-home", f.app], {
+      encoding: "utf8",
+      env: { PATH: f.bin, HOME: f.tmp },
+    });
+
+  const applied = runSh(["--apply", "--link", "--no-keys"]);
+  assert.equal(fs.existsSync(path.join(f.app, "mods", "retired-mod")), false);
+  assert.doesNotMatch(applied.stdout, /mods\/retired-mod/);
+  const calls = read(f.log).trim().split("\n").sort();
+  assert.deepEqual(calls, ["alpha", "branch-pr", "insights"].map((m) => `check ${path.join(f.app, "mods", m)}`));
+  assert.match(applied.stdout, /warn\s+layouts\/retired\.json needs mod retired-mod/);
+
+  stampHelper(f);
+  const checked = runSh(["--check", "--link", "--no-keys"]);
+  assert.equal(checked.status, 0, checked.stdout);
+  assert.equal(fs.existsSync(path.join(f.app, "mods", "retired-mod")), false);
+  assert.doesNotMatch(checked.stdout, /mods\/retired-mod/);
+  assert.match(checked.stdout, /warn\s+layouts\/retired\.json needs mod retired-mod/);
+
+  // Even a leftover symlink in app/mods pointing to a stale pack dir does not count as an available mod.
+  fs.symlinkSync(path.join(f.pack, "mods", "retired-mod"), path.join(f.app, "mods", "retired-mod"));
+  const withStaleLink = runSh(["--check", "--link", "--no-keys"]);
+  assert.equal(withStaleLink.status, 0, withStaleLink.stdout);
+  assert.doesNotMatch(withStaleLink.stdout, /mods\/retired-mod/);
+  assert.match(withStaleLink.stdout, /warn\s+layouts\/retired\.json needs mod retired-mod/);
+});
+
 // ---- layout overlays -------------------------------------------------------
 
 test("apply composes a layout with overlays/linux.json and changes only what it patches", (t) => {

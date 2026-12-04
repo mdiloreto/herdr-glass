@@ -25,14 +25,6 @@
     }
   },
   {
-    "repo": "munza/herdr-mods",
-    "commit": "9bd1f7e9a55a264563bfd82d2552502fda1cca6d",
-    "license": "Apache-2.0",
-    "paths": {
-      "mods/better-files": "better-files/mods/better-files"
-    }
-  },
-  {
     "repo": "quaresc/cockpit",
     "commit": "02c0ad112383a252db054ef471d6baa21ba8091c",
     "license": "MIT",

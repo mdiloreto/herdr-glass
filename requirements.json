@@ -1,7 +1,7 @@
 {
   "$comment": "Programs the pack's mods run. scripts/install.mjs reads this file; tests/requirements.test.cjs fails when a mod runs a program listed in neither programs nor system.",
   "herdrApp": { "minVersion": "0.1.16" },
-  "system": ["cmd", "env", "find", "ls", "mdfind", "open", "osascript", "powershell", "powershell.exe", "ps", "pwd", "pwsh", "rm", "sh", "test", "uname", "xdg-open"],
+  "system": ["cmd", "env", "explorer.exe", "find", "head", "ls", "mdfind", "open", "osascript", "powershell", "powershell.exe", "ps", "pwd", "pwsh", "rm", "rundll32.exe", "sh", "test", "uname", "where.exe", "xdg-open"],
   "programs": {
     "git": {
       "why": "Branch, worktree and change views in most panels.",
@@ -29,14 +29,14 @@
       "install": { "brew": "python", "pacman": "python", "apt": "python3", "dnf": "python3" }
     },
     "hc": {
-      "why": "Terminal details for the usage-limits bar.",
+      "why": "Terminal details for the usage-limits bar and Timeline.",
       "required": true,
-      "mods": ["usage-limits", "usage-limits-fleet-canary"],
+      "mods": ["usage-limits", "usage-limits-fleet-canary", "over9k-prompts"],
       "install": { "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH." }
     },
     "terminal-browser": {
-      "why": "Opens web pages in a terminal pane (Web panel).",
-      "required": true,
+      "why": "Opens web pages in a Terminal pane; the Laptop action uses the default browser.",
+      "required": false,
       "mods": ["web-browser"],
       "install": { "brewCask": "terminal-browser", "script": "https://terminal-browser.sh/install", "env": { "TERMINAL_BROWSER_SKIP_SETUP": "1" }, "hint": "https://terminal-browser.sh" }
     },
@@ -74,9 +74,9 @@
       "install": { "hint": "Herdr TUI with the herdr-github plugin; only tui-prefix's GitHub actions use it." }
     },
     "code": {
-      "why": "Open in VS Code button in cockpit.",
+      "why": "Open files in VS Code from cockpit and Better Files.",
       "required": false,
-      "mods": ["cockpit"],
+      "mods": ["cockpit", "better-files"],
       "install": { "hint": "Install VS Code and its code shell command." }
     }
   },

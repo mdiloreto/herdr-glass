@@ -2,9 +2,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { openOverlay, shared, theme } from "herdr";
-import { baseName, holdsChange, TOTAL_ROWS } from "../files/model.js";
+import { baseName, holdsChange, joinPath, sameFile, TOTAL_ROWS } from "../files/model.js";
 import { viewerEntries } from "../actions/open.js";
-import { foundEditors } from "../actions/outside.js";
+import { desktop, editorLabel, foundEditors } from "../actions/outside.js";
 import { agentName } from "../actions/agents.js";
 import { TEXT, Badge, Button, Chevron, Icon, markColor, IconButton, Message, Panel, PanelHeader, StatusLetter, TextBox } from "./ui.js";
 
@@ -22,15 +22,16 @@ export const treeMethods = {
   // What a menu or an agent needs to know about a row, all of it plain data: it crosses to
   // the menu's own copy of this mod.
   targetOf(relative, dir) {
-    const path = `${this.root}/${relative}`;
+    const path = joinPath(this.root, relative);
     const change = this.marks[path];
+    const gitPrefix = this.top && joinPath(this.top, "");
     return {
       path,
       root: this.root,
       on: this.on ?? null,
       top: this.top,
       dir,
-      relative: this.top && path.startsWith(`${this.top}/`) ? path.slice(this.top.length + 1) : relative,
+      relative: gitPrefix && path.startsWith(gitPrefix) ? path.slice(gitPrefix.length) : relative,
       changed: Boolean(change),
       staged: Boolean(change?.staged),
     };
@@ -47,7 +48,7 @@ export const treeMethods = {
   },
 
   fileOf(relative) {
-    return { path: `${this.root}/${relative}`, root: this.root, on: this.on ?? null };
+    return { path: joinPath(this.root, relative), root: this.root, on: this.on ?? null };
   },
 
   clickFile(relative, event, cx) {
@@ -57,11 +58,12 @@ export const treeMethods = {
   },
 
   row(relative, name, dir, depth, t) {
-    const path = `${this.root}/${relative}`;
+    const file = this.fileOf(relative);
+    const path = file.path;
     const open = this.folders.has(relative);
     const change = this.marks[path];
     const color = dir ? (holdsChange(this.marks, path) ? t.ansi3 : null) : markColor(change?.mark, t);
-    const selected = !dir && Object.values(viewerEntries()).some((v) => v.file?.path === path);
+    const selected = !dir && Object.values(viewerEntries()).some((v) => sameFile(v.file, file));
     return h_flex()
       .id(`files-row-${relative}`)
       .h(26)
@@ -109,10 +111,11 @@ export const treeMethods = {
     }
   },
 
-  // The whole folder on show, in an editor or Finder. This computer's apps only.
+  // The whole folder on show, in an editor or the local file manager.
   folderMenu(t) {
-    const FINDER = "finder";
+    const MANAGER = "file-manager";
     const editors = foundEditors();
+    const target = { path: this.root, on: this.on, dir: true };
     return this.chooser({
       id: "files-folder",
       accessibilityLabel: "Open this folder",
@@ -132,12 +135,12 @@ export const treeMethods = {
         .hover((el) => el.bg(t.hover).text_color(t.foreground))
         .child(Icon("folder", 15)),
       choices: [
-        ...editors.map((e) => ({ id: e.bundle, label: `Open in ${e.name}` })),
-        { id: FINDER, label: "Open in Finder" },
+        ...editors.map((e) => ({ id: e.id, label: `Open in ${editorLabel(e)}` })),
+        { id: MANAGER, label: desktop().manager },
       ],
       onChoose: (id) => {
-        if (id === FINDER) this.openWithDefault(this.root);
-        else this.openInEditor(editors.find((e) => e.bundle === id), this.root);
+        if (id === MANAGER) this.openWithDefault(target);
+        else this.openInEditor(editors.find((e) => e.id === id), target);
       },
     });
   },
@@ -200,7 +203,7 @@ export const treeMethods = {
             .child(div().flex_none().font_medium().child("Files"))
             .when(Boolean(folderLabel(this.root)), (el) => el.child(Badge(folderLabel(this.root)))),
         )
-        .when(Boolean(this.root && !this.on), (el) => el.child(this.folderMenu(t)))
+        .when(Boolean(this.root && !this.on && desktop()), (el) => el.child(this.folderMenu(t)))
         .child(
           IconButton({
             id: "files-refresh",
@@ -227,4 +230,3 @@ export const treeMethods = {
     return root;
   },
 };
-

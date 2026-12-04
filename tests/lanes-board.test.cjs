@@ -494,8 +494,8 @@ test("LanesBoard owner toggle writes lane_owner=human and clears it on release",
   ]);
 });
 
-test("both glass layouts wire lanes-board in panel-body and better-tabs", () => {
-  for (const name of ["glass", "glass-insights"]) {
+test("glass-insights wires lanes-board in panel-body and better-tabs", () => {
+  for (const name of ["glass-insights"]) {
     const layout = JSON.parse(readFileSync(join(__dirname, "../layouts", `${name}.json`), "utf8"));
     const json = JSON.stringify(layout);
     assert.match(json, /"id":"lanes","label":"Lanes","icon":"mods\/lanes-board\/lanes\.svg"/, `${name}: button`);

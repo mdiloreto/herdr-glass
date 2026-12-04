@@ -1,5 +1,5 @@
 {
-  "$comment": "Recommended Herdr App keybindings for glass. global carries the ctrl-space prefix map; scripts/install.sh merges this file into keys.json add-only and never overwrites an existing binding.",
+  "$comment": "Recommended Herdr App keybindings for glass-insights. global carries the ctrl-space prefix map; scripts/install.sh merges this file into keys.json add-only and never overwrites an existing binding.",
   "global": {
     "ctrl-space ctrl-space": "send:\u0000",
     "ctrl-space %": "pane.split:right",
@@ -98,27 +98,6 @@
     "ctrl-space shift-/": "mod.open:tui-prefix",
     "ctrl-space /": "app.help",
     "ctrl-space q": "window.minimize"
-  },
-  "layout:glass": {
-    "alt-down": "space-folders-next.next",
-    "alt-up": "space-folders-next.prev",
-    "ctrl-shift-pagedown": "space-folders-next.next",
-    "ctrl-shift-pageup": "space-folders-next.prev",
-    "ctrl-space space": "mod.open:goto",
-    "ctrl-shift-k": "mod.open:goto",
-    "ctrl-space m": "goto.move-tab",
-    "ctrl-space M": "goto.move-space",
-    "ctrl-space shift-m": "goto.move-space",
-    "cmd-shift-b": "better-tabs.button:web",
-    "ctrl-space B": "better-tabs.button:web",
-    "ctrl-space shift-b": "better-tabs.button:web",
-    "cmd-shift-u": "web-browser.arm",
-    "ctrl-shift-u": "web-browser.arm",
-    "ctrl-space u": "web-browser.arm-terminal",
-    "ctrl-space U": "web-browser.arm-laptop",
-    "ctrl-space shift-u": "web-browser.arm-laptop",
-    "ctrl-space ctrl-u": "web-browser.open-laptop",
-    "ctrl-space alt-l": "better-tabs.button:lanes"
   },
   "layout:glass-insights": {
     "ctrl-space alt-left": "back-and-forward.back",

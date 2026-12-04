@@ -753,7 +753,7 @@ function summarize(missing) {
   const bad = stats.problems > 0 || stats.pending > 0;
   head(bad ? `${stats.problems} problem(s), ${stats.pending} item(s) to install or update` : "Nothing missing or out of date");
   const yes = missing.length ? "; scripts/install.sh --yes also installs missing programs" : "";
-  if (!bad) console.log("Switch layout: herdr-app do layout.switch --name glass");
+  if (!bad) console.log("Switch layout: herdr-app do layout.switch --name glass-insights");
   else if (!apply) console.log(`Run scripts/install.sh --apply${yes}`);
   else console.log(`Fix the problems above${yes}`);
   process.exitCode = bad ? 1 : 0;

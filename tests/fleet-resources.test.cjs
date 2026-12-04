@@ -1275,10 +1275,10 @@ test("a closed daemon publishes nothing", async () => {
 
 // ---- layouts ---------------------------------------------------------------
 
-test("both glass layouts run the daemon and offer the Vitals panel", () => {
+test("glass-insights runs the daemon and offers the Vitals panel", () => {
   const find = (node, id) => (node.id === id ? node
     : (node.children ?? []).reduce((found, child) => found ?? find(child, id), null));
-  for (const name of ["glass", "glass-insights"]) {
+  for (const name of ["glass-insights"]) {
     const layout = JSON.parse(fs.readFileSync(path.join(root, "layouts", `${name}.json`), "utf8"));
     const daemon = find(layout, "work").children.find((c) => c.id === "fleet-resources-daemon");
     assert.deepEqual(daemon, {

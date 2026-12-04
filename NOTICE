@@ -6,7 +6,7 @@ The mods listed below derive from third-party projects. They keep their
 original licenses and were modified by mdiloreto. Base commits and a summary of
 the changes are in PROVENANCE.md.
 
-Third-party mods and layouts listed in vendor.json are shipped unchanged and
+Third-party mods listed in vendor.json are shipped unchanged and
 keep their own licenses. This repository's MIT License does not apply to them. Each
 upstream license, and its NOTICE file where it has one, is copied verbatim to
 LICENSES/.
@@ -18,7 +18,7 @@ munza/herdr-mods: mods better-alerts, better-files. Licenses
 and NOTICE files are in LICENSES/munza-herdr-mods-<commit>.txt and
 LICENSES/munza-herdr-mods-<commit>.NOTICE.txt, one set per pinned commit.
 
-JinJieBeWater/herdr-t3: the t3-* mods and the herdr-t3 layout. License in
+JinJieBeWater/herdr-t3: the t3-inbox, t3-new-menu and t3-picker mods. License in
 LICENSES/JinJieBeWater-herdr-t3.txt. The upstream has no NOTICE file.
 
 l4ci/herdr-mods: the vitals mod. License in LICENSES/l4ci-herdr-mods.txt. Its
@@ -26,20 +26,14 @@ NOTICE ships inside the mod as mods/vitals/NOTICE and credits the macOS parsers
 and panel design to ozcberkay/herdr-coban, Apache License 2.0.
 
 --------------------------------------------------------------------------
-Shipped unchanged, MIT License with bundled third-party code
+Shipped unchanged, MIT License
 
-quaresc/cockpit: the cockpit mod bundles Apache-2.0 components, plus MIT code
-and ISC icons. Their notices are in
-LICENSES/quaresc-cockpit.THIRD_PARTY_NOTICES.md, copied verbatim. The upstream
-files it names ship here with a quaresc-cockpit. prefix: LICENSE is
-LICENSES/quaresc-cockpit.txt, and LICENSES/Apache-2.0.txt is
-LICENSES/quaresc-cockpit.Apache-2.0.txt.
-
-nozikov/herdr-usage-limits: the usage-limits mod is MIT
-(LICENSES/nozikov-herdr-usage-limits.txt) and its upstream README credits the
+usage-limits-fleet-canary, shipped unchanged from mdiloreto/usage-insights,
+derives from nozikov/herdr-usage-limits, which is MIT
+(LICENSES/nozikov-herdr-usage-limits.txt). Its upstream README credits the
 panel's icons to Lucide (https://lucide.dev), ISC License. Lucide's license is
 copied verbatim to LICENSES/nozikov-herdr-usage-limits.lucide.txt. The icons are
-in mods/usage-limits/icons/.
+in mods/usage-limits-fleet-canary/icons/.
 
 --------------------------------------------------------------------------
 munza/herdr-mods, Apache License 2.0 (LICENSES/Apache-2.0.txt)
@@ -84,8 +78,8 @@ standalone GitHub CLI pull-request status, documentation, and tests.
 --------------------------------------------------------------------------
 herdrdev/herdr-app, Apache License 2.0 (LICENSES/Apache-2.0.txt)
 
-Mods: space-folders, space-folders-next. Both derive from its shipped `spaces`
-mod (defaults/mods/spaces). The upstream LICENSE, README and about.toml state
+Mod: space-folders-next. It derives from its shipped `spaces` mod
+(defaults/mods/spaces). The upstream LICENSE, README and about.toml state
 no copyright holder.
 
 Parts of the mods goto, tui-goto, tui-prefix and tui-spaces come from its

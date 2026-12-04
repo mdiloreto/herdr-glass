@@ -217,7 +217,6 @@ test("the navigation block and its shortcuts are specific to Glass Insights", ()
   assert.deepEqual(tabsRow[1], {
     id: "back-forward", type: "block", size: { px: 76 }, content: { mod: "back-and-forward" },
   });
-  assert.doesNotMatch(JSON.stringify(require("../layouts/glass.json")), /"mod":"back-and-forward"/);
   const keys = require("../keys.fragment.json");
   assert.deepEqual(Object.entries(keys).flatMap(([context, bindings]) =>
     Object.entries(bindings).filter(([, command]) =>

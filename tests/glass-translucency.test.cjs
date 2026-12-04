@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const GLASS_LAYOUTS = ["layouts/glass.json", "layouts/glass-insights.json"];
+const GLASS_LAYOUTS = ["layouts/glass-insights.json"];
 const HEX8_RE = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
 const HEX_RE = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/i;
 
@@ -144,11 +144,11 @@ for (const relPath of GLASS_LAYOUTS) {
 
 // Linux blends each layer normally, so it gets the pre-#15 glass through the installer's
 // overlay; the pack layouts keep the macOS/Windows-safe base.
-test("overlays/linux.json restores the pre-#15 glass on both glass layouts", () => {
+test("overlays/linux.json restores the pre-#15 glass on glass-insights", () => {
   const overlay = JSON.parse(fs.readFileSync(path.join(root, "overlays", "linux.json"), "utf8"));
-  assert.deepEqual(Object.keys(overlay).sort(), ["$comment", "glass", "glass-insights"]);
+  assert.deepEqual(Object.keys(overlay).sort(), ["$comment", "glass-insights"]);
 
-  for (const name of ["glass", "glass-insights"]) {
+  for (const name of ["glass-insights"]) {
     const entry = overlay[name];
     const relPath = `layouts/${name}.json`;
     const layout = JSON.parse(fs.readFileSync(path.join(root, relPath), "utf8"));

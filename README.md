@@ -2,7 +2,7 @@
 
 A translucent [Herdr App](https://github.com/herdrdev/herdr-app) layout for working with coding agents: spaces and agents on the left, files, diffs, pull requests and CI on the right, usage limits along the bottom.
 
-![The glass layout: spaces and agents in the sidebar, an agent and a shell side by side, the Changes panel open](docs/images/hero.webp)
+![The glass-insights layout: spaces and agents in the sidebar, an agent and a shell side by side, the Changes panel open](docs/images/hero.webp)
 
 The screenshots show made-up demo data in an isolated Herdr App on Linux, with the translucent window placed over a sample wallpaper. Blur behind the window depends on your system.
 
@@ -76,15 +76,15 @@ A token dashboard built from Claude Code, Codex, OpenCode, Pi and Antigravity lo
 
 ### Vitals
 
-In `glass` and `glass-insights`, the Vitals panel shows a card for this computer and each connected machine: CPU, memory, swap, the `/` disk and network, with graphs for CPU, memory and network, and the battery on a Mac. Hover a CPU row for the busiest processes.
+The Vitals panel shows a card for this computer and each connected machine: CPU, memory, swap, the `/` disk and network, with graphs for CPU, memory and network, and the battery on a Mac. Hover a CPU row for the busiest processes.
 
 ### Lanes
 
-In `glass` and `glass-insights`, the Lanes panel (`ctrl-space alt-l`) shows active `herdr-spawn` lanes grouped by coordinator and ordered by urgency (`HUMAN`, `COORD`, `EXITED`, `STOPPED`, `START`, `WORK`, `DONE`). It reads live labels from `terminals()` without status polling, lets you jump straight to a lane, preview its report or escalation question inline, toggle `lane_owner=human`, and raises tiered notifications (`NOW`, `SOON`, `FYI`) with a mute control.
+The Lanes panel (`ctrl-space alt-l`) shows active `herdr-spawn` lanes grouped by coordinator and ordered by urgency (`HUMAN`, `COORD`, `EXITED`, `STOPPED`, `START`, `WORK`, `DONE`). It reads live labels from `terminals()` without status polling, lets you jump straight to a lane, preview its report or escalation question inline, toggle `lane_owner=human`, and raises tiered notifications (`NOW`, `SOON`, `FYI`) with a mute control.
 
 ### Resource alerts
 
-In `glass` and `glass-insights`, the `fleet-resources` daemon checks this computer and every connected machine every 15 seconds, whether or not any panel is open. It notifies you in Herdr App and on the desktop of the computer you are looking at, so a spike on another machine does not go unseen.
+The `fleet-resources` daemon checks this computer and every connected machine every 15 seconds, whether or not any panel is open. It notifies you in Herdr App and on the desktop of the computer you are looking at, so a spike on another machine does not go unseen.
 
 | Alert | Raised when | Cleared when |
 | --- | --- | --- |
@@ -102,7 +102,7 @@ Disk alerts cover every writable local disk, while the Vitals panel shows only `
 
 The daemon also publishes each machine's latest CPU, RAM and disk % in Herdr shared state, as `fleet-resources.readings`. The disk is `/`, or on a Mac `/System/Volumes/Data` where there is one; a read-only one has no figure. In `glass-insights`, once this computer has another machine added, the bottom bar shows them at its left edge, one pill for each machine on the bar, where there is room.
 
-The daemon runs read-only commands (`uname`, `/proc` reads, `getconf`, `iostat`, `sysctl`, `vm_stat`, `df`, `mount`, `top`, `ps`) on every connected machine, installs nothing on them and needs no root. Machines that report a system other than Linux or macOS are ignored; one that cannot run `sh` reads as not answering. Alerts exist only while a Herdr App window with `glass` or `glass-insights` is open.
+The daemon runs read-only commands (`uname`, `/proc` reads, `getconf`, `iostat`, `sysctl`, `vm_stat`, `df`, `mount`, `top`, `ps`) on every connected machine, installs nothing on them and needs no root. Machines that report a system other than Linux or macOS are ignored; one that cannot run `sh` reads as not answering. Alerts exist only while a Herdr App window with `glass-insights` is open.
 
 To change the defaults, add `props` to the `content` of the `fleet-resources-daemon` block in [your own copy of the layout](#customize), for example `"content": { "mod": "fleet-resources", "props": { "cpuPct": 95 } }`. An invalid value falls back to the default.
 
@@ -117,7 +117,7 @@ To change the defaults, add `props` to the `content` of the `fleet-resources-dae
 | `repeatMin` | 15 | Minutes between repeats; disks always wait 24 hours |
 | `desktop` | `true` | Also send desktop notifications |
 
-To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with the layout shown, in each layout you use, then restart Herdr App.
+To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with the layout shown, then restart Herdr App.
 
 ### Go to anything
 
@@ -128,11 +128,11 @@ To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with 
 ### More
 
 - `ctrl-space w` picks a space and `ctrl-space alt-t` shows the session tree.
-- `ctrl-space ?` shows a cheat sheet of prefix keys. It does not list the keys specific to `glass`; see [`keys.fragment.json`](./keys.fragment.json).
+- `ctrl-space ?` shows a cheat sheet of prefix keys. It does not list the keys specific to `glass-insights`; see [`keys.fragment.json`](./keys.fragment.json).
 - `ctrl-space r` shows every agent grouped by stage, with recaps for Claude Code sessions. Opening it downloads the [herdr-recap](https://github.com/mrolafsson/herdr-recap) program from its GitHub releases onto each machine running Claude Code, checks its checksum, runs it, and has it write out-of-date recaps by asking Claude under your account.
-- On Linux, in `glass`, `glass-insights` and `omarchy-next`, a desktop notification tells you when an agent needs you or finishes.
-- In `glass` and `glass-insights`, an idle agent with a visible unsent prompt in Claude Code or Codex has a blue (accent) status ring, drawn at full opacity, and moves ahead of empty idle agents in the sidebar and `ctrl-space ↑/↓` cycle. Detection may miss custom or unrecognized terminal layouts. Set `showDrafts` to `false` in the layout's agents block to turn it off.
-- In `glass` and `glass-insights`, the **experimental** `quota-resume` daemon (**off by default**) watches Claude Code, Codex and OpenCode sessions running **on this machine** for rate-limit hits and, after the quota resets, types `"The usage limit has reset. Continue from where you left off."` and presses Enter into that agent terminal. Each Herdr App instance manages only its own local terminals, leaving remote fleet terminals to Herdr App on that machine so connected apps do not double-send. Automatic sends use `hc send --if idle` when a terminal reports `idle` (refusing `working` or `blocked`). For `done` or `error` terminals (where `hc send --if` is not available), sends are gated by pre-send `hc get` and screen draft checks without `--force`: `herdr-core` still refuses `blocked` terminals, but a `done` or `error` terminal that becomes `working` (or exits to a shell) while `herdr-core` holds delivery can still receive the prompt. Turn it on or off, choose which agents it covers, or cancel queued resumes in the **Insights** tab under **Quota auto-resume**, or hide the daemon with `herdr-app do layout.hide --id quota-resume-daemon` in each layout you use and restart Herdr App.
+- On Linux, a desktop notification tells you when an agent needs you or finishes.
+- An idle agent with a visible unsent prompt in Claude Code or Codex has a blue (accent) status ring, drawn at full opacity, and moves ahead of empty idle agents in the sidebar and `ctrl-space ↑/↓` cycle. Detection may miss custom or unrecognized terminal layouts. Set `showDrafts` to `false` in the layout's agents block to turn it off.
+- The **experimental** `quota-resume` daemon (**off by default**) watches Claude Code, Codex and OpenCode sessions running **on this machine** for rate-limit hits and, after the quota resets, types `"The usage limit has reset. Continue from where you left off."` and presses Enter into that agent terminal. Each Herdr App instance manages only its own local terminals, leaving remote fleet terminals to Herdr App on that machine so connected apps do not double-send. Automatic sends use `hc send --if idle` when a terminal reports `idle` (refusing `working` or `blocked`). For `done` or `error` terminals (where `hc send --if` is not available), sends are gated by pre-send `hc get` and screen draft checks without `--force`: `herdr-core` still refuses `blocked` terminals, but a `done` or `error` terminal that becomes `working` (or exits to a shell) while `herdr-core` holds delivery can still receive the prompt. Turn it on or off, choose which agents it covers, or cancel queued resumes in the **Insights** tab under **Quota auto-resume**, or hide the daemon with `herdr-app do layout.hide --id quota-resume-daemon` and restart Herdr App.
 - Tabs name themselves after what runs in them. Read [what that sends](#what-tab-naming-does-and-sends).
 - `herdr-org` organizes Herdr space folders from a spec file: see [docs/herdr-org.md](./docs/herdr-org.md).
 
@@ -142,7 +142,7 @@ To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with 
 
 ## What tab naming does and sends
 
-The `agent-names` mod runs in the background of the `glass`, `glass-insights`, `omarchy` and `omarchy-next` layouts.
+The `agent-names` mod runs in the background of the `glass-insights` layout.
 
 **It also renames tabs you named.** Your name is passed along as a hint and may be replaced: right away for names that existed before the layout first loaded, after 10 minutes for names you type later. Tabs holding only idle shells that you have used keep your name. Unused ones on this machine are still marked and closed by tab cleanup, below, even if you named them.
 
@@ -157,7 +157,7 @@ The `agent-names` mod runs in the background of the `glass`, `glass-insights`, `
 
 Every tool it tries receives the text, even if its answer is not used, and passes it to that tool's provider under your account. If none gives a name, a local rule does. After an `agy` call the mod deletes that conversation's files when `agy` reports its id; otherwise they stay. `agy` keeps a summary entry either way. `claude` is run without saving a session, and the mod removes nothing that `opencode` stores.
 
-**Tab cleanup.** The mod marks unused shell tabs on this machine (shells showing only their prompt) `· stale`, whether or not you named them. It closes them after 24 hours in a row with one of those layouts running, never the focused tab or a space's last one; a break of more than 15 minutes starts the count again. It logs closed tabs to `~/.local/state/herdr-tab-cleanup.log`.
+**Tab cleanup.** The mod marks unused shell tabs on this machine (shells showing only their prompt) `· stale`, whether or not you named them. It closes them after 24 hours in a row with `glass-insights` running, never the focused tab or a space's last one; a break of more than 15 minutes starts the count again. It logs closed tabs to `~/.local/state/herdr-tab-cleanup.log`.
 
 **Settings.** The times, tools and paths above are the defaults of the `settings` block in `mods/agent-names/mod.json`, documented in [herdr-agent-names](https://github.com/mdiloreto/herdr-agent-names#configuration-modjson). `tabs.enabled`, `pane_heads.enabled` and `cleanup.enabled` each turn off one part. `tabs.namers` picks the tools, and `tabs.read_screen` stops the screen reads. That file belongs to the pack. After you edit it, the installer reports the mod as edited locally and stops updating it. With `--link`, the edit is a local change in the pack's checkout.
 
@@ -167,9 +167,9 @@ Every tool it tries receives the text, even if its answer is not used, and passe
 herdr-app do layout.hide --id agent-names-daemon
 ```
 
-Repeat it in each layout you use (`glass`, `glass-insights`, `omarchy`, `omarchy-next`). `layout.show` with the same `--id` turns it back on.
+`layout.show` with the same `--id` turns it back on.
 
-Naming starts as soon as you switch to one of those layouts. For tab naming to send nothing from the start, delete the `agent-names-daemon` block from each of these layouts that you will use (`glass.json`, `glass-insights.json`, `omarchy.json`, `omarchy-next.json` in `~/.config/herdr-app/layouts/`) after installing and before switching to one. The installer then treats those files as edited and no longer updates them. Deleting the block also stops tab cleanup and the session titles in pane headers. Other calls continue: the usage bar still asks `claude` and `codex` for their limits, and opening recap still asks Claude.
+Naming starts as soon as you switch to `glass-insights`. For tab naming to send nothing from the start, delete the `agent-names-daemon` block from `~/.config/herdr-app/layouts/glass-insights.json` after installing and before switching to it. The installer then treats that file as edited and no longer updates it. Deleting the block also stops tab cleanup and the session titles in pane headers. Other calls continue: the usage bar still asks `claude` and `codex` for their limits, and opening recap still asks Claude.
 
 ## Install
 
@@ -182,12 +182,12 @@ git clone https://github.com/mdiloreto/herdr-glass.git && herdr-glass/scripts/in
 Then switch to the layout:
 
 ```bash
-herdr-app do layout.switch --name glass
+herdr-app do layout.switch --name glass-insights
 ```
 
 On macOS, if `herdr-app` is not on your PATH, use `/Applications/Herdr.app/Contents/MacOS/Herdr`.
 
-`--apply` installs the mods, layouts and themes, builds the pull request helper from source it fetches from `munza/herdr-mods` on GitHub at a pinned commit, and adds keybindings to `keys.json`: a `ctrl-space` prefix (press it twice to send it to the terminal) and a few others. It only adds bindings, keeps yours where they clash, and backs the file up first. It never installs programs, and never overwrites a mod, layout or theme that it did not install or that you edited. A layout file it installed and you deleted stays deleted on later runs and does not count as missing; copy it back from the checkout's `layouts/` to get it again. It lists what is missing or skipped and exits with status 1 while anything is.
+`--apply` installs the mods and the layout, builds the pull request helper from source it fetches from `munza/herdr-mods` on GitHub at a pinned commit, and adds keybindings to `keys.json`: a `ctrl-space` prefix (press it twice to send it to the terminal) and a few others. It only adds bindings, keeps yours where they clash, and backs the file up first. It never installs programs, and never overwrites a mod or layout that it did not install or that you edited. A layout file it installed and you deleted stays deleted on later runs and does not count as missing; copy it back from the checkout's `layouts/` to get it again. It lists what is missing or skipped and exits with status 1 while anything is.
 
 | Option | Effect |
 | --- | --- |
@@ -198,6 +198,23 @@ On macOS, if `herdr-app` is not on your PATH, use `/Applications/Herdr.app/Conte
 | `--apply --link` | Install the mods as symlinks to the checkout |
 
 To update, run `git -C herdr-glass pull`, then `herdr-glass/scripts/install.sh --apply`. [`RECIPE.md`](./RECIPE.md) covers the other options and manual installation.
+
+Releases up to v0.1.20 also shipped the layouts `glass`, `omarchy`, `omarchy-next`, `cockpit`, `herdr-t3` and `workspace`, the themes `omarchy` and `catppuccin`, and more mods. Updating from one of them leaves those in `~/.config/herdr-app`, and the installer does not report them; with `--link`, their mod links point at folders the checkout no longer has. Switch to `glass-insights` first, then delete the ones you do not use. This lists the broken mod links:
+
+```bash
+find -L ~/.config/herdr-app/mods -maxdepth 1 -type l
+```
+
+### Remount the mods after the checkout moves
+
+With `--link`, the installed mods are symlinks into the checkout, and Herdr App does not reload a mod whose files change behind its link. After a `git pull` or a checkout of another tag, run `scripts/install.sh --apply --link`, then switch to Herdr App's own `main` layout and back:
+
+```bash
+herdr-app do layout.switch --name main
+herdr-app do layout.switch --name glass-insights
+```
+
+Switching to the layout already shown does nothing, and the pack ships no second layout to pass through, so use `main`, which ships with Herdr App. Restarting Herdr App also remounts them.
 
 ## Requirements
 
@@ -221,14 +238,14 @@ Herdr App 0.1.16 or later, on Linux or macOS. The installer reports most missing
 
 ## Customize
 
-- **Layouts.** `glass-insights` is `glass` with a shorter sidebar footer. It also mounts the fleet quota bar, `usage-limits-fleet-canary`, in place of `usage-limits`; it shows quotas for every machine Herdr knows.
-- **Themes.** The pack adds `omarchy` and `catppuccin`: `herdr-app do app.theme --name catppuccin`.
-- **Your own copy.** `herdr-app do layout.clone --name glass --as my-glass`, then edit `layouts/my-glass.json` in `~/.config/herdr-app`: colors, gradient, `window_blur`, panel buttons. To keep the layout's own keys, copy the `layout:glass` section of `keys.json` to `layout:my-glass`.
-- **Your own glass values.** `~/.config/herdr-app/glass.local.json` patches the installed `glass` and `glass-insights` layouts on the next `scripts/install.sh --apply`, and wins over the pack. Patches are per node id (`root`, `main`, `panel`): objects merge, `null` deletes.
+- **Layout.** The pack ships one layout, `glass-insights`. It mounts the fleet quota bar, `usage-limits-fleet-canary`, which shows quotas for every machine Herdr knows.
+- **Theme.** `glass-insights` uses Herdr App's built-in `graphite` theme. On Linux the overlay below removes it, so your app theme applies. The pack ships no themes of its own.
+- **Your own copy.** `herdr-app do layout.clone --name glass-insights --as my-glass`, then edit `layouts/my-glass.json` in `~/.config/herdr-app`: colors, gradient, `window_blur`, panel buttons. To keep the layout's own keys, copy the `layout:glass-insights` section of `keys.json` to `layout:my-glass`.
+- **Your own glass values.** `~/.config/herdr-app/glass.local.json` patches the installed `glass-insights` layout on the next `scripts/install.sh --apply`, and wins over the pack. Patches are per node id (`root`, `main`, `panel`): objects merge, `null` deletes.
 
   ```json
   {
-    "glass": {
+    "glass-insights": {
       "root": {
         "background": { "gradient": ["#2b3550b3", "#3a2b45b3"] },
         "colors": { "background": "#0a0c148c" }
@@ -240,15 +257,6 @@ Herdr App 0.1.16 or later, on Linux or macOS. The installer reports most missing
   On Linux [`overlays/linux.json`](./overlays/linux.json) is applied the same way automatically: the pack's layouts hold the values macOS and Windows need, and the overlay restores the more transparent pre-#15 glass.
 - **Hide a block.** `herdr-app do layout.hide --id usage-limits`.
 - **Keys.** [`keys.fragment.json`](./keys.fragment.json) lists every binding the pack adds. It also hands `ctrl-n` to the terminal program, so a `keys.json` that binds `ctrl-n` to the next agent no longer does that while a terminal has focus, and binds `ctrl-left` and `ctrl-right` to cycle the focused agent and its sub-agents. Your own bindings win. On Linux, Herdr App's default `keys.json` already binds both arrow keys in its `terminal` section to move by words, so inside a terminal they keep doing that. Where your `terminal` section does not bind them, the pack adds them there too, and terminal programs no longer get those keys. To cycle from a terminal too, set `ctrl-left` to `tui-prefix.prev-subagent` and `ctrl-right` to `tui-prefix.next-subagent` in the `terminal` section of `keys.json`; programs then no longer get those keys. The GitHub keys `ctrl-space alt-o` and `alt-p` need the Herdr terminal app with its `herdr-github` plugin.
-
-Other layouts in the pack:
-
-| Layout | What it is |
-| --- | --- |
-| `omarchy`, `omarchy-next` | Our opaque layouts. `omarchy` also needs the `fleet-quota` mod, which is not in the pack |
-| `cockpit` | From [quaresc/cockpit](https://github.com/quaresc/cockpit), unchanged. It needs the separate [cockpit program](https://github.com/quaresc/cockpit#install), which the pack neither installs nor checks |
-| `herdr-t3` | From [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3), unchanged |
-| `workspace` | From [tahadx/workspace](https://github.com/tahadx/workspace), unchanged |
 
 ## Develop
 
@@ -267,11 +275,9 @@ Much of this pack is other people's work. [`PROVENANCE.md`](./PROVENANCE.md) rec
 | --- | --- | --- |
 | [stefanoginella/herdr-powertools](https://github.com/stefanoginella/herdr-powertools) | Our `back-and-forward` fork, from [PostHog/herdr](https://github.com/PostHog/herdr) via Herdr Power Tools | [MIT](./mods/back-and-forward/LICENSE) for the mod; [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt) for the upstream repository and its test helper |
 | [munza/herdr-mods](https://github.com/munza/herdr-mods) | `better-alerts`; our forks `better-changes`, `better-files`, `better-tabs`, `branch-pr`, `better-sidebar-rail`, `rail-next` | Apache-2.0 |
-| [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) | The `t3-*` mods, including the Inbox, and the `herdr-t3` layout; parts of `goto`, from its picker | Apache-2.0 |
-| [tahadx/workspace](https://github.com/tahadx/workspace) | `agents-list`, `footer`, `hoverfocus`, `icons`, `shortcuts`, `sidebar-menu`, `terminals-list`, `worktrees`, and the `workspace` layout | MIT |
-| [quaresc/cockpit](https://github.com/quaresc/cockpit) | The `cockpit` mod and layout, which bundle Apache-2.0 and MIT code and ISC [Lucide](https://github.com/lucide-icons/lucide) icons ([notices](./LICENSES/quaresc-cockpit.THIRD_PARTY_NOTICES.md)) | MIT and bundled licenses |
+| [JinJieBeWater/herdr-t3](https://github.com/JinJieBeWater/herdr-t3) | The `t3-inbox` (the Inbox), `t3-new-menu` and `t3-picker` mods; parts of `goto`, from its picker | Apache-2.0 |
 | [linziyanleo/herdr-mods](https://github.com/linziyanleo/herdr-mods) | our fork `preview-plus` ([notices](./mods/preview-plus/THIRD_PARTY.md)) | MIT and bundled licenses |
-| [nozikov/herdr-usage-limits](https://github.com/nozikov/herdr-usage-limits) | `usage-limits`, whose panel icons upstream credits to [Lucide](https://github.com/lucide-icons/lucide) ([notice](./LICENSES/nozikov-herdr-usage-limits.lucide.txt)) | MIT; icons ISC |
+| [nozikov/herdr-usage-limits](https://github.com/nozikov/herdr-usage-limits) | Its `usage-limits`, from which `usage-limits-fleet-canary` derives, with the panel icons upstream credits to [Lucide](https://github.com/lucide-icons/lucide) ([notice](./LICENSES/nozikov-herdr-usage-limits.lucide.txt)) | MIT; icons ISC |
 | [mdiloreto/usage-insights](https://github.com/mdiloreto/usage-insights), a fork of [harshcurious/usage-insights](https://github.com/harshcurious/usage-insights) | `insights`, `usage-limits-fleet-canary` (derived from `nozikov/herdr-usage-limits`, MIT) | MIT |
 | [dougcunha/herdr-mods](https://github.com/dougcunha/herdr-mods) | Our fork `ci-dash`, which bundles the ISC `yaml` library ([notice](./mods/ci-dash/yaml.LICENSE)) | MIT and ISC |
 | [l4ci/herdr-mods](https://github.com/l4ci/herdr-mods) | `vitals`, whose panel design and macOS parsers come from [ozcberkay/herdr-coban](https://github.com/ozcberkay/herdr-coban) ([notice](./mods/vitals/NOTICE)) | Apache-2.0 |
@@ -279,7 +285,7 @@ Much of this pack is other people's work. [`PROVENANCE.md`](./PROVENANCE.md) rec
 | [mrolafsson/herdr-recap](https://github.com/mrolafsson/herdr-recap) | `recap` | MIT |
 | [herunan/herdr-over9k](https://github.com/herunan/herdr-over9k) | Our fork `over9k-prompts` (Timeline) | MIT |
 | [ohneda/herdr-markdown-browser](https://github.com/ohneda/herdr-markdown-browser) | Our fork `markdown-browser` | MIT |
-| [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) | Our forks `space-folders`, `space-folders-next`; the search scorer, match highlighting and status marks in `goto`, from its command palette and agents list; parts of `tui-goto` and `tui-spaces`, from its picker | Apache-2.0 |
+| [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) | Our fork `space-folders-next`; the search scorer, match highlighting and status marks in `goto`, from its command palette and agents list; parts of `tui-goto` and `tui-spaces`, from its picker | Apache-2.0 |
 | [Lucide](https://github.com/lucide-icons/lucide) | Icons in `goto` ([notice](./LICENSES/nozikov-herdr-usage-limits.lucide.txt)) | ISC; MIT for the Feather-derived ones |
 
 ## License

@@ -86,6 +86,7 @@ function currentMeasurements(value, reason, now) {
 
 function sourceName(provider, source) {
   if (provider === "agy" && source === "host") return "agy CLI";
+  if (provider === "opencode-go" && source === "host") return "OpenCode server";
   return currentSources.get(source) ?? (source === "history" ? "Dated history" : null);
 }
 

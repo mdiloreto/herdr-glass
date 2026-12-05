@@ -40,6 +40,7 @@ export default {
   id: "opencode-go",
   name: "OpenCode Go",
   icon: "icons/opencode.svg",
+  optional: true,
   oneColorGlyph: true,
   helper: "helpers/opencode-go-limits.sh",
   parse,

@@ -265,6 +265,8 @@ export function extractAnchor(text) {
 export function formatTabName(raw, role = null) {
   if (typeof raw !== "string") return "";
   let text = sanitize(raw).replace(/^(?:[◈↳·]\s*)+/, "").trim();
+  // herdr-spawn names lane sessions lane-<name>, and namers copy that word; the glyph already says it.
+  if (role === "driver" || role === "unit") text = text.replace(/^lane(?:\s*[:-]\s*|\s+)(?=\S)/i, "");
   text = text.replace(/\bpr\s*#?\s*(\d+)\b/gi, "PR#$1").replace(/\b([a-z]{2,6})-(\d+)\b/gi, (_, p, n) => `${p.toUpperCase()}-${n}`);
   const title = text.split(/\s+/).map((word) => word.split("-").map((part) => {
     if (!part) return part;

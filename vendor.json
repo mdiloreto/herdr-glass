@@ -44,7 +44,7 @@
   },
   {
     "repo": "mdiloreto/herdr-agent-names",
-    "commit": "40780f4745a387213083abe8d09d2cead1189afe",
+    "commit": "8aa44784b8908c5d0dce8f68f2b5f2ddaef5919c",
     "license": "MIT",
     "paths": {
       "mods/agent-names": "mods/agent-names"

@@ -6,9 +6,10 @@ import { G, card, cardHeader, fieldLabel, mutedText } from "./ui.js";
 const PROVIDERS = new Map([
   ["codex", { label: "Codex", icon: "mods/insights/logos/openai.svg" }],
   ["claude", { label: "Claude", icon: "mods/insights/logos/anthropic.svg" }],
-  // Herdr ships these two logos itself, so they are not bundled in mods/insights/logos.
+  // Herdr ships these logos itself, so they are not bundled in mods/insights/logos.
   ["copilot", { label: "Copilot", icon: "icons/copilot.svg" }],
   ["agy", { label: "Antigravity", icon: "icons/antigravity.svg" }],
+  ["opencode-go", { label: "OpenCode Go", icon: "icons/opencode.svg" }],
 ]);
 const LOGO_SIZE = 12;
 const METER_WIDTH = 64;

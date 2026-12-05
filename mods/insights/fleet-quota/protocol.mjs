@@ -4,7 +4,7 @@ import { createHash } from "crypto";
 // WIRE_VERSION is the helper reply version, so a helper and viewer of different eras fail closed.
 export const VERSION = 1;
 export const WIRE_VERSION = 2;
-export const PROVIDERS = Object.freeze(["codex", "claude", "copilot", "agy"]);
+export const PROVIDERS = Object.freeze(["codex", "claude", "copilot", "agy", "opencode-go"]);
 const LOCAL_PROVIDERS = PROVIDERS.slice(0, 2);
 export const STALE_SECONDS = 900;
 export const HISTORY_SECONDS = 14 * 86_400;
@@ -19,6 +19,7 @@ const PLANS = {
   claude: new Set(["free", "pro", "max", "team", "enterprise"]),
   copilot: new Set(["free", "pro", "pro+", "business", "enterprise"]),
   agy: new Set(["free", "pro", "ultra"]),
+  "opencode-go": new Set(),
 };
 const SCOPES = new Set(["Opus", "Sonnet", "Haiku", "Fable", "Cowork"]);
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
@@ -111,6 +112,7 @@ function windowLabels(provider, id, duration) {
   if (provider === "copilot") return id === "monthly" && duration === null ? ["mo", "Monthly"] : null;
   if (id === "session" && duration === 18_000) return ["5h", "5-hour"];
   if (id === "weekly_all" && duration === WEEK) return ["wk", "Weekly"];
+  if (provider === "opencode-go") return id === "monthly" && duration === null ? ["mo", "Monthly"] : null;
   if (provider === "agy") {
     if (id === "3p_session" && duration === 18_000) return ["C+G 5h", "Claude and GPT · 5-hour"];
     return id === "3p_weekly" && duration === WEEK ? ["C+G wk", "Claude and GPT · Weekly"] : null;

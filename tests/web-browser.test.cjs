@@ -286,7 +286,7 @@ test("clicking a loopback port splits a terminal browser beside the focused term
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:47811/"],
+      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:47811/"],
     },
   }]);
 });
@@ -334,7 +334,7 @@ test("URL box normalizes a port and rejects text", async () => {
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:3000/"],
+      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:3000/"],
     },
   }]);
 
@@ -374,7 +374,7 @@ test("an existing terminal-browser in the tab gets a new tab, not a split", asyn
       { address: "term-1", foreground: { name: "zsh", pid: 1 } },
       {
         address: "term-2",
-        argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:3000/"],
+        argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:3000/"],
         pid: 4242,
         foreground: { name: "pixel", argv: ["/home/test/.local/share/terminal-browser/pixel"], pid: 4243 },
       },
@@ -475,7 +475,7 @@ test("handleLink passes files and unknown panes and handles loopback URLs", asyn
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://127.0.0.1:47811/"],
+      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://127.0.0.1:47811/"],
     },
   }]);
 });
@@ -516,7 +516,7 @@ test("handleLink uses a future arm to open a public URL in terminal-browser", as
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "https://example.com/"],
+      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "https://example.com/"],
     },
   }]);
   assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
@@ -813,4 +813,20 @@ test("an armed Windows link gives PowerShell an encoded literal and runs locally
   assert.deepEqual(call.opts, { timeout: 5000 });
   const literal = call.args.at(-1).match(/^Start-Process -FilePath \(\[uri\]::UnescapeDataString\('([A-Za-z0-9%_.~!*()-]+)'\)\)$/)[1];
   assert.equal(decodeURIComponent(literal), url);
+});
+
+test("reuse still matches a legacy env -u TERM_PROGRAM browser pane", async () => {
+  const state = install({
+    panes: [{ pane: "pane-term", tab: "tab-1", terminal: "term-1", focused: true }, { pane: "pane-browser", tab: "tab-1", terminal: "term-2" }],
+    terminals: [{ address: "term-1", foreground: { name: "zsh", pid: 1 } }, { address: "term-2", argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "open", "http://localhost:3000/"], pid: 4242, foreground: { name: "pixel", pid: 4243 } }],
+    execHandler: async (cmd, args) => cmd === "ps" ? { code: 0, stdout: "ttys027\n", stderr: "" }
+      : cmd === "env" && args.includes("ls") ? { code: 0, stdout: JSON.stringify({ browsers: [{ key: "b1", tty: "/dev/ttys027" }] }), stderr: "" }
+      : cmd === "env" && args.includes("action") ? { code: 0, stdout: "{}", stderr: "" } : null,
+  });
+  const mod = new Mod(), cx = makeCx();
+  mod.init({}, cx);
+  mod.url.set_value("http://localhost:4000/");
+  mod.url.emit("submit", cx);
+  await cx.pending.at(-1);
+  assert.deepEqual(state.runs, [{ action: "pane.focus", payload: { pane: "pane-browser" } }]);
 });

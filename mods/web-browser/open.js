@@ -60,11 +60,19 @@ const basename = (command) => typeof command === "string" ? command.split("/").a
 
 function browserPids(term) {
   const foreground = term?.foreground;
-  const [command, unset, variable, binary, action] = term?.argv ?? [];
+  const argv = term?.argv ?? [];
   // The wrapper execs Electron, whose foreground name and argv can both say "pixel".
-  const wrapper = basename(command) === "env" && unset === "-u" && variable === "TERM_PROGRAM" &&
-    basename(binary) === "terminal-browser" && action === "open";
-  if (!wrapper && basename(command) !== "terminal-browser" && basename(foreground?.argv?.[0]) !== "terminal-browser" &&
+  let wrapper = false;
+  if (basename(argv[0]) === "env") {
+    let i = 1;
+    while (i < argv.length) {
+      if (argv[i] === "-u") { i += 2; continue; }
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i] ?? "")) { i += 1; continue; }
+      break;
+    }
+    wrapper = basename(argv[i]) === "terminal-browser" && argv[i + 1] === "open";
+  }
+  if (!wrapper && basename(argv[0]) !== "terminal-browser" && basename(foreground?.argv?.[0]) !== "terminal-browser" &&
       !/^terminal-browse(?:r)?$/.test(foreground?.name ?? "")) return [];
   return [...new Set([foreground?.pid, term?.pid])].filter((pid) => Number.isInteger(pid) && pid > 0);
 }
@@ -171,10 +179,12 @@ export async function openUrl({ url, machine = null, mode = "terminal", cx, curr
 
   try {
     // run queues pane creation. Herdr reports a launch failure or an early child exit.
+    // Skip terminal-browser's Kitty graphics probe: Herdr supports Kitty graphics, and the
+    // probe can race pane attach (especially over SSH), causing herdr-core to answer DA1 alone.
     run("pane.split", {
       direction: "right",
       pane: original.pane,
-      argv: ["env", "-u", "TERM_PROGRAM", browser, "open", target],
+      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", browser, "open", target],
     });
   } catch (e) {
     notify({ title: "Can't open the web pane", body: String(e?.message ?? e), level: "error" });

@@ -42,7 +42,7 @@ Lists the repository's Markdown files (outside a repository, those up to three f
 
 Web lists listening ports on the active space's machine. Enter a URL or port and choose **Terminal** to open [terminal-browser](https://terminal-browser.sh) beside your agent on that machine, or **Laptop** to open your laptop's default browser. Enter also opens the URL in Terminal.
 
-Ctrl/Cmd-clicked localhost links open in Terminal by default; other URLs use Herdr's usual opener. Press **Ctrl+Space** then **u** for Terminal or **Shift+U** for Laptop before clicking a link to choose its destination once within 30 seconds. With Web visible, **Ctrl+Space** then **Ctrl+U** opens the URL field in Laptop.
+Ctrl/Cmd-clicked links open in Terminal by default. Press **Cmd+Shift+U** (**Ctrl+Shift+U**) or **Ctrl+Space** then **Shift+U** before clicking a link to open it on Laptop once within 30 seconds; **Ctrl+Space** then **u** arms Terminal. With Web visible, **Ctrl+Space** then **Ctrl+U** opens the URL field in Laptop.
 
 From a remote space, Laptop can open URLs your laptop can reach. For a remote loopback server, forward its port first (for example, `ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 <ssh-host>`), then open `http://localhost:5173/` from the Web panel in a local space. A server bound to an address your laptop can reach can also be opened by that address.
 

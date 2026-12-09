@@ -130,8 +130,7 @@ export default class WebBrowser extends View {
             try {
               if (c === "arm" || c === "arm-terminal" || c === "arm-laptop") {
                 const until = Date.now() + ARM_DURATION_MS;
-                // Terminal is the default destination, so plain "arm" picks the other one.
-                const laptop = c !== "arm-terminal";
+                const laptop = c === "arm-laptop";
                 setShared(ARMED_KEY, laptop ? { mode: "laptop", until } : until);
                 expireArm(cx, until, ARM_DURATION_MS);
                 notify({ title: "Web", body: `Next link opens on ${laptop ? "Laptop" : "Terminal"} (30s)`, level: "info" });

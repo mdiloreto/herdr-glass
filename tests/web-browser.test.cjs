@@ -495,31 +495,13 @@ async function settle() {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-test("handleLink opens a public URL in Terminal when unarmed", async () => {
+test("handleLink passes a public URL with no arm and runs nothing", async () => {
   const state = install();
   assert.equal(await handleLink({
     link: { kind: "url", raw: "https://example.com/" },
     source: { pane: "pane-term", machine: null, tab: "tab-1" },
-  }), "handled");
-  assert.deepEqual(state.runs, [{
-    action: "pane.split",
-    payload: {
-      direction: "right",
-      pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "https://example.com/"],
-    },
-  }]);
-  assert.deepEqual(state.setSharedCalls, []);
-});
-
-test("handleLink passes a public URL whose source pane is unknown", async () => {
-  const state = install();
-  assert.equal(await handleLink({
-    link: { kind: "url", raw: "https://example.com/" },
-    source: { pane: "gone", machine: null, tab: "tab-1" },
   }), "pass");
   assert.deepEqual(state.runs, []);
-  assert.deepEqual(state.execCalls, []);
 });
 
 test("handleLink uses a future arm to open a public URL in terminal-browser", async () => {
@@ -540,24 +522,12 @@ test("handleLink uses a future arm to open a public URL in terminal-browser", as
   assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
 });
 
-test("hosts that only look like loopback open on Laptop from a remote machine", async () => {
-  const state = install({
-    shared: { "web-browser.armed-until": { mode: "laptop", until: Date.now() + 10000 } },
-    execHandler: async (cmd) => (cmd === "xdg-open" ? { code: 0, stdout: "", stderr: "" } : null),
-  });
+test("handleLink passes hosts that only look like loopback when unarmed", async () => {
+  const state = install();
   for (const raw of ["http://localhost.evil.com/", "http://localhost@evil.com/", "http://127.0.0.1.evil.com/"]) {
-    state.shared["web-browser.armed-until"] = { mode: "laptop", until: Date.now() + 10000 };
-    assert.equal(await handleLink({
-      link: { kind: "url", raw },
-      source: { pane: null, terminal: "term-1", machine: "linux", tab: "tab-1" },
-    }), "handled", raw);
+    assert.equal(await handleLink({ link: { kind: "url", raw }, source: { pane: "pane-term", machine: null, tab: "tab-1" } }), "pass", raw);
   }
-  assert.deepEqual(state.execCalls.map((call) => [call.cmd, ...call.args]), [
-    ["xdg-open", "http://localhost.evil.com/"],
-    ["xdg-open", "http://localhost@evil.com/"],
-    ["xdg-open", "http://127.0.0.1.evil.com/"],
-  ]);
-  assert.deepEqual(state.notifications, []);
+  assert.deepEqual(state.runs, []);
 });
 
 test("a loopback click while armed uses the arm up", async () => {
@@ -569,14 +539,13 @@ test("a loopback click while armed uses the arm up", async () => {
   assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
 });
 
-test("handleLink treats an expired arm as the default and leaves it alone", async () => {
+test("handleLink passes a public URL when the arm is in the past", async () => {
   const state = install({ shared: () => Date.now() - 1000 });
   assert.equal(await handleLink({
     link: { kind: "url", raw: "https://example.com/" },
     source: { pane: "pane-term", machine: null, tab: "tab-1" },
-  }), "handled");
-  assert.deepEqual(state.runs.map((run) => run.action), ["pane.split"]);
-  assert.deepEqual(state.setSharedCalls, []);
+  }), "pass");
+  assert.deepEqual(state.runs, []);
 });
 
 test("daemon arms the next link, notifies once, renders its element, and runs no exec", async () => {
@@ -591,9 +560,8 @@ test("daemon arms the next link, notifies once, renders its element, and runs no
   const tree = mod.render(cx);
 
   const armed = state.shared["web-browser.armed-until"];
-  assert.equal(armed?.mode, "laptop");
-  assert.ok(armed.until > Date.now(), "arm is in the future");
-  assert.ok(armed.until <= Date.now() + 30001, "arm is about 30s ahead");
+  assert.ok(typeof armed === "number" && armed > Date.now(), "arm is in the future");
+  assert.ok(armed <= Date.now() + 30001, "arm is about 30s ahead");
   assert.equal(state.notifications.length, 1);
   assert.equal(state.notifications[0].title, "Web");
   assert.equal(state.notifications[0].level, "info");
@@ -689,8 +657,7 @@ test("the daemon owns arm commands, and Laptop arm is visible, one-shot and expi
   const source = { pane: "pane-term", machine: null, tab: "tab-1" };
   assert.equal(await handleLink({ link: { kind: "url", raw: "https://example.com/" }, source }), "handled");
   assert.ok(!byId(view.render(viewCx), "web-armed"));
-  assert.equal(await handleLink({ link: { kind: "url", raw: "https://example.com/" }, source }), "handled");
-  assert.deepEqual(state.runs.map((run) => run.action), ["pane.split"], "the spent arm falls back to Terminal");
+  assert.equal(await handleLink({ link: { kind: "url", raw: "https://example.com/" }, source }), "pass");
   assert.deepEqual(state.execCalls.find((call) => call.cmd === "xdg-open"), {
     cmd: "xdg-open", args: ["https://example.com/"], opts: { timeout: 5000 },
   });

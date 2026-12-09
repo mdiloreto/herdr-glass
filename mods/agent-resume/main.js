@@ -6,15 +6,18 @@
 // on purpose. This remembers each terminal's shell pid while Claude runs in
 // it: the same labels on a shell with a new pid mean the terminal was lost.
 // Memory outlives terminals the core doesn't list for a moment, a session
-// already running elsewhere is never resumed, and each loss is tried once.
-// Every lost session is resumed, a few seconds apart. Only this machine's
-// terminals. Runs as a zero-size block in the layout.
+// already running in another terminal on this machine is never resumed, and
+// each loss is tried once: it is marked only after its send was attempted, so
+// a reload before then retries it. Every lost session is resumed, a few
+// seconds apart, after checking again that the terminal is still that shell.
+// Only this machine's terminals. Runs as a zero-size block in the layout.
 import { View, div } from "gpui-kit";
-import { terminals, shared, setShared, hc, notify } from "herdr";
+import { terminals, shared, setShared, hc, notify, checking } from "herdr";
 
 const SEEN = "agent-resume.seen";
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+const CONTROL = /[\x00-\x1f\x7f]/;
 const GAP_MS = 3000;
 
 const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
@@ -44,7 +47,45 @@ export default class AgentResume extends View {
     });
   }
 
+  // Sessions queued or being sent by this instance.
+  pending = new Set();
+
+  markSeen(address, session, pid) {
+    setShared(SEEN, { ...(shared(SEEN) ?? {}), [address]: { session, pid } });
+  }
+
+  resume(t, session, line) {
+    return async () => {
+      const cur = terminals().find((c) => c.address === t.address);
+      const lost =
+        cur?.state === "live" &&
+        cur.program?.shell &&
+        cur.pid === t.pid &&
+        cur.labels?.["claude.session"] === session &&
+        !terminals().some(
+          (c) => !c.address.includes("/") && c.state === "live" && c.program?.agent && c.labels?.["claude.session"] === session,
+        );
+      if (!lost) {
+        this.pending.delete(session);
+        return;
+      }
+      // Not awaited: hc send waits on an unfinished draft and has no timeout.
+      hc(["send", t.address, line])
+        .catch((e) => ({ code: 1, stderr: String(e) }))
+        .then((result) => {
+          this.markSeen(t.address, session, t.pid);
+          this.pending.delete(session);
+          notify(
+            result.code === 0
+              ? { title: "Resumed Claude", body: t.labels["claude.title"] || session, level: "info" }
+              : { title: `Couldn't resume Claude in ${t.address}`, body: result.stderr, level: "error" },
+          );
+        });
+    };
+  }
+
   render(cx) {
+    if (checking()) return div().id("agent-resume").size(0);
     const all = terminals().filter((t) => !t.address.includes("/"));
     if (!all.length) return div().id("agent-resume").size(0);
     const seen = shared(SEEN) ?? {};
@@ -57,7 +98,11 @@ export default class AgentResume extends View {
     for (const t of all) {
       const session = t.labels?.["claude.session"];
       const before = seen[t.address];
-      if (t.state !== "live" || !session) continue;
+      if (t.state !== "live") {
+        if (before) next[t.address] = before;
+        continue;
+      }
+      if (!session) continue;
       if (!t.pid || !t.foreground || !t.program?.shell) {
         if (t.program?.agent && t.pid) next[t.address] = { session, pid: t.pid };
         else if (before) next[t.address] = before;
@@ -65,19 +110,13 @@ export default class AgentResume extends View {
       }
       if (before) next[t.address] = before;
       if (!before || before.session !== session || before.pid === t.pid) continue;
-      if (!SESSION_ID.test(session) || running.has(session)) continue;
-      running.add(session);
-      next[t.address] = { session, pid: t.pid };
+      if (!SESSION_ID.test(session) || running.has(session) || this.pending.has(session)) continue;
       const dir = t.labels["claude.dir"];
+      // Control characters in the folder would run as typed input in the shell.
+      if (dir && CONTROL.test(dir)) continue;
       const line = `${dir ? `cd ${quote(dir)} && ` : ""}\${HERDR_CLAUDE_BIN:-claude} --resume ${session}`;
-      this.enqueue(cx, async () => {
-        const result = await hc(["send", t.address, line]);
-        notify(
-          result.code === 0
-            ? { title: "Resumed Claude", body: t.labels["claude.title"] || session, level: "info" }
-            : { title: `Couldn't resume Claude in ${t.address}`, body: result.stderr, level: "error" },
-        );
-      });
+      this.pending.add(session);
+      this.enqueue(cx, this.resume(t, session, line));
     }
     if (JSON.stringify(seen) !== JSON.stringify(next)) setShared(SEEN, next);
     return div().id("agent-resume").size(0);

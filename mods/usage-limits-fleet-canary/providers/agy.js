@@ -93,6 +93,8 @@ export default {
   name: "Antigravity",
   icon: "icons/antigravity.svg",
   optional: true,
+  // Windows that stay in the details panel and Insights but never take bar width.
+  offBar: ["3p_session", "3p_weekly"],
   helper: "helpers/agy-usage.sh",
   // The helper decides whether a run of agy is due, and one run may take most of its deadline.
   everyS: 60,

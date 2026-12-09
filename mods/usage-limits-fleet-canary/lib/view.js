@@ -171,11 +171,13 @@ function barReading(report, lastGood) {
   return { mark: null, source: report };
 }
 
+export const isOffBar = (p, w) => p?.offBar?.includes(w.id) === true;
+
 function limitsBarGroup(p, st, now, prefs) {
   if (!isShown(prefs, p.id) || st?.installed === false) return null;
   const { mark, source } = barReading(st?.report ?? null, st?.lastGood ?? null);
   const segments = (source?.windows ?? [])
-    .filter((w) => isShown(prefs, p.id, w.id))
+    .filter((w) => isShown(prefs, p.id, w.id) && !isOffBar(p, w))
     .map((w) => segmentView(w, now, prefs.showResetTime));
   const dim = mark === FAILED_MARK || (source != null && isStale(source, now));
   return { providerId: p.id, name: p.name, mark, dim, segments };

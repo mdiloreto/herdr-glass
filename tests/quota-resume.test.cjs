@@ -982,6 +982,21 @@ test("layouts: mount quota-resume-daemon only in layouts that also mount insight
     };
     visit(data);
     assert.ok(found, `${name}: did not find quota-resume-daemon`);
+
+    const agentResume = [];
+    const find = (node) => {
+      if (!node || typeof node !== "object") return;
+      if (node.id === "agent-resume-daemon") agentResume.push(node);
+      Object.values(node).forEach(find);
+    };
+    find(data);
+    assert.equal(agentResume.length, 1, `${name}: must mount agent-resume-daemon once`);
+    assert.equal(agentResume[0].type, "block", `${name}: agent-resume-daemon type`);
+    assert.equal(agentResume[0].content?.mod, "agent-resume", `${name}: agent-resume-daemon mod`);
+    assert.deepEqual(agentResume[0].size, { px: 0 }, `${name}: agent-resume-daemon size`);
+    for (const f of ["mod.json", "main.js"]) {
+      assert.ok(fs.existsSync(path.join(root, "mods", "agent-resume", f)), `mods/agent-resume/${f} must exist`);
+    }
   }
 });
 

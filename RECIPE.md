@@ -11,7 +11,7 @@ This repository packages the `glass-insights` Herdr App layout and all the mods 
 ## Contents
 
 - `layouts/`
-  - `glass-insights.json` — translucent layout with sidebar rail, T3 inbox stack, right panel (`better-files`, `better-changes`, `markdown-browser`, `web-browser`, `branch-pr`, `ci-dash`, `over9k-prompts`, `vitals`, `lanes-board`), an Insights tab (`insights`), `usage-limits-fleet-canary` bar, and background daemons (`tui-prefix`, `agent-names`, `quota-resume` — off by default and toggled in the Insights tab, `fleet-resources`, `goto`).
+  - `glass-insights.json` — translucent layout with sidebar rail, T3 inbox stack, right panel (`better-files`, `better-changes`, `markdown-browser`, `web-browser`, `branch-pr`, `ci-dash`, `over9k-prompts`, `vitals`, `lanes-board`), an Insights tab (`insights`), `usage-limits-fleet-canary` bar, and background daemons (`tui-prefix`, `agent-names`, `agent-resume`, `quota-resume` — off by default and toggled in the Insights tab, `fleet-resources`, `goto`).
 - `mods/` — every mod the layout uses: original mods, forks, and third-party mods shipped unchanged (see `PROVENANCE.md`). The third-party content is copied by `scripts/vendor.mjs` from the commits in `vendor.json`.
 - `requirements.json` — the programs the mods run, with install hints, plus the pinned `branch-pr` helper. `scripts/install.sh` reads it.
 - `scripts/install.sh` — installs the pack into the Herdr App home (see Installation).

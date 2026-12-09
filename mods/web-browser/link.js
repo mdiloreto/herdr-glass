@@ -1,4 +1,4 @@
-// Cmd/Ctrl-clicks follow the one-shot destination, or the default loopback rule.
+// Cmd/Ctrl-clicks follow the one-shot destination, or open in Terminal by default.
 import { setShared } from "herdr";
 import { activeArm, isLoopback, normalizeUrl, openUrl, sourcePane, ARMED_KEY } from "./open.js";
 
@@ -8,7 +8,6 @@ export async function handleLink({ link, source }) {
   if (!source || !url || (source.machine !== null && (typeof source.machine !== "string" || !source.machine))) return "pass";
   const arm = activeArm();
   const loopback = isLoopback(url);
-  if (!arm && !loopback) return "pass";
   const hasPane = Boolean(sourcePane(source));
   const layoutTerminal = source.pane === null && typeof source.terminal === "string" && Boolean(source.terminal);
   const usesArm = arm && (hasPane || (arm.mode === "laptop" && layoutTerminal));

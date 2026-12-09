@@ -51,8 +51,8 @@ const text = (value) => typeof value === "string" && /^[^\p{C}]{1,80}$/u.test(va
 const safePlans = new Set(["free", "pro", "pro+", "plus", "max", "team", "business", "enterprise", "edu", "ultra"]);
 const currentSources = new Map([["cli", "CLI"], ["host", "Omarchy collector"]]);
 const nonPlan = new Map([
-  ["frontier_credit", { kind: "credit", label: "Frontier credit" }],
-  ["monthly_spend_limit", { kind: "spend", label: "Monthly usage credits" }],
+  ["frontier_credit", { kind: "credit", label: "Frontier credit", short: "cr" }],
+  ["monthly_spend_limit", { kind: "spend", label: "Monthly usage credits", short: "usd" }],
 ]);
 const windows = (value) => (Array.isArray(value) ? value : []).filter((w) =>
   text(w?.id) && !nonPlan.has(w.id) && (w.kind == null || w.kind === "plan") && text(w.short) && text(w.long)
@@ -80,7 +80,7 @@ function currentMeasurements(value, reason, now) {
     if (!type || (w.kind != null && w.kind !== type.kind) || !Number.isInteger(w.percent) || w.percent < 0 || w.percent > 100) return [];
     const { percent, resetsAt } = w;
     if (resetsAt == null ? type.kind === "credit" : !Number.isSafeInteger(resetsAt) || resetsAt <= now) return [];
-    return [{ ...type, percent, resetsAt, observedAt, money: observedMoney(w.money) }];
+    return [{ ...type, id: w.id, percent, resetsAt, observedAt, money: observedMoney(w.money) }];
   });
 }
 
@@ -117,9 +117,14 @@ function projectMachine(machine, now) {
     const current = !providerGate && currentStatuses.has(status) && currentSources.has(item.current?.source) ? reading(provider, item.current, now) : null;
     const history = registered ? reading(provider, item.history, now) : null;
     const measurements = provider === "claude" && current ? currentMeasurements(item.current, reason, now) : [];
-    const unavailable = measurements.length ? "No current plan reading"
-      : providerGate ?? refreshReasons.get(reason) ?? reasons.get(status) ?? "No current reading";
-    const report = current?.windows.length ? current : errorReport("coordinator", unavailable, now);
+    const unavailable = providerGate ?? refreshReasons.get(reason) ?? reasons.get(status) ?? "No current reading";
+    // A login with no plan windows shows its credit and spend in their place, without the amounts
+    // the details already list.
+    const shown = current && !current.windows.length && measurements.length
+      ? { ...current, windows: measurements.map(({ id, short, label, percent, resetsAt }) =>
+        ({ id, short, long: label, percent, resetsAt, durationSec: null })) }
+      : current;
+    const report = shown?.windows.length ? shown : errorReport("coordinator", unavailable, now);
     states[provider] = { report, lastGood: current ?? history, historyDetail: history,
       ...(measurements.length ? { measurements } : {}) };
     refreshable[provider] = !providerGate && item.refreshable === true;

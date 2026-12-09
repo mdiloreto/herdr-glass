@@ -27,7 +27,7 @@
   },
   {
     "repo": "mdiloreto/usage-insights",
-    "commit": "dc27c44f2f36e8737f083e9d70e5d2ebe299ad31",
+    "commit": "1ede2266d5658906fa49bff79a8b89115b42e44d",
     "license": "MIT",
     "paths": {
       "mods/insights": "mods/insights",

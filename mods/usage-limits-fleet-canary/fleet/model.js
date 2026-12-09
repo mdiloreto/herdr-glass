@@ -1,7 +1,7 @@
 import { ago } from "../lib/format.js";
 import { effectivePrefs, isShown } from "../lib/prefs.js";
 import { errorReport } from "../lib/report.js";
-import { DENSITY, NO_READING, barModel, cardModel, groupWidth, isStale, pillWidth, sessionNumbersWidth, tightest } from "../lib/view.js";
+import { DENSITY, NO_READING, barModel, cardModel, groupWidth, isOffBar, isStale, pillWidth, sessionNumbersWidth, tightest } from "../lib/view.js";
 import { PROVIDERS, REMOTE_PROVIDERS } from "../providers/index.js";
 import { THIS_COMPUTER, chipText } from "./identity.js";
 import { resourcePills } from "./resources.js";
@@ -28,8 +28,9 @@ function currentWindows(state, now) {
 function compactGroups(states, providers, prefs, now) {
   return barModel(states, prefs, now, providers).groups.map((group) => {
     if (group.spend != null) return group;
+    const provider = providers.find((p) => p.id === group.providerId);
     const windows = currentWindows(states[group.providerId], now)
-      .filter((w) => isShown(prefs, group.providerId, w.id) && (!isFable(w) || fableEnabled(prefs)));
+      .filter((w) => isShown(prefs, group.providerId, w.id) && !isOffBar(provider, w) && (!isFable(w) || fableEnabled(prefs)));
     const best = tightest(windows, now);
     const segments = best ? group.segments.filter((s) => s.expired ? !isFable(s) : windows.some((w) => w.id === s.id)) : [];
     return { ...group, mark: segments.length ? null : NO_READING, segments, tight: segments.find((s) => s.id === best?.id) };
@@ -73,6 +74,7 @@ function remoteStates(machine, now, prefs, providers) {
   }));
 }
 
+const isAgyProvider = (p) => p.id === "agy";
 const isAgy = (group) => group.providerId === "agy";
 
 // What one machine's Antigravity can offer the bar, or null where it never had a reading. A reading is
@@ -133,8 +135,9 @@ export function fleetModels(projection, prefs, selection, localSource, identity 
   const groups = mode === "combined"
     ? [local, selected ? groupFor(selected) : { label: choices.length ? "Choose remote" : "No remote available", groups: [] }]
     : [activeRemote ? groupFor(activeRemote) : activeMachine === null ? local : { label: "Active machine unknown", groups: [] }];
-  // This computer's is judged on every window, so hiding them does not bring another machine's onto the bar.
-  const currentHere = currentWindows(states.agy, localSource.now).length > 0;
+  // This computer's is judged on every window it can show, so hiding them does not bring another machine's onto the bar.
+  const agyProvider = providers.find(isAgyProvider);
+  const currentHere = currentWindows(states.agy, localSource.now).some((w) => !isOffBar(agyProvider, w));
   const agyReadings = [agyReading(local, states.agy, currentHere),
     ...remotes.map((host) => agyReading(host, host.machine.states?.agy))];
   const bar = isShown(prefs, "agy") ? withLentAgy(groups, agyReadings.filter(Boolean)) : groups;

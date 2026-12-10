@@ -28,7 +28,7 @@ function rawOf(node) {
 
 // Minimal GPUI chainable node stub that records ids and children so tests can inspect
 // rendered rows and count host calls without launching Herdr App.
-// border_color(v) is recorded as node.border, opacity(v) as node.opacity,
+// border_color(v) is recorded as node.borderColor, opacity(v) as node.opacityVal,
 // text_color(v) as node.textColor.
 function makeEl(kind = "div") {
   const node = { kind, idVal: null, text: [], kids: [] };
@@ -49,8 +49,8 @@ function makeEl(kind = "div") {
         return proxy;
       };
       if (prop === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
-      if (prop === "border_color") return (v) => { target.border = v; return proxy; };
-      if (prop === "opacity") return (v) => { target.opacity = v; return proxy; };
+      if (prop === "border_color") return (v) => { target.borderColor = v; return proxy; };
+      if (prop === "opacity") return (v) => { target.opacityVal = v; return proxy; };
       if (prop === "text_color") return (v) => { target.textColor = v; return proxy; };
       return () => proxy;
     },
@@ -98,9 +98,15 @@ function findNodeById(root, id) {
 function collectBorderNodes(node, out = []) {
   if (!node || typeof node !== "object") return out;
   const n = rawOf(node) ?? node;
-  if (n.border !== undefined) out.push(n);
+  if (n.borderColor !== undefined) out.push(n);
   for (const child of n.kids ?? []) collectBorderNodes(child, out);
   return out;
+}
+
+// True when no node anywhere in the subtree has an opacity set.
+function noOpacity(node) {
+  const n = rawOf(node) ?? node;
+  return n.opacityVal === undefined && (n.kids ?? []).every(noOpacity);
 }
 
 async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set() }) {
@@ -171,7 +177,7 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     notify: () => {},
   };
   view.init(null, cx);
-  view.drafts = { has: (a) => drafts.has(a.address), refresh: async () => {}, close() {} };
+  if (showDrafts) view.drafts = { has: (a) => drafts.has(a.address), refresh: async () => {}, close() {} };
   return {
     view,
     cx,
@@ -278,9 +284,9 @@ test("kept done sub-agent keeps its done status on the rail: ring is theme.done 
   const row = findNodeById(tree, "rail-sub-t2");
   assert.ok(row, "rail sub row for t2 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.border === THEME.done),
-    `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.border).join(",")}`);
-  assert.ok(borders.every((n) => n.opacity === undefined),
+  assert.ok(borders.some((n) => n.borderColor === THEME.done),
+    `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(noOpacity(row),
     "the t2 tile circle must not be dimmed");
 });
 
@@ -294,8 +300,8 @@ test("paneless done sub-agent keeps the old mapping: its rail ring is the idle g
   const row = findNodeById(tree, "rail-sub-t5");
   assert.ok(row, "rail sub row for t5 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.border === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t5 row, got ${borders.map((n) => n.border).join(",")}`);
+  assert.ok(borders.some((n) => n.borderColor === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t5 row, got ${borders.map((n) => n.borderColor).join(",")}`);
 });
 
 test("idle top-level tile and idle sub-agent have the idle ring and no opacity", async () => {
@@ -307,16 +313,16 @@ test("idle top-level tile and idle sub-agent have the idle ring and no opacity",
   const row = findNodeById(tree, "ag-t4");
   assert.ok(row, "rail row for t4 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.border === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t4 row, got ${borders.map((n) => n.border).join(",")}`);
-  assert.ok(borders.every((n) => n.opacity === undefined),
+  assert.ok(borders.some((n) => n.borderColor === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t4 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(noOpacity(row),
     "idle top-level tiles must not be dimmed");
   const subRow = findNodeById(tree, "rail-sub-t3");
   assert.ok(subRow, "rail sub row for t3 exists");
   const subBorders = collectBorderNodes(subRow);
-  assert.ok(subBorders.some((n) => n.border === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t3 row, got ${subBorders.map((n) => n.border).join(",")}`);
-  assert.ok(subBorders.every((n) => n.opacity === undefined),
+  assert.ok(subBorders.some((n) => n.borderColor === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t3 row, got ${subBorders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(noOpacity(subRow),
     "idle sub tiles must not be dimmed");
 });
 
@@ -327,9 +333,9 @@ test("a draft tile rings muted and is not dimmed, and the draft ranks above idle
   const row = findNodeById(tree, "ag-d1");
   assert.ok(row, "rail row for d1 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.border === THEME.muted),
-    `expected a node with border ${THEME.muted} in the d1 row, got ${borders.map((n) => n.border).join(",")}`);
-  assert.ok(borders.every((n) => n.opacity === undefined),
+  assert.ok(borders.some((n) => n.borderColor === THEME.muted),
+    `expected a node with border ${THEME.muted} in the d1 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(noOpacity(row),
     "a draft tile must not be dimmed");
   const view = m.view.readView();
   // Spread copies the vm context's array into this realm, so deepEqual compares contents only.
@@ -352,8 +358,8 @@ test("a sub-agent's done does not raise its parent's rank: the parent stays in t
   const row = findNodeById(tree, "rail-sub-t2");
   assert.ok(row, "rail sub row for t2 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.border === THEME.done),
-    `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.border).join(",")}`);
+  assert.ok(borders.some((n) => n.borderColor === THEME.done),
+    `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.borderColor).join(",")}`);
 });
 
 test("the idle status ring in the expanded list uses the idle green", async () => {
@@ -364,8 +370,8 @@ test("the idle status ring in the expanded list uses the idle green", async () =
   const subRow = findNodeById(tree, "sub-t3");
   assert.ok(subRow, "sub row for t3 exists");
   const subBorders = collectBorderNodes(subRow);
-  assert.ok(subBorders.some((n) => n.border === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t3 sub row, got ${subBorders.map((n) => n.border).join(",")}`);
+  assert.ok(subBorders.some((n) => n.borderColor === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t3 sub row, got ${subBorders.map((n) => n.borderColor).join(",")}`);
 });
 
 test("a folded parent whose only sub-agents are idle has the fold button in the idle green", async () => {
@@ -378,4 +384,18 @@ test("a folded parent whose only sub-agents are idle has the fold button in the 
   const foldNode = findNodeById(tree, "fold-t1");
   assert.ok(foldNode, "fold button node exists");
   assert.equal(foldNode.textColor, THEME.ansi2);
+});
+
+test("with showDrafts off a draft tile keeps the idle green ring and no draft rank", async () => {
+  const fx = draftFixture();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: false, drafts: new Set(["d1"]) });
+  const tree = m.view.render();
+  const row = findNodeById(tree, "ag-d1");
+  assert.ok(row, "rail row for d1 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.borderColor === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the d1 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(borders.every((n) => n.borderColor !== THEME.muted), "no muted draft ring");
+  // Plain idle agents tie on rank; the priority sort puts d2 first (d1 is not promoted).
+  assert.deepEqual([...m.view.readView().list.map((a) => a.address)], ["d2", "d1"]);
 });

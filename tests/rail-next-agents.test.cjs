@@ -19,7 +19,7 @@ const THEME = {
 };
 
 // Proxies wrap raw nodes; tree helpers read raw nodes so recorded props
-// (border, opacity, textColor) are directly readable.
+// (borderColor, opacityVal, textColor) are directly readable.
 const rawNodes = new WeakMap();
 
 function rawOf(node) {
@@ -109,7 +109,7 @@ function noOpacity(node) {
   return n.opacityVal === undefined && (n.kids ?? []).every(noOpacity);
 }
 
-async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set() }) {
+async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set(), checking = true }) {
   let panesCalls = 0;
   const sharedState = new Map([["layout", "glass-insights"], ["agents.sort", "priority"]]);
   const storage = new Map([["changed", "{}"], ["pins", "[]"]]);
@@ -122,7 +122,7 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     v_flex: () => makeEl("v_flex"),
     h_flex: () => makeEl("h_flex"),
     agents: () => agentList,
-    checking: () => true,
+    checking: () => checking,
     hc: async () => ({ code: 0, stdout: "" }),
     machines: () => [],
     props: () => ({ showDrafts }),
@@ -388,7 +388,9 @@ test("a folded parent whose only sub-agents are idle has the fold button in the 
 
 test("with showDrafts off a draft tile keeps the idle green ring and no draft rank", async () => {
   const fx = draftFixture();
-  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: false, drafts: new Set(["d1"]) });
+  // checking off runs init()'s real guard: with showDrafts off it must start no draft monitor.
+  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: false, checking: false });
+  assert.equal(m.view.drafts, undefined, "no draft monitor with showDrafts off");
   const tree = m.view.render();
   const row = findNodeById(tree, "ag-d1");
   assert.ok(row, "rail row for d1 exists");

@@ -16,9 +16,13 @@ const CODEX_PLACEHOLDERS = new Set([
   "run /review on my current changes",
 ]);
 
-export function idleRingColor(theme, showDrafts, draft, fallback) {
-  if (!showDrafts) return fallback;
-  return draft ? theme.accent : fallback;
+// The Herdr TUI draws a seen, finished agent green and undimmed.
+export function idleColor(theme) {
+  return theme.ansi2 ?? theme.idle ?? theme.dim;
+}
+
+export function idleRingColor(theme, showDrafts, draft) {
+  return showDrafts && draft ? theme.muted : idleColor(theme);
 }
 
 function kind(agent) {

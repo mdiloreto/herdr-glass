@@ -26,7 +26,7 @@ import {
 } from "herdr";
 import { findNode } from "./find-node.js";
 import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from "./ui.js";
-import { createDraftMonitor, idleRingColor, promoteDrafts } from "./agent-drafts.mjs";
+import { createDraftMonitor, idleColor, idleRingColor, promoteDrafts } from "./agent-drafts.mjs";
 
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -65,11 +65,12 @@ function title(tab, l) {
   return tab.name === prog && telling ? live : tab.name;
 }
 const RANK = { blocked: 4, done: 3, working: 2, draft: 1.5, idle: 1 };
-// A sub-agent without a pane isn't in agents(): its raw word, error counting as
-// blocked. It's never done: it reports to its parent, and the parent's done is the news.
+// A kept sub-agent (one with a pane, so in agents()) keeps its own status, done included.
+// One without a pane gives its raw word, error counting as blocked and done as idle:
+// it reports to its parent, and the parent's done is the news.
 const kidStatus = (k, listed) => {
-  const s = listed.get(k.address) ?? k.status;
-  return s === "error" ? "blocked" : s === "done" ? "idle" : s;
+  if (listed.has(k.address)) return listed.get(k.address);
+  return k.status === "error" ? "blocked" : k.status === "done" ? "idle" : k.status;
 };
 const SORTS = [
   { id: "priority", label: "Priority", icon: "clock" },
@@ -422,7 +423,7 @@ export class Agents {
         .flex_none()
         .rounded(4)
         .border(1.5)
-        .border_color(idleRingColor(t, this.showDrafts, this.draftAddresses.has(a.address), t.idle ?? t.dim));
+        .border_color(idleRingColor(t, this.showDrafts, this.draftAddresses.has(a.address)));
     return div()
       .size(7)
       .mx(3)
@@ -516,8 +517,12 @@ export class Agents {
 
   // An agent's urgency is its own or its most urgent sub-agent's.
   urgencies(list, all) {
+    // A helper's done is its own tile's news and does not lift the parent.
     const kids = (a) =>
-      this.tree(all, a.address).map((s) => RANK[kidStatus(s.t, this.listed)] ?? 0);
+      this.tree(all, a.address).map((s) => {
+        const st = kidStatus(s.t, this.listed);
+        return RANK[st === "done" ? "idle" : st] ?? 0;
+      });
     return new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...kids(a))]));
   }
 
@@ -665,8 +670,8 @@ export class Agents {
     const draft = this.draftAddresses.has(k.address);
     const label = k.name || k.template || k.program?.name || k.address;
     const ring = st === "idle"
-      ? idleRingColor(t, this.showDrafts, draft, t.border)
-      : ({ working: t.working + "40", blocked: t.blocked }[st] ?? t.border);
+      ? idleRingColor(t, this.showDrafts, draft)
+      : ({ working: t.working + "40", blocked: t.blocked, done: t.done }[st] ?? t.border);
     const mark = icon(k.program, 10, k.program?.color ?? t.foreground);
     return h_flex()
       .id(`rail-sub-${k.address}`)
@@ -707,7 +712,6 @@ export class Agents {
               .bg(t.surface)
               .border(1.5)
               .border_color(ring)
-              .when(st === "idle" && !draft, (el) => el.opacity(0.6))
               .flex()
               .items_center()
               .justify_center()
@@ -750,7 +754,7 @@ export class Agents {
   // as a badge on the tile's corner.
   tile(a, i, t) {
     const ring = a.status === "idle"
-      ? idleRingColor(t, this.showDrafts, this.draftAddresses.has(a.address), t.border)
+      ? idleRingColor(t, this.showDrafts, this.draftAddresses.has(a.address))
       : ({ working: t.working + "40", blocked: t.blocked, done: t.done }[a.status] ?? t.border);
     const p = a.program;
     const mark = icon(p, 14, p?.color ?? t.foreground);
@@ -768,7 +772,6 @@ export class Agents {
           .bg(t.surface)
           .border(2)
           .border_color(ring)
-          .when(a.status === "idle" && !this.draftAddresses.has(a.address), (el) => el.opacity(0.6))
           .flex()
           .items_center()
           .justify_center()
@@ -884,7 +887,7 @@ export class Agents {
       .items_center()
       .rounded(4)
       .text_size(TEXT.caption)
-      .text_color(open ? t.dim : (t[top] ?? t.dim))
+      .text_color(open ? t.dim : top === "idle" ? idleColor(t) : (t[top] ?? t.dim))
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {

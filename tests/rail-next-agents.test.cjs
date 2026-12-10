@@ -332,7 +332,8 @@ test("a draft tile rings muted and is not dimmed, and the draft ranks above idle
   assert.ok(borders.every((n) => n.opacity === undefined),
     "a draft tile must not be dimmed");
   const view = m.view.readView();
-  assert.deepEqual(view.list.map((a) => a.address), ["d1", "d2"],
+  // Spread copies the vm context's array into this realm, so deepEqual compares contents only.
+  assert.deepEqual([...view.list.map((a) => a.address)], ["d1", "d2"],
     "the draft must rank above the plain idle agent");
 });
 

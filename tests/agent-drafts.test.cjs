@@ -117,11 +117,18 @@ test("promotes draft rows into idle slots and enables the feature in glass-insig
   }
 });
 
-test("keeps the existing idle ring and gives drafts the accent ring, with an opt-out", async () => {
+test("idleColor prefers ansi2, then idle, then dim", async () => {
+  const { idleColor } = await helpers;
+  assert.equal(idleColor({ ansi2: "#0a0", idle: "#888" }), "#0a0");
+  assert.equal(idleColor({ idle: "#888" }), "#888");
+  assert.equal(idleColor({ dim: "#666" }), "#666");
+});
+
+test("idleRingColor with three arguments greys a draft and stays green otherwise", async () => {
   const { idleRingColor } = await helpers;
-  const theme = { accent: "#89b4fa" };
-  assert.equal(idleRingColor(theme, true, false, "border"), "border");
-  assert.equal(idleRingColor(theme, true, true, "border"), theme.accent);
-  assert.equal(idleRingColor(theme, false, false, "border"), "border");
-  assert.equal(idleRingColor(theme, false, true, "border"), "border");
+  const theme = { ansi2: "#0a0", idle: "#888", muted: "#999" };
+  assert.equal(idleRingColor(theme, false, false), "#0a0");
+  assert.equal(idleRingColor(theme, false, true), "#0a0");
+  assert.equal(idleRingColor(theme, true, false), "#0a0");
+  assert.equal(idleRingColor(theme, true, true), "#999");
 });

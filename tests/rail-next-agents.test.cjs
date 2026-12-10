@@ -10,8 +10,26 @@ const agentsSource = readFileSync(agentsPath, "utf8")
   .replace("export function namePrefix", "function namePrefix")
   .replace("export class Agents", "class Agents");
 
+// The stub theme, matching the host theme plus the ansi2 idle green.
+const THEME = {
+  chrome: "#111", border: "#222", foreground: "#eee", muted: "#999", dim: "#666",
+  hover: "#333", raised: "#444", selected: "#555", surface: "#000", accent: "#0af",
+  input: "#777", working: "#0f0", blocked: "#f00", done: "#0cf", idle: "#888",
+  ansi2: "#0a0",
+};
+
+// Proxies wrap raw nodes; tree helpers read raw nodes so recorded props
+// (border, opacity, textColor) are directly readable.
+const rawNodes = new WeakMap();
+
+function rawOf(node) {
+  return (node && typeof node === "object" && rawNodes.has(node)) ? rawNodes.get(node) : node;
+}
+
 // Minimal GPUI chainable node stub that records ids and children so tests can inspect
 // rendered rows and count host calls without launching Herdr App.
+// border_color(v) is recorded as node.border, opacity(v) as node.opacity,
+// text_color(v) as node.textColor.
 function makeEl(kind = "div") {
   const node = { kind, idVal: null, text: [], kids: [] };
   const proxy = new Proxy(node, {
@@ -20,20 +38,24 @@ function makeEl(kind = "div") {
       if (prop === "id") return (v) => { target.idVal = v; return proxy; };
       if (prop === "child") return (c) => {
         if (typeof c === "string" || typeof c === "number") target.text.push(String(c));
-        else if (c) target.kids.push(c);
+        else if (c) target.kids.push(rawOf(c) ?? c);
         return proxy;
       };
       if (prop === "children") return (arr) => {
         for (const c of arr ?? []) {
           if (typeof c === "string" || typeof c === "number") target.text.push(String(c));
-          else if (c) target.kids.push(c);
+          else if (c) target.kids.push(rawOf(c) ?? c);
         }
         return proxy;
       };
       if (prop === "when") return (cond, fn) => (cond ? fn(proxy) : proxy);
+      if (prop === "border_color") return (v) => { target.border = v; return proxy; };
+      if (prop === "opacity") return (v) => { target.opacity = v; return proxy; };
+      if (prop === "text_color") return (v) => { target.textColor = v; return proxy; };
       return () => proxy;
     },
   });
+  rawNodes.set(proxy, node);
   return proxy;
 }
 
@@ -51,6 +73,7 @@ function collectTexts(node, out = []) {
   return out;
 }
 
+// The host findNode, over plain host nodes.
 function findNode(node, id) {
   if (node?.id === id) return node;
   for (const child of node?.children ?? []) {
@@ -60,10 +83,31 @@ function findNode(node, id) {
   return null;
 }
 
-function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList }) {
+// Finds a node by idVal in a rendered tree, returning the raw node.
+function findNodeById(root, id) {
+  if (!root || typeof root !== "object") return null;
+  if (root.idVal === id) return rawOf(root) ?? root;
+  for (const child of root.kids ?? []) {
+    const found = findNodeById(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+// Collects the nodes in a subtree that have border set.
+function collectBorderNodes(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  const n = rawOf(node) ?? node;
+  if (n.border !== undefined) out.push(n);
+  for (const child of n.kids ?? []) collectBorderNodes(child, out);
+  return out;
+}
+
+async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set() }) {
   let panesCalls = 0;
   const sharedState = new Map([["layout", "glass-insights"], ["agents.sort", "priority"]]);
   const storage = new Map([["changed", "{}"], ["pins", "[]"]]);
+  const draftHelpers = await import("../mods/rail-next/views/agent-drafts.mjs");
   const host = {
     fs: { readdir: async () => [] },
     div: () => makeEl("div"),
@@ -75,7 +119,7 @@ function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, sp
     checking: () => true,
     hc: async () => ({ code: 0, stdout: "" }),
     machines: () => [],
-    props: () => ({ showDrafts: false }),
+    props: () => ({ showDrafts }),
     terminals: () => terminalList,
     panes: () => {
       panesCalls += 1;
@@ -84,11 +128,7 @@ function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, sp
     focused: () => ({ agent: agentList[0]?.address ?? null }),
     spaces: () => spaceList,
     run: () => null,
-    theme: () => ({
-      chrome: "#111", border: "#222", foreground: "#eee", muted: "#999", dim: "#666",
-      hover: "#333", raised: "#444", selected: "#555", surface: "#000", accent: "#0af",
-      input: "#777", working: "#0f0", blocked: "#f00", done: "#0cf", idle: "#888",
-    }),
+    theme: () => ({ ...THEME }),
     shared: (k) => sharedState.get(k),
     setShared: (k, v) => { sharedState.set(k, v); return null; },
     setAgentOrder: () => null,
@@ -103,9 +143,10 @@ function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, sp
     Menu: () => makeEl("menu"),
     MenuLabel: () => makeEl("menu-label"),
     MenuOption: () => makeEl("menu-option"),
-    createDraftMonitor: () => ({ has: () => false, refresh: async () => {}, close() {} }),
-    idleRingColor: (_t, _show, _draft, fallback) => fallback,
-    promoteDrafts: (list) => list,
+    createDraftMonitor: draftHelpers.createDraftMonitor,
+    idleRingColor: draftHelpers.idleRingColor,
+    idleColor: draftHelpers.idleColor,
+    promoteDrafts: draftHelpers.promoteDrafts,
     localStorage: {
       getItem: (k) => (storage.has(k) ? storage.get(k) : null),
       setItem: (k, v) => storage.set(k, v),
@@ -130,6 +171,7 @@ function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, sp
     notify: () => {},
   };
   view.init(null, cx);
+  view.drafts = { has: (a) => drafts.has(a.address), refresh: async () => {}, close() {} };
   return {
     view,
     cx,
@@ -171,11 +213,29 @@ function fixtureAgents() {
   return { agentList, paneList, terminalList, spaceList };
 }
 
-test("expanded render calls panes() once per render (not once per agent row) and shows branches", () => {
+function draftFixture() {
+  const prog = { key: "claude", name: "Claude Code", icon: null, tint: false, agent: true };
+  const agentList = [
+    { address: "d1", pane: "p1", space: "s1", space_name: "herdr-glass", tab: "tb1", tab_name: "draft", status: "idle", title: "Draft", program: prog, seq: 1, focused: false },
+    { address: "d2", pane: "p2", space: "s1", space_name: "herdr-glass", tab: "tb2", tab_name: "idle", status: "idle", title: "Idle", program: prog, seq: 2, focused: false },
+  ];
+  const paneList = [
+    { pane: "p1", tab: "tb1", terminal: "d1", branch: "main", focused: false, program: prog },
+    { pane: "p2", tab: "tb2", terminal: "d2", branch: "main", focused: false, program: prog },
+  ];
+  const terminalList = [
+    { address: "d1", state: "live", status: "idle", name: "draft", program: prog },
+    { address: "d2", state: "live", status: "idle", name: "idle", program: prog },
+  ];
+  const spaceList = [{ id: "s1", tabs: [{ id: "tb1", name: "draft" }, { id: "tb2", name: "idle" }] }];
+  return { agentList, paneList, terminalList, spaceList };
+}
+
+test("expanded render calls panes() once per render (not once per agent row) and shows branches", async () => {
   const fx = fixtureAgents();
   // Make all 4 top-level so 4 agentRows render.
   const terminals = fx.terminalList.map((t) => ({ ...t, parent: undefined }));
-  const m = mountAgents({ sidebarWidth: 268, ...fx, terminalList: terminals });
+  const m = await mountAgents({ sidebarWidth: 268, ...fx, terminalList: terminals });
   m.resetPanesCalls();
   const tree = m.view.render();
   assert.equal(m.getPanesCalls(), 1, `expected 1 panes() call per render for 4 rows, got ${m.getPanesCalls()}`);
@@ -185,9 +245,9 @@ test("expanded render calls panes() once per render (not once per agent row) and
   assert.match(texts, /chore\/gamma/);
 });
 
-test("folding a parent hides sub-agents in expanded sidebar but keeps them visible on the collapsed rail", () => {
+test("folding a parent hides sub-agents in expanded sidebar but keeps them visible on the collapsed rail", async () => {
   const fx = fixtureAgents();
-  const m = mountAgents({ sidebarWidth: 268, ...fx });
+  const m = await mountAgents({ sidebarWidth: 268, ...fx });
   m.view.toggleFold("t1", m.cx);
 
   // Expanded sidebar: folded parent hides sub-agents t2 and t3.
@@ -207,4 +267,114 @@ test("folding a parent hides sub-agents in expanded sidebar but keeps them visib
   m.setSidebarWidth(268);
   const expandedAgain = collectIds(m.view.render());
   assert.ok(!expandedAgain.includes("sub-t2"), "re-expanding should preserve folded state");
+});
+
+test("kept done sub-agent keeps its done status on the rail: ring is theme.done and its circle has no opacity", async () => {
+  const fx = fixtureAgents();
+  // t2 is a kept sub of t1 (its address is in agents()) but is done.
+  fx.agentList[1].status = "done";
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  const tree = m.view.render();
+  const row = findNodeById(tree, "rail-sub-t2");
+  assert.ok(row, "rail sub row for t2 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.border === THEME.done),
+    `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.border).join(",")}`);
+  assert.ok(borders.every((n) => n.opacity === undefined),
+    "the t2 tile circle must not be dimmed");
+});
+
+test("paneless done sub-agent keeps the old mapping: its rail ring is the idle green", async () => {
+  const fx = fixtureAgents();
+  // t5 is a sub of t1 (terminal only) but not in agents(): done maps to idle.
+  const prog = fx.terminalList[0].program;
+  fx.terminalList.push({ address: "t5", state: "live", status: "done", name: "lane-d", parent: "t1", program: prog });
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  const tree = m.view.render();
+  const row = findNodeById(tree, "rail-sub-t5");
+  assert.ok(row, "rail sub row for t5 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.border === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t5 row, got ${borders.map((n) => n.border).join(",")}`);
+});
+
+test("idle top-level tile and idle sub-agent have the idle ring and no opacity", async () => {
+  const fx = fixtureAgents();
+  // t4 becomes a top-level idle agent; t3 is an idle sub of t1.
+  fx.agentList[3].status = "idle";
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  const tree = m.view.render();
+  const row = findNodeById(tree, "ag-t4");
+  assert.ok(row, "rail row for t4 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.border === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t4 row, got ${borders.map((n) => n.border).join(",")}`);
+  assert.ok(borders.every((n) => n.opacity === undefined),
+    "idle top-level tiles must not be dimmed");
+  const subRow = findNodeById(tree, "rail-sub-t3");
+  assert.ok(subRow, "rail sub row for t3 exists");
+  const subBorders = collectBorderNodes(subRow);
+  assert.ok(subBorders.some((n) => n.border === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t3 row, got ${subBorders.map((n) => n.border).join(",")}`);
+  assert.ok(subBorders.every((n) => n.opacity === undefined),
+    "idle sub tiles must not be dimmed");
+});
+
+test("a draft tile rings muted and is not dimmed, and the draft ranks above idle agents in readView().list", async () => {
+  const fx = draftFixture();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: true, drafts: new Set(["d1"]) });
+  const tree = m.view.render();
+  const row = findNodeById(tree, "ag-d1");
+  assert.ok(row, "rail row for d1 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.border === THEME.muted),
+    `expected a node with border ${THEME.muted} in the d1 row, got ${borders.map((n) => n.border).join(",")}`);
+  assert.ok(borders.every((n) => n.opacity === undefined),
+    "a draft tile must not be dimmed");
+  const view = m.view.readView();
+  assert.deepEqual(view.list.map((a) => a.address), ["d1", "d2"],
+    "the draft must rank above the plain idle agent");
+});
+
+test("a sub-agent's done does not raise its parent's rank: the parent stays in the Idle group", async () => {
+  const fx = fixtureAgents();
+  // t1 idle with a kept done sub t2: the parent must stay in the Idle group.
+  fx.agentList[0].status = "idle";
+  fx.agentList[1].status = "done";
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  const view = m.view.readView();
+  const group = view.groups.find((g) => g.members.includes(fx.agentList[0]));
+  assert.ok(group, "a group holds the parent t1");
+  assert.equal(group.label, "Idle");
+  // The kept done sub itself keeps its done status on the rail.
+  const tree = m.view.render();
+  const row = findNodeById(tree, "rail-sub-t2");
+  assert.ok(row, "rail sub row for t2 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.border === THEME.done),
+    `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.border).join(",")}`);
+});
+
+test("the idle status ring in the expanded list uses the idle green", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 268, ...fx });
+  const tree = m.view.render();
+  // status() draws the ring in the expanded sub rows; t3 is an idle kept sub of t1.
+  const subRow = findNodeById(tree, "sub-t3");
+  assert.ok(subRow, "sub row for t3 exists");
+  const subBorders = collectBorderNodes(subRow);
+  assert.ok(subBorders.some((n) => n.border === THEME.ansi2),
+    `expected a node with border ${THEME.ansi2} in the t3 sub row, got ${subBorders.map((n) => n.border).join(",")}`);
+});
+
+test("a folded parent whose only sub-agents are idle has the fold button in the idle green", async () => {
+  const fx = fixtureAgents();
+  // t2 also idle: the parent's only sub-agents are idle.
+  fx.agentList[1].status = "idle";
+  const m = await mountAgents({ sidebarWidth: 268, ...fx });
+  m.view.toggleFold("t1", m.cx);
+  const tree = m.view.render();
+  const foldNode = findNodeById(tree, "fold-t1");
+  assert.ok(foldNode, "fold button node exists");
+  assert.equal(foldNode.textColor, THEME.ansi2);
 });

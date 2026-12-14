@@ -730,8 +730,8 @@ export async function runOpen(parsed, host, hooks = {}) {
   if (!address) {
     throw new CliError("hc run --json did not return a terminal address", 3);
   }
+  validateTerminalId(address, "spawned terminal");
   try {
-    validateTerminalId(address, "spawned terminal");
     if (typeof hooks.afterSpawn === "function") {
       await hooks.afterSpawn(address);
     }
@@ -973,7 +973,7 @@ export async function runKittyPreflight({
       sigHandlers.clear();
     }
 
-    function finish(result, { clearScreen = false } = {}) {
+    function finish(result, { clearScreen = false, stderrMessage = null } = {}) {
       if (finished) return;
       finished = true;
       clearAllTimers();
@@ -983,6 +983,9 @@ export async function runKittyPreflight({
       restoreTty();
       if (clearScreen) {
         try { stdout.write("\x1b8\x1b[J"); } catch { /* ignore */ }
+      }
+      if (stderrMessage) {
+        try { stderr.write(stderrMessage); } catch { /* ignore */ }
       }
       resolvePromise(result);
     }
@@ -1016,8 +1019,13 @@ export async function runKittyPreflight({
       if (graceTimer || finished || drainingAfterOk) return;
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) {
-        stderr.write(`herdr-browser probe-exec: Kitty graphics preflight timed out after ${attachWaitMs}ms\n`);
-        finish({ ok: false, exitCode: 4, reason: "timeout" }, { clearScreen: true });
+        finish(
+          { ok: false, exitCode: 4, reason: "timeout" },
+          {
+            clearScreen: true,
+            stderrMessage: `herdr-browser probe-exec: Kitty graphics preflight timed out after ${attachWaitMs}ms\n`,
+          },
+        );
         return;
       }
       const waitMs = Math.min(graceMs, remainingMs);
@@ -1028,8 +1036,13 @@ export async function runKittyPreflight({
           attempt++;
           sendAttempt();
         } else {
-          stderr.write(`herdr-browser probe-exec: Kitty graphics preflight timed out after ${attachWaitMs}ms\n`);
-          finish({ ok: false, exitCode: 4, reason: "timeout" }, { clearScreen: true });
+          finish(
+            { ok: false, exitCode: 4, reason: "timeout" },
+            {
+              clearScreen: true,
+              stderrMessage: `herdr-browser probe-exec: Kitty graphics preflight timed out after ${attachWaitMs}ms\n`,
+            },
+          );
         }
       }, waitMs);
     }
@@ -1060,10 +1073,13 @@ export async function runKittyPreflight({
       if (parsed.da1Seen) da1SeenForAttempt = true;
 
       if (parsed.rejected) {
-        stderr.write(
-          `herdr-browser probe-exec: Kitty graphics unsupported (${printable(parsed.rejectedPayload || "rejected")})\n`,
+        finish(
+          { ok: false, exitCode: 4, reason: "rejected" },
+          {
+            clearScreen: true,
+            stderrMessage: `herdr-browser probe-exec: Kitty graphics unsupported (${printable(parsed.rejectedPayload || "rejected")})\n`,
+          },
         );
-        finish({ ok: false, exitCode: 4, reason: "rejected" }, { clearScreen: true });
         return;
       }
 
@@ -1098,14 +1114,24 @@ export async function runKittyPreflight({
 
       addTimer(() => {
         if (finished || drainingAfterOk) return;
-        stderr.write(`herdr-browser probe-exec: Kitty graphics preflight timed out after ${attachWaitMs}ms\n`);
-        finish({ ok: false, exitCode: 4, reason: "timeout" }, { clearScreen: true });
+        finish(
+          { ok: false, exitCode: 4, reason: "timeout" },
+          {
+            clearScreen: true,
+            stderrMessage: `herdr-browser probe-exec: Kitty graphics preflight timed out after ${attachWaitMs}ms\n`,
+          },
+        );
       }, attachWaitMs);
 
       sendAttempt();
     } catch (err) {
-      stderr.write(`herdr-browser probe-exec: preflight failed: ${printable(err?.message ?? err)}\n`);
-      finish({ ok: false, exitCode: 4, reason: "error" }, { clearScreen: true });
+      finish(
+        { ok: false, exitCode: 4, reason: "error" },
+        {
+          clearScreen: true,
+          stderrMessage: `herdr-browser probe-exec: preflight failed: ${printable(err?.message ?? err)}\n`,
+        },
+      );
     }
   });
 }

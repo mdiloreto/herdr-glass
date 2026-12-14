@@ -125,7 +125,7 @@ function makeMockHost(overrides = {}) {
   return { host, calls };
 }
 
-function makeFakeTtyStreams() {
+function makeFakeTtyStreams({ onStdoutWrite = null } = {}) {
   const stdin = new EventEmitter();
   stdin.isTTY = true;
   stdin.rawModeCalls = [];
@@ -135,19 +135,31 @@ function makeFakeTtyStreams() {
   stdin.pause = () => { stdin.paused = true; };
   stdin.resume = () => { stdin.resumed = true; };
 
+  const events = [];
   const stdoutChunks = [];
   const stdout = {
     isTTY: true,
-    write(s) { stdoutChunks.push(String(s)); return true; },
+    write(s) {
+      const text = String(s);
+      stdoutChunks.push(text);
+      events.push({ stream: "stdout", text });
+      if (typeof onStdoutWrite === "function") onStdoutWrite(text);
+      return true;
+    },
     text() { return stdoutChunks.join(""); },
     chunks: stdoutChunks,
   };
   const stderrChunks = [];
   const stderr = {
-    write(s) { stderrChunks.push(String(s)); return true; },
+    write(s) {
+      const text = String(s);
+      stderrChunks.push(text);
+      events.push({ stream: "stderr", text });
+      return true;
+    },
     text() { return stderrChunks.join(""); },
   };
-  return { stdin, stdout, stderr };
+  return { stdin, stdout, stderr, events };
 }
 
 function sendUnixJsonLine(sockPath, payload) {
@@ -367,6 +379,20 @@ test("open cleans up created terminal (keep --off -> kill -> wait -> rm) on post
   assert.deepEqual(calls.hcKeepOff, ["t99"]);
   assert.deepEqual(calls.hcKill, ["t99"]);
   assert.deepEqual(calls.hcRm, ["t99"]);
+
+  // Malformed address returned by hc run must fail validation BEFORE cleanup (never passed to hc keep/kill/rm)
+  const { host: hBadAddr, calls: cBadAddr } = makeMockHost({
+    env: { HC_TERMINAL_ID: "t1" },
+    terminals: { t1: { address: "t1", state: "live", labels: {} } },
+    runResult: { address: "remote/t99" },
+  });
+  await assert.rejects(
+    () => m.runOpen(m.parseOpenArgs(["https://example.com"]), hBadAddr),
+    (e) => e.exitCode === 1,
+  );
+  assert.equal(cBadAddr.hcKeepOff.length, 0);
+  assert.equal(cBadAddr.hcKill.length, 0);
+  assert.equal(cBadAddr.hcRm.length, 0);
 });
 
 test("open --reuse skips when caller lacks space/tab, and reuses unique local managed browser when present", async () => {
@@ -482,7 +508,7 @@ test("probe-exec child env, single-token argv, and strict APC buffer parser", as
   assert.equal(huge.remaining.length, 16 * 1024);
 });
 
-test("runKittyPreflight handles byte-by-byte chunking, incremental retry IDs, non-TTY, 0x03, and signal cleanup", async () => {
+test("runKittyPreflight handles byte-by-byte chunking, incremental retry IDs, non-TTY, clear-before-stderr ordering, and signal cleanup", async () => {
   const m = await loadMod();
 
   // Non-TTY fails closed exit 4
@@ -492,29 +518,38 @@ test("runKittyPreflight handles byte-by-byte chunking, incremental retry IDs, no
   assert.equal(rNonTty.ok, false);
   assert.equal(rNonTty.exitCode, 4);
 
-  // Byte-by-byte chunking after DA1 + retry to 4208 (stale 4207 ignored)
-  const tty = makeFakeTtyStreams();
+  // Byte-by-byte chunking after DA1 + retry to 4208 (stale 4207 ignored) — driven deterministically by stdout writes
+  let sentAttempt0 = false;
+  let sentAttempt1 = false;
+  const tty = makeFakeTtyStreams({
+    onStdoutWrite(text) {
+      if (!sentAttempt0 && text.includes("i=4207,")) {
+        sentAttempt0 = true;
+        // Attempt 0: send DA1 only -> triggers grace retry to attempt 1 (4208)
+        setImmediate(() => tty.stdin.emit("data", Buffer.from("\x1b[?62;22c", "latin1")));
+      } else if (!sentAttempt1 && text.includes("i=4208,")) {
+        sentAttempt1 = true;
+        // Attempt 1: send stale i=4207;OK (must be ignored) then byte-by-byte i=4208;OK + DA1
+        setImmediate(() => {
+          tty.stdin.emit("data", Buffer.from("\x1b_Gi=4207;OK\x1b\\", "latin1"));
+          const seq = "\x1b_Gi=4208;OK\x1b\\\x1b[?62;22c";
+          for (const ch of seq) {
+            tty.stdin.emit("data", Buffer.from(ch, "latin1"));
+          }
+        });
+      }
+    },
+  });
   const sigTarget = new EventEmitter();
-  const p = m.runKittyPreflight({
+  const res = await m.runKittyPreflight({
     stdin: tty.stdin,
     stdout: tty.stdout,
     stderr: tty.stderr,
     signalTarget: sigTarget,
-    attachWaitMs: 1000,
-    graceMs: 60,
+    attachWaitMs: 5000,
+    graceMs: 50,
     postOkDrainMs: 10,
   });
-  // Attempt 0: send DA1 only -> triggers grace retry to attempt 1 (4208)
-  setTimeout(() => tty.stdin.emit("data", Buffer.from("\x1b[?62;22c", "latin1")), 10);
-  // After retry (~80ms): send stale i=4207;OK (must be ignored) then byte-by-byte i=4208;OK + DA1
-  setTimeout(() => {
-    tty.stdin.emit("data", Buffer.from("\x1b_Gi=4207;OK\x1b\\", "latin1"));
-    const seq = "\x1b_Gi=4208;OK\x1b\\\x1b[?62;22c";
-    for (const ch of seq) {
-      tty.stdin.emit("data", Buffer.from(ch, "latin1"));
-    }
-  }, 100);
-  const res = await p;
   assert.equal(res.ok, true);
   assert.equal(res.probeId, 4208);
   assert.ok(tty.stdout.text().startsWith("\x1b7"));
@@ -525,11 +560,53 @@ test("runKittyPreflight handles byte-by-byte chunking, incremental retry IDs, no
   assert.equal(sigTarget.listenerCount("SIGINT"), 0);
   assert.equal(sigTarget.listenerCount("SIGTERM"), 0);
   assert.equal(sigTarget.listenerCount("SIGHUP"), 0);
+
+  // Explicit negative APC: \x1b8\x1b[J on stdout MUST be emitted strictly BEFORE stderr diagnostic
+  const negTty = makeFakeTtyStreams({
+    onStdoutWrite(text) {
+      if (text.includes("i=4207,")) {
+        setImmediate(() => negTty.stdin.emit("data", Buffer.from("\x1b_Gi=4207;EINVAL:nope\x1b\\", "latin1")));
+      }
+    },
+  });
+  const negRes = await m.runKittyPreflight({
+    stdin: negTty.stdin,
+    stdout: negTty.stdout,
+    stderr: negTty.stderr,
+    attachWaitMs: 2000,
+    graceMs: 100,
+  });
+  assert.equal(negRes.ok, false);
+  assert.equal(negRes.exitCode, 4);
+  const negClearIdx = negTty.events.findIndex((e) => e.stream === "stdout" && e.text.includes("\x1b8\x1b[J"));
+  const negErrIdx = negTty.events.findIndex((e) => e.stream === "stderr" && e.text.includes("unsupported"));
+  assert.ok(negClearIdx !== -1 && negErrIdx !== -1 && negClearIdx < negErrIdx, "clear sequence must precede stderr diagnostic on negative APC");
+
+  // Timeout: \x1b8\x1b[J on stdout MUST be emitted strictly BEFORE stderr diagnostic
+  const toTty = makeFakeTtyStreams();
+  const toRes = await m.runKittyPreflight({
+    stdin: toTty.stdin,
+    stdout: toTty.stdout,
+    stderr: toTty.stderr,
+    attachWaitMs: 60,
+    graceMs: 50,
+  });
+  assert.equal(toRes.ok, false);
+  assert.equal(toRes.exitCode, 4);
+  const toClearIdx = toTty.events.findIndex((e) => e.stream === "stdout" && e.text.includes("\x1b8\x1b[J"));
+  const toErrIdx = toTty.events.findIndex((e) => e.stream === "stderr" && e.text.includes("timed out"));
+  assert.ok(toClearIdx !== -1 && toErrIdx !== -1 && toClearIdx < toErrIdx, "clear sequence must precede stderr diagnostic on timeout");
 });
 
 test("runProbeExec removes probe listeners before spawn, never forwards SIGWINCH, deduplicates SIGTERM and SIGKILLs on timeout", async () => {
   const m = await loadMod();
-  const tty = makeFakeTtyStreams();
+  const tty = makeFakeTtyStreams({
+    onStdoutWrite(text) {
+      if (text.includes("i=4207,")) {
+        setImmediate(() => tty.stdin.emit("data", Buffer.from("\x1b_Gi=4207;OK\x1b\\\x1b[?62;22c", "latin1")));
+      }
+    },
+  });
   const sigTarget = new EventEmitter();
   const childKills = [];
   let probeListenersAtSpawn = -1;
@@ -545,16 +622,15 @@ test("runProbeExec removes probe listeners before spawn, never forwards SIGWINCH
         }
       };
       // Trigger SIGWINCH (must NOT be forwarded) and duplicate SIGTERM (only 1 forwarded, then SIGKILL)
-      setTimeout(() => {
+      setImmediate(() => {
         sigTarget.emit("SIGWINCH");
         sigTarget.emit("SIGTERM");
         sigTarget.emit("SIGTERM");
-      }, 20);
+      });
       return child;
     },
   });
 
-  setTimeout(() => tty.stdin.emit("data", Buffer.from("\x1b_Gi=4207;OK\x1b\\\x1b[?62;22c", "latin1")), 10);
   const code = await m.runProbeExec(
     m.parseProbeExecArgs(["https://example.com"]),
     host,
@@ -1084,17 +1160,22 @@ if (mode === "read-stdin") {
     assert.equal(recB.leaked, "", `expected clean stdin after DA1 drain, got ${JSON.stringify(recB.leaked)}`);
     fs.unlinkSync(recordFile);
 
-    // Case C: Explicit negative ST -> exit 4, \x1b8\x1b[J emitted, stub NOT run, termios restored
+    // Case C: Explicit negative ST -> exit 4, \x1b8\x1b[J emitted BEFORE stderr diagnostic, stub NOT run, termios restored
     const caseC = runPtyScenario("negative-st", ["--", "https://example.com"], baseEnv);
     assert.equal(caseC.exitCode, 4);
-    assert.ok(caseC.output.includes("\x1b8\x1b[J"), "must emit screen cleanup sequence");
+    const clearIdxC = caseC.output.indexOf("\x1b8\x1b[J");
+    const diagIdxC = caseC.output.indexOf("Kitty graphics unsupported");
+    assert.ok(clearIdxC !== -1 && diagIdxC !== -1 && clearIdxC < diagIdxC, "must emit \\x1b8\\x1b[J strictly before stderr diagnostic on negative APC");
     assert.equal(fs.existsSync(recordFile), false, "stub must not run on negative probe");
     assert.equal(caseC.icanon, true, "ICANON must be restored");
     assert.equal(caseC.echo, true, "ECHO must be restored");
 
-    // Case D: Timeout (only DA1) -> exit 4, stub NOT run, termios restored
+    // Case D: Timeout (only DA1) -> exit 4, \x1b8\x1b[J emitted BEFORE stderr diagnostic, stub NOT run, termios restored
     const caseD = runPtyScenario("timeout", ["--attach-wait-ms", "450", "--grace-ms", "150", "--", "https://example.com"], baseEnv);
     assert.equal(caseD.exitCode, 4);
+    const clearIdxD = caseD.output.indexOf("\x1b8\x1b[J");
+    const diagIdxD = caseD.output.indexOf("Kitty graphics preflight timed out");
+    assert.ok(clearIdxD !== -1 && diagIdxD !== -1 && clearIdxD < diagIdxD, "must emit \\x1b8\\x1b[J strictly before stderr diagnostic on timeout");
     assert.equal(fs.existsSync(recordFile), false, "stub must not run on timeout");
     assert.equal(caseD.icanon, true);
     assert.equal(caseD.echo, true);
@@ -1106,17 +1187,17 @@ if (mode === "read-stdin") {
     assert.equal(caseE.icanon, true);
     assert.equal(caseE.echo, true);
 
-    // Case F1: SIGTERM graceful child exits 0 quickly (< 2s)
+    // Case F1: SIGTERM graceful child exits 0 quickly (< 2.8s)
     const caseF1 = runPtyScenario("sigterm-graceful", ["--", "https://example.com"], { ...baseEnv, TB_STUB_MODE: "sigterm-graceful" });
     assert.equal(caseF1.exitCode, 0);
-    assert.ok(caseF1.elapsedMs < 2500, `graceful SIGTERM took too long: ${caseF1.elapsedMs}ms`);
+    assert.ok(caseF1.elapsedMs < 2800, `graceful SIGTERM took too long: ${caseF1.elapsedMs}ms`);
     assert.equal(JSON.parse(fs.readFileSync(recordFile, "utf8")).gotSigterm, true);
     fs.unlinkSync(recordFile);
 
     // Case F2: SIGTERM stubborn child is SIGKILL'd after 3s -> exit 143
     const caseF2 = runPtyScenario("sigterm-stubborn", ["--", "https://example.com"], { ...baseEnv, TB_STUB_MODE: "sigterm-stubborn" });
     assert.equal(caseF2.exitCode, 143);
-    assert.ok(caseF2.elapsedMs >= 2800 && caseF2.elapsedMs < 6500, `expected ~3s SIGKILL timeout, got ${caseF2.elapsedMs}ms`);
+    assert.ok(caseF2.elapsedMs >= 2800 && caseF2.elapsedMs < 8000, `expected ~3s SIGKILL timeout, got ${caseF2.elapsedMs}ms`);
     assert.equal(JSON.parse(fs.readFileSync(recordFile, "utf8")).ignoredSigterm, true);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

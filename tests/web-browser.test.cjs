@@ -160,7 +160,7 @@ function install(overrides = {}) {
   return state;
 }
 
-let Mod, handleLink, isBrowserTerminal, root;
+let Mod, handleLink, isBrowserTerminal, chooseHarmonicSplit, layoutRects, root;
 before(async () => {
   globalThis.__kit = {
     View: class {},
@@ -203,12 +203,13 @@ before(async () => {
   }
   const target = path.join(root, "mod");
   await fs.mkdir(target);
-  for (const file of ["main.js", "open.js", "link.js"]) {
+  for (const file of ["main.js", "open.js", "link.js", "grid.js"]) {
     await fs.copyFile(path.join(sourceMod, file), path.join(target, file));
   }
   Mod = (await import(pathToFileURL(path.join(target, "main.js")))).default;
   ({ handleLink } = await import(pathToFileURL(path.join(target, "link.js"))));
   ({ isBrowserTerminal } = await import(pathToFileURL(path.join(target, "open.js"))));
+  ({ chooseHarmonicSplit, layoutRects } = await import(pathToFileURL(path.join(target, "grid.js"))));
 });
 after(async () => { if (root) await fs.rm(root, { recursive: true, force: true }); });
 
@@ -465,8 +466,17 @@ test("a reused browser that can't take focus still gets no second split", async 
   assert.deepEqual(state.runs.map((run) => run.action), ["pane.focus"]);
 });
 
-test("handleLink passes files and unknown panes and handles loopback URLs", async () => {
-  const state = install();
+test("handleLink passes files, unknown panes, and unarmed local loopback; handles remote loopback", async () => {
+  const state = install({
+    spaces: [
+      { id: "space-1", active: true, machine: null, tabs: [{ id: "tab-1" }] },
+      { id: "linux/space-2", active: false, machine: "linux", tabs: [{ id: "linux/tab-2" }] },
+    ],
+    panes: [
+      { pane: "pane-term", tab: "tab-1", terminal: "term-1", focused: true },
+      { pane: "linux/pane-2", tab: "linux/tab-2", terminal: "linux/term-2" },
+    ],
+  });
 
   assert.equal(await handleLink({
     link: { kind: "file", raw: "README.md" },
@@ -476,21 +486,28 @@ test("handleLink passes files and unknown panes and handles loopback URLs", asyn
     link: { kind: "url", raw: "http://127.0.0.1:47811/" },
     source: { pane: "gone", machine: null, tab: "tab-1" },
   }), "pass");
-  assert.deepEqual(state.runs, []);
-
+  // Unarmed local loopback passes through to the local OS browser.
   assert.equal(await handleLink({
     link: { kind: "url", raw: "http://127.0.0.1:47811/" },
     source: { pane: "pane-term", machine: null, tab: "tab-1" },
+  }), "pass");
+  assert.deepEqual(state.runs, []);
+
+  // Unarmed remote loopback opens in remote terminal-browser.
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "http://127.0.0.1:47811/" },
+    source: { pane: "linux/pane-2", machine: "linux", space: "linux/space-2", tab: "linux/tab-2" },
   }), "handled");
 
   assert.deepEqual(state.runs, [{
     action: "pane.split",
     payload: {
       direction: "right",
-      pane: "pane-term",
+      pane: "linux/pane-2",
       argv: [
         "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
-        "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://127.0.0.1:47811/",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", "TERMINAL_BROWSER_FRAMES=inline",
+        BROWSER, "open", "http://127.0.0.1:47811/",
       ],
     },
   }]);
@@ -732,9 +749,9 @@ test("a clicked terminal link opens beside its source pane on its own machine", 
 });
 
 test("closing the source pane during browser lookup cannot split another pane", async () => {
-  const state = install();
-  state.execHandler = async (cmd) => {
-    if (cmd !== "sh") return null;
+  const state = install({ shared: { "web-browser.armed-until": Date.now() + 10000 } });
+  state.execHandler = async (cmd, args) => {
+    if (cmd !== "sh" || !args[1]?.startsWith("command -v terminal-browser")) return null;
     state.panes = [{ pane: "replacement", tab: "tab-1", terminal: "other-terminal" }];
     state.focused.pane = "replacement";
     return { code: 0, stdout: BROWSER, stderr: "" };
@@ -875,7 +892,7 @@ test("remote split injects TERMINAL_BROWSER_FRAMES=inline while local split does
   assert.ok(!remoteState.runs[0].payload.argv.includes("--no-merge"));
   assert.equal(remoteState.runs[0].payload.argv.at(-1), "http://127.0.0.1:5173/");
 
-  const localState = install();
+  const localState = install({ shared: { "web-browser.armed-until": Date.now() + 10000 } });
   assert.equal(await handleLink({
     link: { kind: "url", raw: "http://127.0.0.1:5173/" },
     source: { pane: "pane-term", tab: "tab-1", machine: null },
@@ -1091,4 +1108,176 @@ test("daemon enables terminal.right_click once per mounted browser pane, retries
   assert.deepEqual(checkState.runs, []);
   assert.deepEqual(checkState.setSharedCalls, []);
   assert.equal(checkState.execCalls.length, 0);
+});
+
+test("chooseHarmonicSplit progresses 1 -> 2 cols -> split down on adjacent -> 2x2 square -> 3x2", () => {
+  // 1 pane -> vertical split (right)
+  assert.deepEqual(
+    chooseHarmonicSplit({ sourcePaneId: "p1", tabPanes: [{ pane: "p1" }], layoutRoot: { type: "block", id: "p1" } }),
+    { pane: "p1", direction: "right" },
+  );
+
+  // 2 vertical panes [p1 | p2], clicked p1 -> split down on ADJACENT pane p2 (not p1!)
+  const twoCols = {
+    type: "row",
+    children: [
+      { type: "block", id: "p1", size: { weight: 0.5 } },
+      { type: "block", id: "p2", size: { weight: 0.5 } },
+    ],
+  };
+  assert.deepEqual(
+    chooseHarmonicSplit({
+      sourcePaneId: "linux/p1",
+      tabPanes: [{ pane: "linux/p1" }, { pane: "linux/p2" }],
+      layoutRoot: twoCols,
+      machine: "linux",
+    }),
+    { pane: "linux/p2", direction: "down" },
+  );
+
+  // 3 panes [p1(0.5x1) | p2(0.5x0.5) / p3(0.5x0.5)] -> split down on tall p1 to complete 2x2 square
+  const threePanes = {
+    type: "row",
+    children: [
+      { type: "block", id: "p1", size: { weight: 0.5 } },
+      {
+        type: "column",
+        size: { weight: 0.5 },
+        children: [
+          { type: "block", id: "p2", size: { weight: 0.5 } },
+          { type: "block", id: "p3", size: { weight: 0.5 } },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(
+    chooseHarmonicSplit({
+      sourcePaneId: "p1",
+      tabPanes: [{ pane: "p1" }, { pane: "p2" }, { pane: "p3" }],
+      layoutRoot: threePanes,
+    }),
+    { pane: "p1", direction: "down" },
+  );
+
+  // 4 panes (2x2 square) -> split right on an adjacent pane (not source p1)
+  const twoByTwo = {
+    type: "row",
+    children: [
+      {
+        type: "column",
+        size: { weight: 0.5 },
+        children: [
+          { type: "block", id: "p1", size: { weight: 0.5 } },
+          { type: "block", id: "p4", size: { weight: 0.5 } },
+        ],
+      },
+      {
+        type: "column",
+        size: { weight: 0.5 },
+        children: [
+          { type: "block", id: "p2", size: { weight: 0.5 } },
+          { type: "block", id: "p3", size: { weight: 0.5 } },
+        ],
+      },
+    ],
+  };
+  assert.deepEqual(
+    chooseHarmonicSplit({
+      sourcePaneId: "p1",
+      tabPanes: [{ pane: "p1" }, { pane: "p2" }, { pane: "p3" }, { pane: "p4" }],
+      layoutRoot: twoByTwo,
+    }),
+    { pane: "p2", direction: "right" },
+  );
+
+  // Fallback without layoutRoot still splits down on adjacent pane for 2 panes
+  assert.deepEqual(
+    chooseHarmonicSplit({
+      sourcePaneId: "p1",
+      tabPanes: [{ pane: "p1" }, { pane: "p2" }],
+      layoutRoot: null,
+    }),
+    { pane: "p2", direction: "down" },
+  );
+  assert.equal(layoutRects(twoByTwo).size, 4);
+});
+
+test("openUrl splits down on adjacent pane in a 2-pane tab and wires live herdr-browser.sock when active", async () => {
+  const twoColsDoc = {
+    result: {
+      value: {
+        spaces: [{
+          id: "sp1",
+          tabs: [{
+            id: "tb1",
+            root: {
+              type: "row",
+              children: [
+                { type: "block", id: "p1", size: { weight: 0.5 } },
+                { type: "block", id: "p2", size: { weight: 0.5 } },
+              ],
+            },
+          }],
+        }],
+      },
+    },
+  };
+  const state = install({
+    spaces: [{ id: "linux/sp1", active: true, machine: "linux", tabs: [{ id: "linux/tb1" }] }],
+    panes: [
+      { pane: "linux/p1", tab: "linux/tb1", terminal: "linux/t1", focused: true },
+      { pane: "linux/p2", tab: "linux/tb1", terminal: "linux/t2", focused: false },
+    ],
+    terminals: [
+      { address: "linux/t1", argv: ["zsh"], foreground: { name: "opencode", pid: 10 } },
+      { address: "linux/t2", argv: ["zsh"], foreground: { name: "zsh", pid: 11 } },
+    ],
+    execHandler: async (cmd, args) => {
+      if (cmd === "sh" && args[1]?.includes("doc.get")) {
+        return { code: 0, stdout: `${JSON.stringify(twoColsDoc)}\n`, stderr: "" };
+      }
+      if (cmd === "sh" && args[1]?.includes("herdr-browser.sock")) {
+        return { code: 0, stdout: "/run/user/1000/herdr-browser.sock\n", stderr: "" };
+      }
+      return null;
+    },
+  });
+
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "http://localhost:18282/" },
+    source: { pane: "linux/p1", tab: "linux/tb1", space: "linux/sp1", machine: "linux" },
+  }), "handled");
+
+  assert.deepEqual(state.runs, [{
+    action: "pane.split",
+    payload: {
+      direction: "down",
+      pane: "linux/p2",
+      argv: [
+        "env", "-u", "TERM_PROGRAM",
+        "TERMINAL_BROWSER_TERMINAL_SOCKET=/run/user/1000/herdr-browser.sock",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", "TERMINAL_BROWSER_FRAMES=inline",
+        BROWSER, "open", "http://localhost:18282/",
+      ],
+    },
+  }]);
+});
+
+test("handleLink supports direct prefix flag for future herdr-app LinkClick.prefix", async () => {
+  const state = install();
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "https://example.com/" },
+    source: { pane: "pane-term", tab: "tab-1", machine: null },
+    prefix: "ctrl-space",
+  }), "handled");
+  assert.equal(state.runs.length, 1);
+  assert.equal(state.runs[0].action, "pane.split");
+  assert.equal(state.runs[0].payload.argv.at(-1), "https://example.com/");
+});
+
+test("tui-prefix cheat sheet includes web-browser bindings (B, u, U)", async () => {
+  const src = await fs.readFile(path.resolve(__dirname, "../mods/tui-prefix/main.js"), "utf8");
+  assert.match(src, /\["B",\s*"Toggle Web panel"/);
+  assert.match(src, /\["u",\s*"Next link → Terminal",\s*"web-browser\.arm-terminal"\]/);
+  assert.match(src, /\["U",\s*"Next link → Laptop",\s*"web-browser\.arm-laptop"\]/);
 });

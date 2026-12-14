@@ -344,6 +344,9 @@ const BINDINGS = [
   ["S", "Settle / unsettle agent (T3)", "t3-inbox.settle"],
   ["b", "Minimize/maximize sidebar", "__custom__", "toggle-sidebar"],
   ["f", "Toggle files panel", "__custom__", "panel:files"],
+  ["B", "Toggle Web panel", "__custom__", "panel:web"],
+  ["u", "Next link → Terminal", "web-browser.arm-terminal"],
+  ["U", "Next link → Laptop", "web-browser.arm-laptop"],
   ["G", "Toggle changes panel", "__custom__", "panel:changes"],
   ["o", "Toggle GitHub PRs panel", "__custom__", "panel:prs"],
   ["O", "Toggle right panel", "__custom__", "panel:toggle"],
@@ -449,6 +452,7 @@ export default class TuiPrefix extends View {
       if (binding[3] === "toggle-sidebar") toggleSidebarRail();
       if (binding[3] === "toggle-inbox") toggleSidebarInbox();
       if (binding[3] === "panel:files") toggleRightPanelTab("files");
+      if (binding[3] === "panel:web") toggleRightPanelTab("web");
       if (binding[3] === "panel:changes") toggleRightPanelTab("changes");
       if (binding[3] === "panel:prs") toggleRightPanelTab("pull-requests");
       if (binding[3] === "panel:toggle") run("layout.toggle", { id: "panel" });

@@ -1,6 +1,6 @@
 # Spec: `web-browser` Link Routing, Harmonic Grid Splits, and Shared Agent Sessions
 
-- **Status:** Implemented (`herdr-glass` `v0.1.31`)
+- **Status:** Implemented (`herdr-glass` `v0.1.32`)
 - **Owner:** `mdiloreto/herdr-glass`
 - **Related spec:** `docs/specs/terminal-browser-herdr2-spec.md` (`herdr-browser` CLI & socket bridge)
 

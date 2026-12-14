@@ -29,9 +29,9 @@
 
 ### Tareas
 
-- [ ] **T2.1 — Crear wrapper `bin/herdr-browser` y esqueleto ejecutable `scripts/herdr-browser.mjs`**
+- [x] **T2.1 — Crear wrapper `bin/herdr-browser` y esqueleto ejecutable `scripts/herdr-browser.mjs`**
   - **Criterio de aceptación:** `bin/herdr-browser` y `scripts/herdr-browser.mjs` con permisos `0755` (`#!/usr/bin/env node` en `.mjs`); `bin/herdr-browser --help` imprime uso de `open`, `probe-exec`, `status`, `close`, `refresh`, `socket`; usa únicamente módulos built-in de Node (`node:*`); parseo estricto de flags con códigos de salida `0`/`1`/`2`/`3`/`4`/`130`.
-- [ ] **T2.2 — Implementar validadores, helpers `hc` y resolución de TTY/binarios**
+- [x] **T2.2 — Implementar validadores, helpers `hc` y resolución de TTY/binarios**
   - **Criterio de aceptación:**
     - Validador `<terminal>` (solo local): `/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/` (prohíbe `-` inicial y `/` de terminales remotos `machine/t7`).
     - Validador estricto de ruta TTY (`--parent-tty` y `/proc/<pid>/fd/0`): `/^\/dev\/(?:pts\/\d+|tty[A-Za-z0-9._-]+)$/` (rechaza `/dev/null` y `..`).
@@ -39,7 +39,7 @@
     - Wrapper de `hc` que entiende el esquema real de `hc ls --json` (`{ hidden_finished, terminals: [{ address, ... }] }`), excluye direcciones remotas (`address.includes("/")`), usa `hc ls --label k=v --json` + llamadas acotadas `hc get <addr> --json` para obtener `labels`/`pid`/`foreground`/`argv`, lee `address` de `hc run --json`, y parsea `{ error: { kind } }` distinguiendo `kind === "not_found"` (`exit 1`) de `hc` inaccesible (`exit 3`).
     - Invocación de `terminal-browser ls`/`action` siempre elimina tanto `TERM_PROGRAM` como `TERMINAL_BROWSER_TERMINAL_SOCKET` del entorno hijo.
     - Resolución de TTY vía `/proc/<pid>/fd/0` validado contra la regex TTY en Linux, con fallback a `term.pid` y `ps -o tty= -p <pid>`.
-- [ ] **T2.3 — Implementar `probe-exec`**
+- [x] **T2.3 — Implementar `probe-exec`**
   - **Criterio de aceptación:**
     - Acepta 0 o 1 URL posicional opcional más `--terminal-socket <path>` (validado como socket existente) y flags seguros reenviados (`--split-dir=right|left|down|up`, `--parent-tty` cumpliendo `/^\/dev\/(?:pts\/\d+|tty[A-Za-z0-9._-]+)$/`, `--allow-clipboard-read`, `--transparent`) antes de `-- [url]`.
     - Registra `restoreTty()` idempotente llamado en `finally` y en handlers de `SIGINT`/`SIGTERM`/`SIGHUP`; maneja byte `0x03` en modo raw restaurando TTY y saliendo `130`.
@@ -48,20 +48,20 @@
     - Solo tras `i=${id};OK` positivo restaura TTY, **remueve los listeners de señal de la fase de sonda**, fija `PIXEL_SKIP_GRAPHICS_CHECK=1`, `TERMINAL_BROWSER_FRAMES=inline` (o `delete env.TERMINAL_BROWSER_FRAMES` en `--frames auto`), fija `TERMINAL_BROWSER_TERMINAL_SOCKET` si se pasó `--terminal-socket`, y si `--terminal-socket` fue omitido ejecuta explícitamente **`delete childEnv.TERMINAL_BROWSER_TERMINAL_SOCKET`** **y** **`delete childEnv.TERM_PROGRAM`**.
     - Emite **siempre** formato single-token `=` (`--split-dir=<dir>`, `--parent-tty=<tty>`) al invocar `terminal-browser open ...` (sin `--no-merge`, eliminado en `v0.19.0`).
     - **No** reenvía `SIGWINCH` al hijo; en fase hijo deduplica `SIGINT`/`SIGTERM`/`SIGHUP`, reenvía la señal al hijo, limpia/desreferencia el timer de `3000 ms` en salida normal y envía `SIGKILL` al hijo si expira el timer de `3000 ms`.
-- [ ] **T2.4 — Implementar `open`, `status`, `close` y `refresh`**
+- [x] **T2.4 — Implementar `open`, `status`, `close` y `refresh`**
   - **Criterio de aceptación:**
     - `open`: lee `herdr.space`/`herdr.tab` de `hc get $HC_TERMINAL_ID --json`; con `--reuse` omite reúso si faltan ambos labels, de lo contrario filtra locales (`!address.includes("/")`) con `hc ls --label ... --label tb.managed=1 --json` + `hc get` + `terminal-browser ls`/`action` (sin `TERM_PROGRAM` ni `TERMINAL_BROWSER_TERMINAL_SOCKET`); si `TERMINAL_BROWSER_TERMINAL_SOCKET` está definido en el entorno, verifica primero que el socket responde antes de pasar `--terminal-socket <path>` a `probe-exec`; lanza directo vía `hc run --json --bg --no-notify --outlive-parent --cwd <process.cwd()> --parent <caller> --name tb-<hex> --label tb.managed=1 --label tb.owner=<caller>` ejecutando `herdr-browser probe-exec` (con `systemd-run --user --scope --slice=<slice> --` opcional, sin `zsh` ni `hc send`); ante fallo post-spawn habiendo creado terminal, ejecuta la secuencia completa `hc keep --off` → `hc kill` → wait → `hc rm`; devuelve `{ terminal: <address>, status: "starting" }`.
     - `status`: **solo lectura por defecto** (sin `--cleanup` no elimina terminales finalizados ni borra `hc read`); pasar `--cleanup` sobre un terminal no administrado o no propio (incluso con `--any`) rechaza mutación y sale **`2`**; verifica ownership salvo `--any`; en `live` resuelve TTY validado y empareja de forma única en `terminal-browser ls --all --json` (`"starting"` vs `"ready"` con `browser` y `tabs`).
     - `close`: rechaza siempre terminales sin `tb.managed=1` incluso con `--force` (`exit 2`), y ajenos sin `--force` (`exit 2`); maneja tanto terminales `live` (`hc keep --off` solo si live/tolerando carrera no-live → `hc kill` → wait → `hc rm`) como `finished` (`hc rm`); jamás llama `terminal-browser shutdown`.
     - `refresh`: valida formato local y ownership (`exit 2`), toma `pgid = term.foreground?.pid ?? term.pid`, verifica UID en `/proc/<pgid>`, y envía **`process.kill(-pgid, "SIGWINCH")`** al grupo de procesos en primer plano.
-- [ ] **T2.5 — Implementar servidor `socket` (`TERMINAL_BROWSER_TERMINAL_SOCKET` v1)**
+- [x] **T2.5 — Implementar servidor `socket` (`TERMINAL_BROWSER_TERMINAL_SOCKET` v1)**
   - **Criterio de aceptación:**
     - Crea y verifica directorio padre `0700` (real, no symlink, UID propio) **antes** de `server.listen(sockPath)`; antes de desvincular un socket obsoleto en `ECONNREFUSED`, comprueba `lstatSync(sockPath).isSocket()`; aplica `chmodSync(sockPath, 0o600)`.
     - `hello` valida `protocol === 1` y anuncia únicamente `["getCurrentPane", "listPanes", "split"]`; cualquier método no anunciado o desconocido (`sendText`, `pasteKey`, `neighbor`, `focusPane`, etc.) responde con error JSON-RPC limpio `{ id, error: { message } }`.
     - `getCurrentPane` prioriza siempre `params.tty` cuando es no vacío (usando `hc ls --json` filtrando locales `!address.includes("/")` + `hc get` acotado) y solo cae a `/proc/<caller.pid>/environ` (verificando UID de `/proc/<pid>`) cuando `params.tty` es `null`/vacío.
     - `listPanes`: si `params.tty` es no vacío y resuelve `herdr.space`, usa `hc ls --label herdr.space=<S> --json`; si `params.tty` es `null`/vacío, escanea todos los terminales **locales** (`!address.includes("/")`) `live` sin usar el `caller.pid` obsoleto, devolviendo `{ id: term.address, tab: labels["herdr.tab"] ?? labels["herdr.space"] ?? term.address, tty, command }` dentro del presupuesto de `8000 ms`.
     - `split` acepta `terminal-browser open` y `[node|pixel, ".../cli/dist/main.js", "open", ...]`, 0 o 1 target normalizado, y `BROWSER_FLAGS` vigentes en lista blanca (`--split-dir=right|left|down|up`, `--parent-tty=<tty>` validado contra la regex TTY, `--allow-clipboard-read`, `--transparent`), rechazando `--ssh=`, `--no-merge` y flags desconocidos; pasa `--cwd <caller.cwd || fromTerm.foreground?.cwd || fromTerm.cwd>` a `hc run --bg --no-notify --outlive-parent ...` y `--terminal-socket <sockPath>` a `probe-exec`, devolviendo `{}` inmediatamente.
-- [ ] **T2.6 — Documentar `docs/herdr-browser.md`, enlazar en `README.md` y crear `tests/herdr-browser.test.cjs`**
+- [x] **T2.6 — Documentar `docs/herdr-browser.md`, enlazar en `README.md` y crear `tests/herdr-browser.test.cjs`**
   - **Comandos de verificación:**
     ```bash
     node --test tests/herdr-browser.test.cjs
@@ -79,20 +79,20 @@
 
 ### Tareas
 
-- [ ] **T3.1 — Actualizar `mods/web-browser/open.js`**
+- [x] **T3.1 — Actualizar `mods/web-browser/open.js`**
   - **Cambios:**
     - Extraer y exportar `isBrowserTerminal(term)` reconociendo únicamente: `labels["tb.managed"] === "1"`, `argv`/`foreground.argv` desenvueltos (`systemd-run ... --`, `env [-u VAR | KEY=VAL]...`, `node` o `pixel`) que invoquen específicamente `terminal-browser open` (o `node|pixel .../cli/dist/main.js open`) o `herdr-browser probe-exec` (o `node .../herdr-browser.mjs probe-exec`), o `foreground.name` `/^terminal-browse(?:r)?$/` **solo cuando `!(foreground?.argv?.length > 0)`**. Excluir explícitamente otros subcomandos (`herdr-browser socket`, `herdr-browser status`, `terminal-browser ls`, incluso con `foreground.name: "terminal-browse"` si `foreground.argv` está presente).
     - Usar `isBrowserTerminal(term)` en `browserPids(term)` para que `reuse()` reutilice panes lanzados por agentes.
     - En `reuse()`, pasar `-u TERM_PROGRAM -u TERMINAL_BROWSER_TERMINAL_SOCKET` a `env` al llamar `terminal-browser ls` y `terminal-browser action`.
     - En `openUrl()` → `run("pane.split", ...)`: incluir `"-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET"` (local y remoto), omitir `--no-merge` (eliminado en `v0.19.0`), preservar `PIXEL_SKIP_GRAPHICS_CHECK=1` y `argv.at(-1) === target`, y agregar `"TERMINAL_BROWSER_FRAMES=inline"` cuando `machine !== null`.
   - **Criterio de aceptación:** Splits remotos llevan `TERMINAL_BROWSER_FRAMES=inline`; splits locales no fuerzan `inline`; ambos limpian `TERM_PROGRAM` y `TERMINAL_BROWSER_TERMINAL_SOCKET`, no pasan `--no-merge` y mantienen la URL en `argv.at(-1)`; `reuse()` desactiva ambas env vars y reutiliza panes de agentes sin falsos positivos.
-- [ ] **T3.2 — Actualizar `mods/web-browser/main.js` (daemon `terminal.right_click`)**
+- [x] **T3.2 — Actualizar `mods/web-browser/main.js` (daemon `terminal.right_click`)**
   - **Cambios:**
     - Importar `run`, `terminals` desde `"herdr"` e `isBrowserTerminal` desde `"./open.js"`.
     - En el modo daemon (`this.isDaemon && !checking()`), mantener `this.rightClickApplied = new Set()` en memoria del daemon (no en `shared()`).
     - En `render(cx)`, requerir `panes().some((p) => p.terminal === t.address)` **y** `t.state !== "finished"` **y** `isBrowserTerminal(t)`, ejecutar `run("terminal.right_click", { to: "program", terminal: t.address })`, y agregar `t.address` al `Set` **solo después de que `run()` tenga éxito**; olvidar direcciones que desaparecen de `terminals()`.
   - **Criterio de aceptación:** Activa `terminal.right_click` una sola vez por pane montado (Web-panel y `tb.managed=1`); reintenta si `run()` falló antes de marcar; no toca `setSharedCalls`; no sobrescribe toggle manual a `"menu"`; olvida al cerrar el terminal; no hace nada en `checking()`.
-- [ ] **T3.3 — Actualizar y ampliar `tests/web-browser.test.cjs` y validar gates del pack**
+- [x] **T3.3 — Actualizar y ampliar `tests/web-browser.test.cjs` y validar gates del pack**
   - **Comandos de verificación:**
     ```bash
     node --test tests/web-browser.test.cjs

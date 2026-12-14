@@ -57,28 +57,64 @@ async function terminalBrowser(machine) {
 }
 
 const basename = (command) => typeof command === "string" ? command.split("/").at(-1) : "";
+const CLI_MAIN_JS = /(?:^|\/)cli\/dist\/main\.js$/;
+
+function isBrowserArgv(argv) {
+  if (!Array.isArray(argv) || argv.length === 0) return false;
+  let i = 0;
+  while (i < argv.length) {
+    const cmd = basename(argv[i]);
+    if (cmd === "systemd-run") {
+      const sep = argv.indexOf("--", i + 1);
+      if (sep < 0) return false;
+      i = sep + 1;
+      continue;
+    }
+    if (cmd === "env") {
+      i += 1;
+      while (i < argv.length) {
+        if (argv[i] === "--") { i += 1; break; }
+        if (argv[i] === "-u" || argv[i] === "--unset") { i += 2; continue; }
+        if (typeof argv[i] === "string" && argv[i].startsWith("--unset=")) { i += 1; continue; }
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i] ?? "")) { i += 1; continue; }
+        break;
+      }
+      continue;
+    }
+    break;
+  }
+  const cmd = argv[i];
+  const base = basename(cmd);
+  if (base === "node" || base === "pixel") {
+    const script = argv[i + 1];
+    const sub = argv[i + 2];
+    if (typeof script === "string" && CLI_MAIN_JS.test(script) && sub === "open") return true;
+    if (base === "node" && (basename(script) === "herdr-browser.mjs" || basename(script) === "herdr-browser") && sub === "probe-exec") {
+      return true;
+    }
+    return false;
+  }
+  const sub = argv[i + 1];
+  if ((base === "terminal-browser" || (typeof cmd === "string" && CLI_MAIN_JS.test(cmd))) && sub === "open") return true;
+  if ((base === "herdr-browser" || base === "herdr-browser.mjs") && sub === "probe-exec") return true;
+  return false;
+}
+
+export function isBrowserTerminal(term) {
+  if (!term || typeof term !== "object") return false;
+  if (term.labels?.["tb.managed"] === "1") return true;
+  if (isBrowserArgv(term.argv) || isBrowserArgv(term.foreground?.argv)) return true;
+  const hasForegroundArgv = Array.isArray(term.foreground?.argv) && term.foreground.argv.length > 0;
+  return !hasForegroundArgv && /^terminal-browse(?:r)?$/.test(term.foreground?.name ?? "");
+}
 
 function browserPids(term) {
-  const foreground = term?.foreground;
-  const argv = term?.argv ?? [];
-  // The wrapper execs Electron, whose foreground name and argv can both say "pixel".
-  let wrapper = false;
-  if (basename(argv[0]) === "env") {
-    let i = 1;
-    while (i < argv.length) {
-      if (argv[i] === "-u") { i += 2; continue; }
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(argv[i] ?? "")) { i += 1; continue; }
-      break;
-    }
-    wrapper = basename(argv[i]) === "terminal-browser" && argv[i + 1] === "open";
-  }
-  if (!wrapper && basename(argv[0]) !== "terminal-browser" && basename(foreground?.argv?.[0]) !== "terminal-browser" &&
-      !/^terminal-browse(?:r)?$/.test(foreground?.name ?? "")) return [];
-  return [...new Set([foreground?.pid, term?.pid])].filter((pid) => Number.isInteger(pid) && pid > 0);
+  if (!isBrowserTerminal(term)) return [];
+  return [...new Set([term?.foreground?.pid, term?.pid])].filter((pid) => Number.isInteger(pid) && pid > 0);
 }
 
 // A browser already running in the tab, told apart by the tty of its pane's foreground process.
-// Herdr sets TERM_PROGRAM=ghostty everywhere, so terminal-browser is run without it.
+// Unset TERM_PROGRAM (Herdr sets ghostty) and TERMINAL_BROWSER_TERMINAL_SOCKET (may be stale).
 async function reuse({ machine, tab, url, browser, valid }) {
   const opts = { on: machine, timeout: TIMEOUT };
   const allTerminals = terminals();
@@ -96,14 +132,22 @@ async function reuse({ machine, tab, url, browser, valid }) {
     }
     if (!tty || !valid()) continue;
     const ttyPath = tty.startsWith("/dev/") ? tty : `/dev/${tty}`;
-    const ls = await exec("env", ["-u", "TERM_PROGRAM", browser, "ls", "--all", "--json"], opts);
+    const ls = await exec(
+      "env",
+      ["-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET", browser, "ls", "--all", "--json"],
+      opts,
+    );
     if (ls.code !== 0) continue;
     let browsers = null;
     try { browsers = JSON.parse(ls.stdout).browsers; } catch { continue; }
     const key = Array.isArray(browsers) ? browsers.find((b) => b.tty === ttyPath)?.key : null;
     if (!key || !valid() || !panes().some((current) =>
       current.tab === tab && current.pane === p.pane && current.terminal === p.terminal)) continue;
-    const action = await exec("env", ["-u", "TERM_PROGRAM", browser, "action", "--browser", key, "--", "tab", "new", url], opts);
+    const action = await exec(
+      "env",
+      ["-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET", browser, "action", "--browser", key, "--", "tab", "new", url],
+      opts,
+    );
     if (action.code !== 0) continue;
     try { if (valid()) run("pane.focus", { pane: p.pane }); } catch { /* the page is open; don't split again */ }
     return true;
@@ -181,10 +225,20 @@ export async function openUrl({ url, machine = null, mode = "terminal", cx, curr
     // run queues pane creation. Herdr reports a launch failure or an early child exit.
     // Skip terminal-browser's Kitty graphics probe: Herdr supports Kitty graphics, and the
     // probe can race pane attach (especially over SSH), causing herdr-core to answer DA1 alone.
+    // Unset both TERM_PROGRAM and TERMINAL_BROWSER_TERMINAL_SOCKET to avoid stale-socket crashes,
+    // and force inline Kitty frames on remote machines so pixel-kitty does not pick Linux shared/file transport.
+    const argv = [
+      "env",
+      "-u", "TERM_PROGRAM",
+      "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+      "PIXEL_SKIP_GRAPHICS_CHECK=1",
+      ...(machine !== null ? ["TERMINAL_BROWSER_FRAMES=inline"] : []),
+      browser, "open", target,
+    ];
     run("pane.split", {
       direction: "right",
       pane: original.pane,
-      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", browser, "open", target],
+      argv,
     });
   } catch (e) {
     notify({ title: "Can't open the web pane", body: String(e?.message ?? e), level: "error" });

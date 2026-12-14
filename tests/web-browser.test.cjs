@@ -160,7 +160,7 @@ function install(overrides = {}) {
   return state;
 }
 
-let Mod, handleLink, root;
+let Mod, handleLink, isBrowserTerminal, root;
 before(async () => {
   globalThis.__kit = {
     View: class {},
@@ -208,6 +208,7 @@ before(async () => {
   }
   Mod = (await import(pathToFileURL(path.join(target, "main.js")))).default;
   ({ handleLink } = await import(pathToFileURL(path.join(target, "link.js"))));
+  ({ isBrowserTerminal } = await import(pathToFileURL(path.join(target, "open.js"))));
 });
 after(async () => { if (root) await fs.rm(root, { recursive: true, force: true }); });
 
@@ -286,7 +287,10 @@ test("clicking a loopback port splits a terminal browser beside the focused term
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:47811/"],
+      argv: [
+        "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:47811/",
+      ],
     },
   }]);
 });
@@ -334,7 +338,10 @@ test("URL box normalizes a port and rejects text", async () => {
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:3000/"],
+      argv: [
+        "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:3000/",
+      ],
     },
   }]);
 
@@ -408,9 +415,15 @@ test("an existing terminal-browser in the tab gets a new tab, not a split", asyn
   assert.deepEqual(state.runs, [{ action: "pane.focus", payload: { pane: "pane-browser" } }]);
   assert.ok(!state.runs.some((run) => run.action === "pane.split"));
 
+  const ls = state.execCalls.find((call) => call.cmd === "env" && call.args.includes("ls"));
+  assert.deepEqual(ls.args, [
+    "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+    BROWSER, "ls", "--all", "--json",
+  ]);
   const action = state.execCalls.find((call) => call.cmd === "env" && call.args.includes("action"));
   assert.deepEqual(action.args, [
-    "-u", "TERM_PROGRAM", BROWSER, "action", "--browser", "b1", "--",
+    "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+    BROWSER, "action", "--browser", "b1", "--",
     "tab", "new", "http://127.0.0.1:3000/",
   ]);
 });
@@ -475,7 +488,10 @@ test("handleLink passes files and unknown panes and handles loopback URLs", asyn
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://127.0.0.1:47811/"],
+      argv: [
+        "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://127.0.0.1:47811/",
+      ],
     },
   }]);
 });
@@ -516,7 +532,10 @@ test("handleLink uses a future arm to open a public URL in terminal-browser", as
     payload: {
       direction: "right",
       pane: "pane-term",
-      argv: ["env", "-u", "TERM_PROGRAM", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "https://example.com/"],
+      argv: [
+        "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "https://example.com/",
+      ],
     },
   }]);
   assert.deepEqual(state.setSharedCalls, [{ key: "web-browser.armed-until", value: 0 }]);
@@ -829,4 +848,247 @@ test("reuse still matches a legacy env -u TERM_PROGRAM browser pane", async () =
   mod.url.emit("submit", cx);
   await cx.pending.at(-1);
   assert.deepEqual(state.runs, [{ action: "pane.focus", payload: { pane: "pane-browser" } }]);
+});
+
+test("remote split injects TERMINAL_BROWSER_FRAMES=inline while local split does not, and neither passes --no-merge", async () => {
+  const remoteState = install({
+    spaces: [{ id: "space-remote", active: true, folder: "/srv", machine: "linux", tabs: [{ id: "tab-1" }] }],
+    panes: [{ pane: "linux/pane-1", tab: "tab-1", terminal: "linux/term-1", focused: true }],
+    focused: { tab: "tab-1", space: "space-remote", pane: "linux/pane-1" },
+  });
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "http://127.0.0.1:5173/" },
+    source: { pane: "linux/pane-1", tab: "tab-1", space: "space-remote", machine: "linux" },
+  }), "handled");
+  assert.deepEqual(remoteState.runs, [{
+    action: "pane.split",
+    payload: {
+      direction: "right",
+      pane: "linux/pane-1",
+      argv: [
+        "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+        "PIXEL_SKIP_GRAPHICS_CHECK=1", "TERMINAL_BROWSER_FRAMES=inline",
+        BROWSER, "open", "http://127.0.0.1:5173/",
+      ],
+    },
+  }]);
+  assert.ok(!remoteState.runs[0].payload.argv.includes("--no-merge"));
+  assert.equal(remoteState.runs[0].payload.argv.at(-1), "http://127.0.0.1:5173/");
+
+  const localState = install();
+  assert.equal(await handleLink({
+    link: { kind: "url", raw: "http://127.0.0.1:5173/" },
+    source: { pane: "pane-term", tab: "tab-1", machine: null },
+  }), "handled");
+  const localArgv = localState.runs[0].payload.argv;
+  assert.deepEqual(localArgv, [
+    "env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+    "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://127.0.0.1:5173/",
+  ]);
+  assert.ok(!localArgv.includes("TERMINAL_BROWSER_FRAMES=inline"));
+  assert.ok(!localArgv.includes("--no-merge"));
+  assert.equal(localArgv.at(-1), "http://127.0.0.1:5173/");
+});
+
+test("isBrowserTerminal matches browser panes and rejects admin subcommands", () => {
+  const positives = [
+    ["tb.managed=1", { address: "t1", labels: { "tb.managed": "1" }, argv: ["zsh"] }],
+    ["herdr-browser probe-exec", { address: "t2", argv: ["/home/test/.local/bin/herdr-browser", "probe-exec", "--frames", "inline", "--", "https://example.com"] }],
+    ["node herdr-browser.mjs probe-exec", { address: "t3", argv: ["node", "/repo/scripts/herdr-browser.mjs", "probe-exec", "--", "https://example.com"] }],
+    ["systemd-run wrapping herdr-browser probe-exec", { address: "t4", argv: ["systemd-run", "--user", "--scope", "--slice=terminal-browser.slice", "--", "/home/test/.local/bin/herdr-browser", "probe-exec", "--", "https://example.com"] }],
+    ["pixel cli/dist/main.js open in foreground", { address: "t5", argv: ["zsh"], foreground: { name: "pixel", argv: ["/home/test/.local/share/terminal-browser/electron/pixel", "/home/test/.local/share/terminal-browser/cli/dist/main.js", "open", "https://example.com"], pid: 100 } }],
+    ["node cli/dist/main.js open", { address: "t6", argv: ["env", "ELECTRON_RUN_AS_NODE=1", "node", "/opt/tb/cli/dist/main.js", "open", "https://example.com"] }],
+    ["env with TERMINAL_BROWSER_FRAMES=inline and terminal-browser open", { address: "t7", argv: ["env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET", "PIXEL_SKIP_GRAPHICS_CHECK=1", "TERMINAL_BROWSER_FRAMES=inline", BROWSER, "open", "http://localhost:3000/"] }],
+    ["fallback foreground.name without foreground.argv", { address: "t8", foreground: { name: "terminal-browse", pid: 200 } }],
+    ["fallback foreground.name with empty foreground.argv", { address: "t9", foreground: { name: "terminal-browser", argv: [], pid: 201 } }],
+  ];
+  for (const [label, term] of positives) {
+    assert.equal(isBrowserTerminal(term), true, `expected true for ${label}`);
+  }
+
+  const negatives = [
+    ["null", null],
+    ["plain shell", { address: "n1", argv: ["zsh"], foreground: { name: "zsh", argv: ["zsh"], pid: 10 } }],
+    ["herdr-browser socket", { address: "n2", argv: ["/home/test/.local/bin/herdr-browser", "socket", "--path", "/run/user/1000/tb.sock"] }],
+    ["node herdr-browser.mjs socket", { address: "n3", argv: ["node", "/repo/scripts/herdr-browser.mjs", "socket"] }],
+    ["herdr-browser status t1", { address: "n4", argv: ["herdr-browser", "status", "t1"] }],
+    ["herdr-browser close t1", { address: "n5", argv: ["herdr-browser", "close", "t1"] }],
+    ["herdr-browser refresh t1", { address: "n6", argv: ["herdr-browser", "refresh", "t1"] }],
+    ["systemd-run wrapping herdr-browser socket", { address: "n7", argv: ["systemd-run", "--user", "--scope", "--slice=tb.slice", "--", "herdr-browser", "socket"] }],
+    ["terminal-browser ls with foreground.name terminal-browser", { address: "n8", argv: ["zsh"], foreground: { name: "terminal-browser", argv: ["terminal-browser", "ls", "--all", "--json"], pid: 11 } }],
+    ["terminal-browser ls with foreground.name terminal-browse", { address: "n9", argv: ["zsh"], foreground: { name: "terminal-browse", argv: [BROWSER, "ls", "--all", "--json"], pid: 12 } }],
+    ["terminal-browser action with foreground.name terminal-browse", { address: "n10", argv: ["zsh"], foreground: { name: "terminal-browse", argv: ["env", "-u", "TERM_PROGRAM", BROWSER, "action", "--browser", "b1", "--", "snapshot"], pid: 13 } }],
+    ["pixel cli/dist/main.js ls", { address: "n11", argv: ["pixel", "/opt/tb/cli/dist/main.js", "ls", "--all", "--json"] }],
+    ["tb.managed != '1'", { address: "n12", labels: { "tb.managed": "0" }, argv: ["zsh"] }],
+  ];
+  for (const [label, term] of negatives) {
+    assert.equal(isBrowserTerminal(term), false, `expected false for ${label}`);
+  }
+});
+
+test("reuse recognizes agent-launched and remote browser panes and unsets TERM_PROGRAM and TERMINAL_BROWSER_TERMINAL_SOCKET", async () => {
+  const cases = [
+    ["tb.managed=1", { address: "term-2", labels: { "tb.managed": "1" }, argv: ["zsh"], pid: 4242 }],
+    ["herdr-browser probe-exec", { address: "term-2", argv: ["/home/test/.local/bin/herdr-browser", "probe-exec", "--", "http://localhost:3000/"], pid: 4242 }],
+    ["systemd-run herdr-browser probe-exec", { address: "term-2", argv: ["systemd-run", "--user", "--scope", "--slice=terminal-browser.slice", "--", "/home/test/.local/bin/herdr-browser", "probe-exec", "--", "http://localhost:3000/"], pid: 4242 }],
+    ["pixel cli/dist/main.js open", { address: "term-2", argv: ["zsh"], foreground: { name: "pixel", argv: ["/opt/tb/electron/pixel", "/opt/tb/cli/dist/main.js", "open", "http://localhost:3000/"], pid: 4242 } }],
+    ["env with TERMINAL_BROWSER_FRAMES=inline", { address: "term-2", argv: ["env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET", "PIXEL_SKIP_GRAPHICS_CHECK=1", "TERMINAL_BROWSER_FRAMES=inline", BROWSER, "open", "http://localhost:3000/"], pid: 4242 }],
+  ];
+
+  for (const [label, browserTerm] of cases) {
+    const state = install({
+      panes: [
+        { pane: "pane-term", tab: "tab-1", terminal: "term-1", focused: true },
+        { pane: "pane-browser", tab: "tab-1", terminal: "term-2" },
+      ],
+      terminals: [
+        { address: "term-1", foreground: { name: "zsh", pid: 1 } },
+        browserTerm,
+      ],
+      execHandler: async (cmd, args) => cmd === "ps" ? { code: 0, stdout: "pts/9\n", stderr: "" }
+        : cmd === "env" && args.includes("ls") ? { code: 0, stdout: JSON.stringify({ browsers: [{ key: "b1", tty: "/dev/pts/9" }] }), stderr: "" }
+        : cmd === "env" && args.includes("action") ? { code: 0, stdout: "{}", stderr: "" } : null,
+    });
+    const mod = new Mod(), cx = makeCx();
+    mod.init({}, cx);
+    mod.url.set_value("http://localhost:4000/");
+    mod.url.emit("submit", cx);
+    await cx.pending.at(-1);
+
+    assert.deepEqual(state.runs, [{ action: "pane.focus", payload: { pane: "pane-browser" } }], `reused for ${label}`);
+    const ls = state.execCalls.find((call) => call.cmd === "env" && call.args.includes("ls"));
+    assert.deepEqual(ls.args, [
+      "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+      BROWSER, "ls", "--all", "--json",
+    ], `ls args for ${label}`);
+    const action = state.execCalls.find((call) => call.cmd === "env" && call.args.includes("action"));
+    assert.deepEqual(action.args, [
+      "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+      BROWSER, "action", "--browser", "b1", "--", "tab", "new", "http://localhost:4000/",
+    ], `action args for ${label}`);
+  }
+});
+
+test("reuse ignores non-browser subcommands like socket, status, ls, and action even with terminal-browse foreground name", async () => {
+  const state = install({
+    panes: [
+      { pane: "pane-term", tab: "tab-1", terminal: "term-1", focused: true },
+      { pane: "pane-sock", tab: "tab-1", terminal: "term-sock" },
+      { pane: "pane-status", tab: "tab-1", terminal: "term-status" },
+      { pane: "pane-ls", tab: "tab-1", terminal: "term-ls" },
+      { pane: "pane-action", tab: "tab-1", terminal: "term-action" },
+    ],
+    terminals: [
+      { address: "term-1", foreground: { name: "zsh", pid: 1 } },
+      { address: "term-sock", argv: ["herdr-browser", "socket"], pid: 100 },
+      { address: "term-status", argv: ["herdr-browser", "status", "t1"], pid: 101 },
+      { address: "term-ls", argv: ["zsh"], foreground: { name: "terminal-browser", argv: [BROWSER, "ls", "--all", "--json"], pid: 102 } },
+      { address: "term-action", argv: ["zsh"], foreground: { name: "terminal-browse", argv: [BROWSER, "action", "--browser", "b1", "--", "snapshot"], pid: 103 } },
+    ],
+  });
+  const mod = new Mod(), cx = makeCx();
+  mod.init({}, cx);
+  mod.url.set_value("http://localhost:4000/");
+  mod.url.emit("submit", cx);
+  await cx.pending.at(-1);
+
+  assert.ok(!state.execCalls.some((call) => call.cmd === "ps"), "ps should not be queried for non-browser panes");
+  assert.equal(state.runs.length, 1);
+  assert.equal(state.runs[0].action, "pane.split");
+});
+
+test("daemon enables terminal.right_click once per mounted browser pane, retries on failure, forgets on close, and respects checking()", async () => {
+  const state = install({
+    props: () => ({ daemon: true }),
+    panes: [
+      { pane: "pane-1", tab: "tab-1", terminal: "term-shell" },
+      { pane: "pane-sock", tab: "tab-1", terminal: "term-sock" },
+      { pane: "pane-ls", tab: "tab-1", terminal: "term-ls" },
+      { pane: "pane-finished", tab: "tab-1", terminal: "term-finished" },
+    ],
+    terminals: [
+      { address: "term-shell", state: "live", argv: ["zsh"] },
+      { address: "term-sock", state: "live", argv: ["herdr-browser", "socket"] },
+      { address: "term-ls", state: "live", foreground: { name: "terminal-browse", argv: [BROWSER, "ls", "--all", "--json"], pid: 12 } },
+      { address: "term-finished", state: "finished", labels: { "tb.managed": "1" }, argv: ["herdr-browser", "probe-exec"] },
+      // Unmounted browser terminal: must wait until present in panes().
+      { address: "term-web", state: "live", argv: ["env", "-u", "TERM_PROGRAM", "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET", "PIXEL_SKIP_GRAPHICS_CHECK=1", BROWSER, "open", "http://localhost:3000/"] },
+      { address: "term-agent", state: "live", labels: { "tb.managed": "1" }, argv: ["herdr-browser", "probe-exec", "--", "https://example.com"] },
+    ],
+  });
+
+  const daemon = new Mod(), cx = makeCx();
+  daemon.init({}, cx);
+
+  // Render 1: neither browser terminal is mounted in panes() yet.
+  daemon.render(cx);
+  assert.deepEqual(state.runs, []);
+  assert.deepEqual(state.setSharedCalls, []);
+
+  // Render 2: mount term-web (succeeds) and term-agent (first attempt throws, should retry).
+  state.panes.push(
+    { pane: "pane-web", tab: "tab-1", terminal: "term-web" },
+    { pane: "pane-agent", tab: "tab-1", terminal: "term-agent" },
+  );
+  // Make the second call (term-agent) fail on first try.
+  let callCount = 0;
+  globalThis.__herdr.run = (action, payload) => {
+    callCount++;
+    if (action === "terminal.right_click" && payload.terminal === "term-agent" && callCount === 2) {
+      throw new Error("transient attach race");
+    }
+    state.runs.push({ action, payload });
+  };
+  daemon.render(cx);
+  assert.deepEqual(state.runs, [
+    { action: "terminal.right_click", payload: { to: "program", terminal: "term-web" } },
+  ]);
+
+  // Render 3: term-web is NOT re-called (respects manual toggle to "menu"); term-agent retries and succeeds.
+  daemon.render(cx);
+  assert.deepEqual(state.runs, [
+    { action: "terminal.right_click", payload: { to: "program", terminal: "term-web" } },
+    { action: "terminal.right_click", payload: { to: "program", terminal: "term-agent" } },
+  ]);
+
+  // Render 4: subsequent render calls neither again.
+  daemon.render(cx);
+  assert.equal(state.runs.length, 2);
+
+  // Render 5: term-agent disappears from terminals() and is forgotten.
+  state.terminals = state.terminals.filter((t) => t.address !== "term-agent");
+  state.panes = state.panes.filter((p) => p.terminal !== "term-agent");
+  daemon.render(cx);
+  assert.equal(state.runs.length, 2);
+
+  // Render 6: a new browser terminal reuses the address term-agent and is mounted -> applied again!
+  state.terminals.push({
+    address: "term-agent",
+    state: "live",
+    labels: { "tb.managed": "1" },
+    argv: ["herdr-browser", "probe-exec", "--", "https://example.org"],
+  });
+  state.panes.push({ pane: "pane-agent-2", tab: "tab-1", terminal: "term-agent" });
+  daemon.render(cx);
+  assert.deepEqual(state.runs, [
+    { action: "terminal.right_click", payload: { to: "program", terminal: "term-web" } },
+    { action: "terminal.right_click", payload: { to: "program", terminal: "term-agent" } },
+    { action: "terminal.right_click", payload: { to: "program", terminal: "term-agent" } },
+  ]);
+  assert.deepEqual(state.setSharedCalls, []);
+  assert.equal(state.execCalls.length, 0);
+
+  // Checking mode: daemon does nothing at all.
+  const checkState = install({
+    checking: true,
+    props: () => ({ daemon: true }),
+    panes: [{ pane: "pane-web", tab: "tab-1", terminal: "term-web" }],
+    terminals: [{ address: "term-web", state: "live", labels: { "tb.managed": "1" } }],
+  });
+  const checkDaemon = new Mod(), checkCx = makeCx();
+  checkDaemon.init({}, checkCx);
+  checkDaemon.render(checkCx);
+  assert.deepEqual(checkState.runs, []);
+  assert.deepEqual(checkState.setSharedCalls, []);
+  assert.equal(checkState.execCalls.length, 0);
 });

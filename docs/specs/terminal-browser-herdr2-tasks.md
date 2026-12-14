@@ -106,7 +106,7 @@
 
 ## Fase 4: Verificación independiente (writer ≠ verifier)
 
-- [ ] **T4.1 — Ejecutar verificación completa en subagente verificador limpio**
+- [x] **T4.1 — Ejecutar verificación completa en subagente verificador limpio**
   - **Aislamiento obligatorio (si corre pruebas pesadas en Arch Linux):** `systemd-run --user --scope --slice=agent-verification.slice` / `heavy.sh`, `HC_SESSION`, `XDG_STATE_HOME` y `TERMINAL_BROWSER_APPDATA` temporales.
   - **Comandos de verificación:**
     ```bash

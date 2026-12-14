@@ -1,8 +1,8 @@
 // The Web panel: open a URL or listener beside the agent or in the laptop browser.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { theme, spaces, panes, focused, exec, checking, props, layout, nextCommand, notify, shared, setShared } from "herdr";
-import { activeArm, openUrl, ARMED_KEY, ARM_DURATION_MS } from "./open.js";
+import { theme, spaces, panes, terminals, focused, exec, run, checking, props, layout, nextCommand, notify, shared, setShared } from "herdr";
+import { activeArm, openUrl, isBrowserTerminal, ARMED_KEY, ARM_DURATION_MS } from "./open.js";
 
 const TIMEOUT = 5000;
 const HIDDEN = [
@@ -120,6 +120,7 @@ export default class WebBrowser extends View {
   init(_props, cx) {
     this.isDaemon = Boolean(props()?.daemon);
     if (this.isDaemon) {
+      this.rightClickApplied = new Set();
       if (!checking()) {
         const arm = activeArm();
         if (arm) expireArm(cx, arm.until, Math.max(1, arm.until - Date.now()));
@@ -219,8 +220,29 @@ export default class WebBrowser extends View {
     });
   }
 
+  syncBrowserRightClick() {
+    const allTerminals = terminals() ?? [];
+    const allPanes = panes() ?? [];
+    const present = new Set(allTerminals.map((t) => t?.address).filter(Boolean));
+    for (const addr of this.rightClickApplied) {
+      if (!present.has(addr)) this.rightClickApplied.delete(addr);
+    }
+    const mounted = new Set(allPanes.map((p) => p?.terminal).filter(Boolean));
+    for (const t of allTerminals) {
+      if (!t?.address || t.state === "finished" || !mounted.has(t.address) ||
+          !isBrowserTerminal(t) || this.rightClickApplied.has(t.address)) continue;
+      try {
+        run("terminal.right_click", { to: "program", terminal: t.address });
+        this.rightClickApplied.add(t.address);
+      } catch (err) {
+        console.log(`web-browser: terminal.right_click failed for ${t.address}: ${err?.stack ?? err}`);
+      }
+    }
+  }
+
   render(cx) {
     if (this.isDaemon) {
+      if (!checking()) this.syncBrowserRightClick();
       return div().id("web-browser-daemon").size(0);
     }
     const t = theme();

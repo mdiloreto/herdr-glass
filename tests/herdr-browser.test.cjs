@@ -101,6 +101,14 @@ function makeMockHost(overrides = {}) {
       if (typeof overrides.readFile === "function") return overrides.readFile(p);
       throw new Error("ENOENT");
     },
+    readProcStat(pid) {
+      if (typeof overrides.readProcStat === "function") return overrides.readProcStat(pid);
+      return null;
+    },
+    statTtyRdev(ttyPath) {
+      if (typeof overrides.statTtyRdev === "function") return overrides.statTtyRdev(ttyPath);
+      return null;
+    },
     async psTty(pid) {
       if (typeof overrides.psTty === "function") return await overrides.psTty(pid);
       return null;
@@ -968,6 +976,196 @@ test("socket RPC enforces hello protocol/methods, tty precedence, listPanes null
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("socket RPC nested sub-PTY fallback resolves descendant callers via /proc ancestry and tty_nr while rejecting foreign/detached daemons", async () => {
+  const m = await loadMod();
+
+  // parseProcStat handles spaces and parentheses in comm
+  assert.deepEqual(
+    m.parseProcStat("1279417 (Web Content (runner 1)) S 2605500 1279417 1279417 34951 -1 4194304 0"),
+    { ppid: 2605500, ttyNr: 34951 },
+  );
+  assert.equal(m.parseProcStat("malformed"), null);
+
+  // Real-process sanity test on Linux when /proc/self/stat is readable
+  if (process.platform === "linux" && fs.existsSync("/proc/self/stat")) {
+    const defHost = m.createDefaultHost(process.env);
+    const selfStat = defHost.readProcStat(process.pid);
+    assert.ok(selfStat, "expected readProcStat(process.pid) to succeed on Linux");
+    assert.equal(selfStat.ppid, process.ppid);
+    assert.ok(Number.isInteger(selfStat.ttyNr) && selfStat.ttyNr >= 0);
+  }
+
+  const RDEV_102 = 34918; // /dev/pts/102 (browser pane t1mk)
+  const RDEV_103 = 34919; // /dev/pts/103 (agent pane t1m0)
+  const RDEV_105 = 34921; // /dev/pts/105 (original browser pane t1m5)
+  const RDEV_135 = 34951; // /dev/pts/135 (nested sub-PTY inside t1m0)
+  const RDEV_200 = 35016; // /dev/pts/200 (standalone non-Herdr Ghostty)
+
+  const procTable = {
+    // Nested sub-PTY chain: 1279417 -> 2605500 (tool runner on /dev/pts/135) -> 2605399 (t1m0 on /dev/pts/103)
+    1279417: { ppid: 2605500, ttyNr: RDEV_135 },
+    2605500: { ppid: 2605399, ttyNr: RDEV_135 },
+    2605399: { ppid: 1, ttyNr: RDEV_103 },
+
+    // Shared Electron daemon still child of t1m5 (on /dev/pts/105), NO ancestor on /dev/pts/200
+    3000001: { ppid: 3000000, ttyNr: 0 },
+    3000000: { ppid: 1, ttyNr: RDEV_105 },
+
+    // Detached Electron daemon reparented to PID 1
+    3000002: { ppid: 1, ttyNr: 0 },
+  };
+
+  const envTable = {
+    1279417: "PATH=/usr/bin\0HC_TERMINAL_ID=t1m0\0",
+    3000001: "HC_TERMINAL_ID=t1m5\0",
+    3000002: "HC_TERMINAL_ID=t1m5\0",
+  };
+
+  const rdevTable = {
+    "/dev/pts/102": RDEV_102,
+    "/dev/pts/103": RDEV_103,
+    "/dev/pts/105": RDEV_105,
+    "/dev/pts/135": RDEV_135,
+    "/dev/pts/200": RDEV_200,
+  };
+
+  const terms = {
+    t1m0: {
+      address: "t1m0",
+      state: "live",
+      pid: 2605399,
+      cwd: "/tmp/opencode",
+      argv: ["/usr/bin/zsh"],
+      foreground: { pid: 2605399, name: "agy" },
+      labels: { "herdr.space": "spA", "herdr.tab": "tabA" },
+    },
+    t1mk: {
+      address: "t1mk",
+      state: "live",
+      pid: 2700000,
+      cwd: "/tmp/opencode",
+      argv: ["terminal-browser", "open"],
+      labels: { "herdr.space": "spA", "herdr.tab": "tabA" },
+    },
+    t1m5: {
+      address: "t1m5",
+      state: "live",
+      pid: 3000000,
+      cwd: "/other",
+      argv: ["terminal-browser", "open"],
+      labels: { "herdr.space": "spB", "herdr.tab": "tabB" },
+    },
+  };
+
+  const { host, calls } = makeMockHost({
+    uid: 1000,
+    terminals: terms,
+    hcLs: async (labels = []) => {
+      const all = [
+        { address: "t1m0", state: "live" },
+        { address: "t1mk", state: "live" },
+        { address: "t1m5", state: "live" },
+      ];
+      if (labels.includes("herdr.space=spA")) {
+        return { hidden_finished: 0, terminals: all.filter((t) => t.address !== "t1m5") };
+      }
+      return { hidden_finished: 0, terminals: all };
+    },
+    readlink: (p) => {
+      if (p === "/proc/2605399/fd/0") return "/dev/pts/103";
+      if (p === "/proc/2700000/fd/0") return "/dev/pts/102";
+      if (p === "/proc/3000000/fd/0") return "/dev/pts/105";
+      throw new Error("ENOENT");
+    },
+    lstat: () => ({ uid: 1000 }),
+    readFile: (p) => {
+      const match = /^\/proc\/(\d+)\/environ$/.exec(p);
+      if (match && envTable[Number(match[1])]) return Buffer.from(envTable[Number(match[1])]);
+      throw new Error("ENOENT");
+    },
+    readProcStat: (pid) => procTable[pid] ?? null,
+    statTtyRdev: (ttyPath) => rdevTable[ttyPath] ?? null,
+  });
+
+  const ctx = {
+    host,
+    sockPath: "/run/user/1000/herdr-browser.sock",
+    slice: null,
+    frames: "inline",
+    attachWaitMs: 5000,
+    graceMs: 400,
+  };
+
+  // 1. Nested sub-PTY caller resolves t1m0 via verified /proc ancestry + tty_nr
+  assert.deepEqual(
+    await m.handleSocketRpc(
+      {
+        id: "n1",
+        method: "getCurrentPane",
+        params: { tty: "/dev/pts/135", cwd: "/tmp/opencode" },
+        caller: { pid: 1279417, cwd: "/tmp/opencode" },
+      },
+      ctx,
+    ),
+    { pane: { id: "t1m0", tab: "tabA" } },
+  );
+
+  // 2. listPanes for nested sub-PTY caller scopes to t1m0's herdr.space (spA -> t1m0, t1mk; excludes spB's t1m5)
+  const scopedList = await m.handleSocketRpc(
+    {
+      id: "n2",
+      method: "listPanes",
+      params: { tty: "/dev/pts/135" },
+      caller: { pid: 1279417, cwd: "/tmp/opencode" },
+    },
+    ctx,
+  );
+  assert.deepEqual(scopedList.panes.map((p) => p.id), ["t1m0", "t1mk"]);
+  assert.ok(calls.hcLs.some((lbls) => lbls.includes("herdr.space=spA")));
+
+  // 3. Shared Electron daemon negative case: child of t1m5 with stale HC_TERMINAL_ID=t1m5 querying non-Herdr /dev/pts/200 -> { pane: null }
+  assert.deepEqual(
+    await m.handleSocketRpc(
+      {
+        id: "n3",
+        method: "getCurrentPane",
+        params: { tty: "/dev/pts/200", cwd: "/other" },
+        caller: { pid: 3000001, cwd: "/other" },
+      },
+      ctx,
+    ),
+    { pane: null },
+  );
+
+  // 4. Detached Electron daemon negative case (ppid = 1, not descendant of t1m5) -> { pane: null }
+  assert.deepEqual(
+    await m.handleSocketRpc(
+      {
+        id: "n4",
+        method: "getCurrentPane",
+        params: { tty: "/dev/pts/200", cwd: "/other" },
+        caller: { pid: 3000002, cwd: "/other" },
+      },
+      ctx,
+    ),
+    { pane: null },
+  );
+
+  // 5. Exact TTY match precedence still wins over caller.pid's HC_TERMINAL_ID=t1m0
+  assert.deepEqual(
+    await m.handleSocketRpc(
+      {
+        id: "n5",
+        method: "getCurrentPane",
+        params: { tty: "/dev/pts/102", cwd: "/tmp/opencode" },
+        caller: { pid: 1279417, cwd: "/tmp/opencode" },
+      },
+      ctx,
+    ),
+    { pane: { id: "t1mk", tab: "tabA" } },
+  );
 });
 
 // ============================================================================

@@ -11,6 +11,7 @@ import {
   readFileSync,
   readlinkSync,
   realpathSync,
+  statSync,
   unlinkSync,
 } from "node:fs";
 import { connect as netConnect, createServer as netCreateServer } from "node:net";
@@ -455,6 +456,30 @@ export function createDefaultHost(env = process.env) {
 
     readFile(p) {
       return readFileSync(p);
+    },
+
+    readProcStat(pid) {
+      if (!Number.isInteger(pid) || pid <= 0) return null;
+      try {
+        const st = lstatSync(`/proc/${pid}`);
+        const myUid = typeof process.getuid === "function" ? process.getuid() : 0;
+        if (st.uid !== myUid) return null;
+        return parseProcStat(readFileSync(`/proc/${pid}/stat`, "utf8"));
+      } catch {
+        return null;
+      }
+    },
+
+    statTtyRdev(ttyPath) {
+      if (!isValidTtyPath(ttyPath)) return null;
+      try {
+        const st = statSync(ttyPath);
+        if (!st.isCharacterDevice()) return null;
+        const rdev = Number(st.rdev);
+        return Number.isInteger(rdev) && rdev > 0 ? rdev : null;
+      } catch {
+        return null;
+      }
     },
 
     async psTty(pid) {
@@ -1536,6 +1561,86 @@ export function parseSplitCommand(command) {
   return { splitDir, parentTty, allowClipboardRead, transparent, url };
 }
 
+export function parseProcStat(raw) {
+  if (typeof raw !== "string") return null;
+  const rparen = raw.lastIndexOf(")");
+  if (rparen === -1) return null;
+  const fields = raw.slice(rparen + 1).trim().split(/\s+/);
+  if (fields.length < 5) return null;
+  const ppid = Number(fields[1]);
+  const ttyNr = Number(fields[4]);
+  if (!Number.isInteger(ppid) || ppid < 0 || !Number.isInteger(ttyNr) || ttyNr < 0) {
+    return null;
+  }
+  return { ppid, ttyNr };
+}
+
+export function isCallerInsideTermWithTty(callerPid, termPid, targetTty, host) {
+  if (host.platform !== "linux") return false;
+  if (!Number.isInteger(callerPid) || callerPid <= 0) return false;
+  if (!Number.isInteger(termPid) || termPid <= 0) return false;
+  if (!isValidTtyPath(targetTty)) return false;
+
+  const targetRdev = typeof host.statTtyRdev === "function" ? host.statTtyRdev(targetTty) : null;
+  if (!Number.isInteger(targetRdev) || targetRdev <= 0) return false;
+
+  const myUid = host.getuid();
+  const visited = new Set();
+  let p = callerPid;
+  let ttyMatched = false;
+
+  for (let hops = 0; hops <= 32; hops++) {
+    if (!Number.isInteger(p) || p <= 1 || visited.has(p)) return false;
+    visited.add(p);
+
+    try {
+      const st = host.lstat(`/proc/${p}`);
+      if (st.uid !== myUid) return false;
+    } catch {
+      return false;
+    }
+
+    const info = typeof host.readProcStat === "function" ? host.readProcStat(p) : null;
+    if (!info || !Number.isInteger(info.ppid) || !Number.isInteger(info.ttyNr)) return false;
+
+    if (info.ttyNr > 0 && info.ttyNr === targetRdev) {
+      ttyMatched = true;
+    } else if (!ttyMatched) {
+      for (const fd of ["0", "1"]) {
+        try {
+          if (host.readlink(`/proc/${p}/fd/${fd}`) === targetTty) {
+            ttyMatched = true;
+            break;
+          }
+        } catch {
+          // ignore unreadable fd
+        }
+      }
+    }
+
+    if (p === termPid) {
+      return ttyMatched;
+    }
+    p = info.ppid;
+  }
+  return false;
+}
+
+async function resolveNestedPtyTerm(callerPid, targetTty, host) {
+  const callerTermId = readCallerHcTerminalId(callerPid, host);
+  if (!callerTermId) return null;
+  try {
+    const term = await host.hcGet(callerTermId, { timeoutMs: 1500 });
+    if (!term || term.state !== "live") return null;
+    if (typeof term.address !== "string" || term.address.includes("/")) return null;
+    if (!Number.isInteger(term.pid) || term.pid <= 0) return null;
+    if (!isCallerInsideTermWithTty(callerPid, term.pid, targetTty, host)) return null;
+    return term;
+  } catch {
+    return null;
+  }
+}
+
 function readCallerHcTerminalId(callerPid, host) {
   if (!Number.isInteger(callerPid) || callerPid <= 0) return null;
   if (host.platform !== "linux") return null;
@@ -1610,14 +1715,16 @@ export async function handleSocketRpc(req, ctx) {
     if (rawTty.length > 0) {
       if (!isValidTtyPath(rawTty)) return { pane: null };
       const { term } = await findLocalLiveByTty(rawTty, host);
-      return { pane: term ? formatPaneEntry(term) : null };
+      if (term) return { pane: formatPaneEntry(term) };
+      const nested = await resolveNestedPtyTerm(caller.pid, rawTty, host);
+      return { pane: nested ? formatPaneEntry(nested) : null };
     }
-    // Fallback to /proc/<caller.pid>/environ ONLY when params.tty is null/empty
+    // Fallback to /proc/<caller.pid>/environ when params.tty is null/empty
     const callerTermId = readCallerHcTerminalId(caller.pid, host);
     if (!callerTermId) return { pane: null };
     try {
       const term = await host.hcGet(callerTermId, { timeoutMs: 1500 });
-      if (!term || typeof term.address !== "string" || term.address.includes("/")) {
+      if (!term || term.state !== "live" || typeof term.address !== "string" || term.address.includes("/")) {
         return { pane: null };
       }
       return { pane: formatPaneEntry(term) };
@@ -1630,7 +1737,8 @@ export async function handleSocketRpc(req, ctx) {
     const rawTty = typeof params.tty === "string" ? params.tty.trim() : "";
     let terms;
     if (rawTty.length > 0 && isValidTtyPath(rawTty)) {
-      const { term, allDetails } = await findLocalLiveByTty(rawTty, host);
+      const { term: directTerm, allDetails } = await findLocalLiveByTty(rawTty, host);
+      const term = directTerm ?? (await resolveNestedPtyTerm(caller.pid, rawTty, host));
       const space = term?.labels?.["herdr.space"];
       if (typeof space === "string" && space) {
         terms = await fetchLocalLiveTerminalDetails(host, [`herdr.space=${space}`], 1500);

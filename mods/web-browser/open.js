@@ -1,4 +1,5 @@
 import { exec, run, notify, panes, terminals, spaces, shared, window } from "herdr";
+import { chooseHarmonicSplit, fetchTabLayoutRoot } from "./grid.js";
 
 export const ARMED_KEY = "web-browser.armed-until";
 export const ARM_DURATION_MS = 30000;
@@ -54,6 +55,26 @@ async function terminalBrowser(machine) {
   const path = r.stdout.trim();
   if (!path.startsWith("/") || /[\r\n]/.test(path)) throw new Error("lookup did not return an absolute executable path");
   return path;
+}
+
+async function liveTerminalSocket(machine) {
+  // Connect-test $XDG_RUNTIME_DIR/herdr-browser.sock so we only pass an active bridge socket
+  // (never a stale file) and agents in the same tab immediately see inCurrentTab: true.
+  const probe = [
+    'sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/herdr-browser.sock"',
+    '[ -S "$sock" ] || exit 1',
+    'node_bin=$(command -v node || { test -x "$HOME/.local/share/mise/shims/node" && printf "%s" "$HOME/.local/share/mise/shims/node"; } || { test -x /opt/homebrew/bin/node && printf "%s" /opt/homebrew/bin/node; })',
+    '[ -n "$node_bin" ] || exit 1',
+    '"$node_bin" -e \'const net=require("node:net");const p=process.argv[1];const s=net.connect(p);const t=setTimeout(()=>{s.destroy();process.exit(1);},300);s.on("connect",()=>{clearTimeout(t);s.destroy();process.stdout.write(p+"\\n");process.exit(0);});s.on("error",()=>{clearTimeout(t);process.exit(1);});\' "$sock"',
+  ].join("; ");
+  try {
+    const r = await exec("sh", ["-c", probe], { on: machine, timeout: 1500 });
+    if (!r || r.code !== 0) return null;
+    const sock = (r.stdout ?? "").trim();
+    return sock.startsWith("/") && !/[\r\n]/.test(sock) ? sock : null;
+  } catch {
+    return null;
+  }
 }
 
 const basename = (command) => typeof command === "string" ? command.split("/").at(-1) : "";
@@ -221,23 +242,42 @@ export async function openUrl({ url, machine = null, mode = "terminal", cx, curr
   try { if (await reuse({ machine, tab: source.tab, url: target, browser, valid })) return; } catch { /* split instead */ }
   if (!valid()) return;
 
+  const tabPanes = panes().filter((p) => p.tab === source.tab && p.pane);
+  const [layoutRoot, liveSocket] = await Promise.all([
+    tabPanes.length >= 2
+      ? fetchTabLayoutRoot({ machine, space: source.space, tab: source.tab, execFn: exec })
+      : Promise.resolve(null),
+    liveTerminalSocket(machine),
+  ]);
+  if (!valid()) return;
+
+  const placement = chooseHarmonicSplit({
+    sourcePaneId: original.pane,
+    tabPanes,
+    layoutRoot,
+    machine,
+  });
+
   try {
     // run queues pane creation. Herdr reports a launch failure or an early child exit.
     // Skip terminal-browser's Kitty graphics probe: Herdr supports Kitty graphics, and the
     // probe can race pane attach (especially over SSH), causing herdr-core to answer DA1 alone.
-    // Unset both TERM_PROGRAM and TERMINAL_BROWSER_TERMINAL_SOCKET to avoid stale-socket crashes,
-    // and force inline Kitty frames on remote machines so pixel-kitty does not pick Linux shared/file transport.
+    // Pass TERMINAL_BROWSER_TERMINAL_SOCKET only when a live bridge socket answers so agents
+    // in this tab share the browser seamlessly; otherwise unset it to avoid stale-socket crashes.
+    const socketEnv = liveSocket
+      ? [`TERMINAL_BROWSER_TERMINAL_SOCKET=${liveSocket}`]
+      : ["-u", "TERMINAL_BROWSER_TERMINAL_SOCKET"];
     const argv = [
       "env",
       "-u", "TERM_PROGRAM",
-      "-u", "TERMINAL_BROWSER_TERMINAL_SOCKET",
+      ...socketEnv,
       "PIXEL_SKIP_GRAPHICS_CHECK=1",
       ...(machine !== null ? ["TERMINAL_BROWSER_FRAMES=inline"] : []),
       browser, "open", target,
     ];
     run("pane.split", {
-      direction: "right",
-      pane: original.pane,
+      direction: placement.direction,
+      pane: placement.pane,
       argv,
     });
   } catch (e) {

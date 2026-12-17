@@ -10,7 +10,7 @@ const vendor = JSON.parse(fs.readFileSync(path.join(root, "vendor.json"), "utf8"
 const EXEC_RE = /(?<![\w$.])(?:env\.)?exec\(\s*(["'`])([^"'`]+)\1/g;
 const INSTALL_KEYS = ["brew", "brewCask", "pacman", "apt", "dnf", "script", "env", "hint"];
 const HELPER_KEYS = ["why", "mod", "repo", "commit", "package", "binary", "stamp", "needs"];
-const SHIPPED_MODS = ["worktree"];
+const SHIPPED_MODS = ["worktree", "picker"];
 
 const modsDir = path.join(root, "mods");
 const localMods = fs.readdirSync(modsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);

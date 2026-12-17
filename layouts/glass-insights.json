@@ -1,6 +1,6 @@
 {
   "id": "root",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "link_handlers": [
     "markdown-browser",
     "web-browser"
@@ -19,7 +19,10 @@
           "id": "brand",
           "type": "block",
           "content": {
-            "mod": "workspace-chrome"
+            "mod": "better-sidebar-rail",
+            "props": {
+              "view": "brand"
+            }
           },
           "size": {
             "px": 46
@@ -299,7 +302,8 @@
                     },
                     "reveal": "always",
                     "height": 30,
-                    "position": "top"
+                    "position": "top",
+                    "program_background": true
                   },
                   "background": "#07091030",
                   "border": {
@@ -312,7 +316,18 @@
                   },
                   "radius": 12,
                   "gap": 8,
-                  "lone": true
+                  "lone": true,
+                  "veil": 0.15,
+                  "focus_lone": false,
+                  "corners": {
+                    "radii": [
+                      12,
+                      12,
+                      12,
+                      12
+                    ],
+                    "outside": "chrome"
+                  }
                 }
               }
             },
@@ -549,5 +564,118 @@
     12,
     16
   ],
-  "window_blur": true
+  "window_blur": true,
+  "options": {
+    "pane_gaps": {
+      "kind": "choice",
+      "label": "Pane gaps",
+      "description": "Space between split panes.",
+      "default": "off",
+      "choices": [
+        {
+          "value": "off",
+          "label": "Off"
+        },
+        {
+          "value": "4",
+          "label": "4"
+        },
+        {
+          "value": "8",
+          "label": "8"
+        },
+        {
+          "value": "12",
+          "label": "12"
+        }
+      ],
+      "set": {
+        "4": {
+          "work-body": {
+            "gap": 4
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 4
+              }
+            }
+          }
+        },
+        "8": {
+          "work-body": {
+            "gap": 8
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 8
+              }
+            }
+          }
+        },
+        "12": {
+          "work-body": {
+            "gap": 12
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "gap": 12
+              }
+            }
+          }
+        }
+      }
+    },
+    "sidebar_button": {
+      "kind": "choice",
+      "label": "Sidebar button",
+      "description": "What clicking the sidebar button does.",
+      "default": "rail",
+      "choices": [
+        {
+          "value": "rail",
+          "label": "Fold to rail"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ]
+    },
+    "space_marks": {
+      "kind": "choice",
+      "label": "Space marks",
+      "description": "How spaces are marked in the sidebar.",
+      "default": "color",
+      "choices": [
+        {
+          "value": "color",
+          "label": "Color"
+        },
+        {
+          "value": "letter",
+          "label": "Letter"
+        }
+      ]
+    },
+    "helpers": {
+      "kind": "choice",
+      "label": "Helpers",
+      "description": "How an agent's helpers start in the agents list. Your own folds are kept.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "folded",
+          "label": "Folded"
+        }
+      ]
+    }
+  },
+  "preview": "layouts/glass-insights.svg"
 }

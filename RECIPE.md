@@ -4,7 +4,7 @@ This repository packages the `glass-insights` Herdr App layout and all the mods 
 
 ## Compatibility
 
-- **Herdr App:** `>= 0.1.16` (relies on shipped mods `workspace-chrome`, `workspace-status`, `worktree`, `agents`, and `picker` — none of which are overwritten by this pack).
+- **Herdr App:** `>= 0.1.19` (relies on shipped mods `workspace-chrome`, `workspace-status`, `worktree`, `agents`, and `picker` — none of which are overwritten by this pack).
 - **Platforms:** Linux and macOS.
 - **Provenance:** See [`PROVENANCE.md`](./PROVENANCE.md) for forked mods, base commits, and the third-party mods shipped unchanged (commits in `vendor.json`).
 

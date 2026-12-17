@@ -243,11 +243,21 @@ node scripts/release.mjs --help
   with evidence only when no release reference exists), provenance and
   license outputs, workflow docs (`docs/upstream-sync.md`, `AGENTS.md`,
   `README.md`, `RECIPE.md`), static tests (`node --test tests/*.test.cjs`, with
-  command and result recorded), and live `herdr-app check` on affected mods or
-  layout. `herdr-app` absence is reported `unverified` (never `ok`). The report
-  metadata carries the pinned baseline, baseline dispositions, dependency
-  updates/deferrals, fork states/deferrals, changed versions, commands/results
-  and waivers for audit.
+  command and result recorded), live `herdr-app check mods/<id>` on affected
+  mods, and static layout validation on affected layouts. `herdr-app check`
+  accepts mod folders only, so `layouts/glass-insights.json` is validated as
+  readable layout JSON with a root `id` and `children` array; runtime layout
+  rendering is covered by the upstream baseline/check. `herdr-app` absence is
+  reported `unverified` (never `ok`). Before affected mod checks, `release.mjs`
+  probes `herdr-app --version` against `requirements.json`
+  `herdrApp.minVersion`: when the installed app is older than the minimum,
+  affected mod live items are reported `unverified` (never `failed` or `ok`)
+  with the version evidence and can be waived, without running the
+  incompatible `herdr-app check`; unparseable/absent version output (including
+  fake binaries without `--version`) keeps the existing check behavior. The
+  report metadata carries the pinned baseline, baseline dispositions,
+  dependency updates/deferrals, fork states/deferrals, changed versions,
+  commands/results and waivers for audit.
 - `waive <item-id> --rationale TEXT --accept-by TEXT [--accept-by ...]` records
   a waiver in `sync/waivers.json` (`{ schema: 1, waivers: { "<id>": {
   rationale, acceptedBy } } }`). Waivers apply only to `unverified` or

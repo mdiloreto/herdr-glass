@@ -64,6 +64,7 @@ async function makeFixture(t, {
   tests = {},
   tag = true,
   gitRepo = true,
+  minVersion = "0.1.16",
 } = {}) {
   const root = tempDir(t, "release-fixture-");
   write(path.join(root, "sync/herdr-app.json"), JSON.stringify({
@@ -90,7 +91,7 @@ async function makeFixture(t, {
   write(path.join(root, "sync/dispositions.json"), JSON.stringify({ schema: 1, items: {} }, null, 2));
   write(path.join(root, "vendor.json"), "[]\n");
   write(path.join(root, "requirements.json"), JSON.stringify({
-    herdrApp: { minVersion: "0.1.16" },
+    herdrApp: { minVersion },
     system: [],
     programs: {},
     helpers: {},
@@ -140,6 +141,38 @@ function fakeHerdrApp(t, exitCode = 0) {
   fs.writeFileSync(file, `#!/bin/sh\nexit ${exitCode}\n`);
   fs.chmodSync(file, 0o755);
   return file;
+}
+
+function fakeRunner({ version = {}, check = {} } = {}) {
+  const calls = [];
+  const makeResult = (command, args, spec) => {
+    const exitCode = spec.exitCode ?? 0;
+    const error = spec.error ?? null;
+    return {
+      command: [command, ...args].join(" "),
+      exitCode,
+      signal: null,
+      ok: exitCode === 0 && !error,
+      error,
+      stdout: spec.stdout ?? "",
+      stderr: spec.stderr ?? "",
+    };
+  };
+  const runner = (command, args, options) => {
+    calls.push({ command, args: [...args], cwd: options?.cwd });
+    if (args[0] === "--version") return makeResult(command, args, version);
+    if (args[0] === "check") return makeResult(command, args, check);
+    return {
+      command: [command, ...args].join(" "),
+      exitCode: 1,
+      signal: null,
+      ok: false,
+      error: { code: "ERROR", message: "unexpected command" },
+      stdout: "",
+      stderr: "",
+    };
+  };
+  return { runner, calls };
 }
 
 function runCli(args, { env } = {}) {
@@ -225,33 +258,42 @@ test("version checks require layout and versioned mod bumps when changed since l
   assert.equal(report.items.find((item) => item.id === "release.version.mods.preview-plus").upstreamRef.currentVersion, "1.0.1-glass.2");
 });
 
-test("live herdr-app absence is unverified, can be waived, and waivers do not clear failures", async (t) => {
-  const { root } = await makeFixture(t);
+test("live herdr-app absence is unverified for mods, layout is statically validated, can be waived, and waivers do not clear failures", async (t) => {
+  const { root } = await makeFixture(t, {
+    mods: { alpha: { "main.js": "v1\n" } },
+  });
   const { runReleaseCheck, recordReleaseWaiver } = await lib("release.mjs");
   const { computeExitCode } = await lib("sync-common.mjs");
   const missingApp = "missing-herdr-app-xyz";
   write(path.join(root, "layouts/glass-insights.json"), JSON.stringify(minimalLayout({ version: "1.0.1", extra: true }), null, 2));
+  write(path.join(root, "mods/alpha/main.js"), "v2\n");
 
   const unwaived = await runReleaseCheck({ root, offline: true, herdrApp: missingApp });
   assert.equal(computeExitCode(unwaived), 1);
-  const liveItem = unwaived.items.find((item) => item.id === "release.live.layout");
+  const layoutItem = unwaived.items.find((item) => item.id === "release.live.layout");
+  assert.equal(layoutItem.status, "ok");
+  assert.equal(layoutItem.classification, "ok");
+  assert.ok(layoutItem.evidence.some((entry) => entry.includes("herdr-app check accepts mod folders only")));
+  assert.ok(layoutItem.evidence.some((entry) => entry.includes("statically validated")));
+  assert.ok(!unwaived.metadata.commands.some((entry) => entry.itemId === "release.live.layout"));
+  const liveItem = unwaived.items.find((item) => item.id === "release.live.mod.alpha");
   assert.equal(liveItem.status, "unverified");
   assert.equal(liveItem.classification, "unverified");
   assert.ok(liveItem.evidence.some((entry) => entry.includes("command:")));
   assert.ok(liveItem.evidence.some((entry) => entry.includes("not available")));
-  assert.ok(unwaived.metadata.commands.some((entry) => entry.itemId === "release.live.layout" && entry.status === "unverified"));
+  assert.ok(unwaived.metadata.commands.some((entry) => entry.itemId === "release.live.mod.alpha" && entry.status === "unverified"));
 
-  recordReleaseWaiver(root, "release.live.layout", {
+  recordReleaseWaiver(root, "release.live.mod.alpha", {
     rationale: "CI runner has no Herdr App binary",
     acceptBy: ["maintainer", "release-approver"],
   });
   const waived = await runReleaseCheck({ root, offline: true, herdrApp: missingApp });
   assert.equal(computeExitCode(waived), 0);
-  const waivedItem = waived.items.find((item) => item.id === "release.live.layout");
+  const waivedItem = waived.items.find((item) => item.id === "release.live.mod.alpha");
   assert.equal(waivedItem.status, "waived");
   assert.equal(waivedItem.classification, "waived");
   assert.ok(waivedItem.evidence.some((entry) => entry.includes("waiver: CI runner")));
-  assert.equal(waived.metadata.waivers.applied[0].id, "release.live.layout");
+  assert.equal(waived.metadata.waivers.applied[0].id, "release.live.mod.alpha");
 
   // Waiver cannot clear a failed static test or a missing version bump.
   write(path.join(root, "tests/fail.test.cjs"), "const { test } = require('node:test'); test('bad', () => { throw new Error('fail'); });\n");
@@ -264,6 +306,113 @@ test("live herdr-app absence is unverified, can be waived, and waivers do not cl
   assert.equal(failed.items.find((item) => item.id === "release.version.layout").status, "failed");
   assert.ok(failed.metadata.waivers.ignored.some((entry) => entry.id === "release.tests"));
   assert.ok(failed.metadata.waivers.ignored.some((entry) => entry.id === "release.version.layout"));
+});
+
+test("live mod checks are unverified and waivable when installed Herdr App is older than requirements minimum", async (t) => {
+  const { root } = await makeFixture(t, {
+    mods: { alpha: { "main.js": "v1\n" } },
+    minVersion: "0.1.19",
+  });
+  write(path.join(root, "mods/alpha/main.js"), "v2\n");
+  const { runReleaseCheck, recordReleaseWaiver } = await lib("release.mjs");
+  const { computeExitCode } = await lib("sync-common.mjs");
+  const { runner, calls } = fakeRunner({ version: { stdout: "herdr-app 0.1.18\n" } });
+  const report = await runReleaseCheck({ root, offline: true, runner });
+  assert.equal(computeExitCode(report), 1);
+  const item = report.items.find((entry) => entry.id === "release.live.mod.alpha");
+  assert.equal(item.status, "unverified");
+  assert.equal(item.classification, "unverified");
+  assert.ok(item.evidence.some((entry) => entry.includes("herdr-app --version")));
+  assert.ok(item.evidence.some((entry) => entry.includes("0.1.18") && entry.includes("0.1.19")));
+  assert.ok(item.evidence.some((entry) => entry.includes("skipped herdr-app check mods/alpha")));
+  assert.match(item.suggestedAction, /Update Herdr App/);
+  assert.match(item.suggestedAction, /waiver/);
+  assert.ok(calls.some((call) => call.args[0] === "--version"));
+  assert.ok(!calls.some((call) => call.args[0] === "check" && call.args[1] === "mods/alpha"));
+  assert.ok(report.metadata.commands.some((entry) => entry.command.includes("--version") && entry.status === "unverified"));
+
+  recordReleaseWaiver(root, "release.live.mod.alpha", {
+    rationale: "Local Herdr App is 0.1.18",
+    acceptBy: ["maintainer"],
+  });
+  const waived = await runReleaseCheck({ root, offline: true, runner });
+  assert.equal(computeExitCode(waived), 0);
+  assert.equal(waived.items.find((entry) => entry.id === "release.live.mod.alpha").status, "waived");
+});
+
+test("live mod checks run when Herdr App version is sufficient or unknown", async (t) => {
+  const { root } = await makeFixture(t, {
+    mods: { alpha: { "main.js": "v1\n" } },
+    minVersion: "0.1.19",
+  });
+  write(path.join(root, "mods/alpha/main.js"), "v2\n");
+  const { runReleaseCheck } = await lib("release.mjs");
+  const { computeExitCode } = await lib("sync-common.mjs");
+
+  for (const stdout of ["herdr-app 0.1.19\n", "herdr-app 0.2.0\n"]) {
+    const { runner, calls } = fakeRunner({ version: { stdout } });
+    const report = await runReleaseCheck({ root, offline: true, runner });
+    assert.equal(computeExitCode(report), 0, stdout);
+    const item = report.items.find((entry) => entry.id === "release.live.mod.alpha");
+    assert.equal(item.status, "ok");
+    assert.ok(calls.some((call) => call.args[0] === "--version"));
+    assert.ok(calls.some((call) => call.args[0] === "check" && call.args[1] === "mods/alpha"));
+    assert.ok(report.metadata.commands.some((entry) => entry.itemId === "release.live.mod.alpha" && entry.command.includes("check mods/alpha")));
+  }
+
+  for (const version of [
+    { stdout: "herdr-app dev-build\n", exitCode: 0 },
+    { stdout: "", exitCode: 0 },
+    { stdout: "", exitCode: 1 },
+  ]) {
+    const { runner, calls } = fakeRunner({ version });
+    const report = await runReleaseCheck({ root, offline: true, runner });
+    assert.equal(computeExitCode(report), 0, JSON.stringify(version));
+    assert.ok(calls.some((call) => call.args[0] === "check" && call.args[1] === "mods/alpha"), JSON.stringify(version));
+    assert.equal(report.items.find((entry) => entry.id === "release.live.mod.alpha").status, "ok");
+  }
+
+  const failing = fakeRunner({
+    version: { stdout: "herdr-app 0.1.19\n" },
+    check: { exitCode: 1, stderr: "check failed" },
+  });
+  const report = await runReleaseCheck({ root, offline: true, runner: failing.runner });
+  assert.equal(computeExitCode(report), 1);
+  const item = report.items.find((entry) => entry.id === "release.live.mod.alpha");
+  assert.equal(item.status, "failed");
+  assert.equal(item.classification, "failed");
+});
+
+test("layout live verification statically validates layout JSON without invoking herdr-app", async (t) => {
+  const { root } = await makeFixture(t);
+  const { runReleaseCheck, layoutLiveCheck } = await lib("release.mjs");
+  const { computeExitCode } = await lib("sync-common.mjs");
+  write(path.join(root, "layouts/glass-insights.json"), JSON.stringify(minimalLayout({ version: "1.0.1", extra: true }), null, 2));
+  const valid = layoutLiveCheck(root);
+  assert.equal(valid.status, "ok");
+  assert.equal(valid.classification, "ok");
+  assert.ok(valid.evidence.some((entry) => entry.includes("herdr-app check accepts mod folders only")));
+  assert.ok(valid.evidence.some((entry) => entry.includes("statically validated")));
+
+  const report = await runReleaseCheck({ root, offline: true, herdrApp: "missing-herdr-app-xyz" });
+  assert.equal(computeExitCode(report), 0);
+  const item = report.items.find((entry) => entry.id === "release.live.layout");
+  assert.equal(item.status, "ok");
+  assert.equal(item.classification, "ok");
+  assert.ok(!report.metadata.commands.some((entry) => entry.itemId === "release.live.layout"));
+
+  write(path.join(root, "layouts/glass-insights.json"), "{ not json\n");
+  const invalid = layoutLiveCheck(root);
+  assert.equal(invalid.status, "failed");
+  assert.equal(invalid.classification, "failed");
+  assert.ok(invalid.evidence.some((entry) => entry.includes("static validation failed")));
+  assert.ok(invalid.evidence.some((entry) => entry.includes("herdr-app check accepts mod folders only")));
+
+  write(path.join(root, "layouts/glass-insights.json"), JSON.stringify({ version: "1.0.1" }));
+  const structural = layoutLiveCheck(root);
+  assert.equal(structural.status, "failed");
+  assert.equal(structural.classification, "failed");
+  assert.ok(structural.evidence.some((entry) => entry.includes("root id")));
 });
 
 test("static tests run, record command/results, and failing tests block release", async (t) => {
@@ -356,7 +505,9 @@ test("prepare bumps missing versions, writes audit/PR artifacts, and performs no
 });
 
 test("CLI check, waive, prepare, usage and runtime errors follow deterministic exit codes", async (t) => {
-  const { root } = await makeFixture(t);
+  const { root } = await makeFixture(t, {
+    mods: { alpha: { "main.js": "v1\n" } },
+  });
   const app = fakeHerdrApp(t);
   const env = { ...process.env };
 
@@ -379,9 +530,10 @@ test("CLI check, waive, prepare, usage and runtime errors follow deterministic e
 
   // Unverified live check -> waive -> clean pass.
   write(path.join(root, "layouts/glass-insights.json"), JSON.stringify(minimalLayout({ version: "1.0.1", extra: true }), null, 2));
+  write(path.join(root, "mods/alpha/main.js"), "v2\n");
   const unwaived = runCli(["check", "--root", root, "--offline", "--herdr-app", "missing-herdr-app-xyz", "--json"], { env });
   assert.equal(unwaived.status, 1, unwaived.stderr);
-  const liveId = "release.live.layout";
+  const liveId = "release.live.mod.alpha";
   assert.equal(JSON.parse(unwaived.stdout).items.find((item) => item.id === liveId).status, "unverified");
   const waive = runCli([
     "waive", liveId, "--rationale", "No app in CI", "--accept-by", "tester", "--accept-by", "release-owner",

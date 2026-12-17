@@ -439,6 +439,69 @@ function staticTestsItem(root, runner) {
   };
 }
 
+function parseLooseVersion(value) {
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(String(value ?? ""));
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+function compareVersions(a, b) {
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  }
+  return 0;
+}
+
+// herdr-app check accepts mod folders only, so layouts are validated statically.
+export function layoutLiveCheck(root) {
+  const target = PACK_LAYOUT;
+  const evidence = [];
+  let layout = null;
+  let error = null;
+  try {
+    layout = JSON.parse(readFileSync(join(root, target), "utf8"));
+  } catch (err) {
+    error = err?.message ?? String(err);
+  }
+  if (!error && (!layout || typeof layout !== "object" || Array.isArray(layout)
+    || typeof layout.id !== "string" || !layout.id || !Array.isArray(layout.children))) {
+    error = "layout JSON must be an object with a non-empty root id and a children array";
+  }
+  if (error) {
+    evidence.push(`static validation failed: ${error}`);
+    evidence.push("herdr-app check accepts mod folders only; layout JSON statically validated; runtime layout rendering is covered by upstream baseline/check");
+    return createItem({
+      id: "release.live.layout",
+      kind: "live",
+      status: "failed",
+      classification: "failed",
+      upstreamRef: { path: target },
+      affectedPackFiles: [target],
+      evidence,
+      suggestedAction: `Fix ${target} so it is valid layout JSON before release`,
+      acceptance: [`${target} is readable valid layout JSON with root id and children`],
+      applyable: false,
+    });
+  }
+  evidence.push(`static validation: ${target} is valid JSON with root id and children`);
+  evidence.push("herdr-app check accepts mod folders only; layout JSON statically validated; runtime layout rendering is covered by upstream baseline/check");
+  return createItem({
+    id: "release.live.layout",
+    kind: "live",
+    status: "ok",
+    classification: "ok",
+    upstreamRef: { path: target },
+    affectedPackFiles: [target],
+    evidence,
+    suggestedAction: "",
+    acceptance: [
+      `${target} is readable valid layout JSON with root id and children`,
+      "node scripts/upstream.mjs check --json reports layout items ok",
+    ],
+    applyable: false,
+  });
+}
+
 function liveCheckItem({ id, target, commandLabel, runner, herdrApp, root }) {
   const args = ["check", target];
   const res = runner(herdrApp, args, { cwd: root });
@@ -483,6 +546,22 @@ function liveCheckItem({ id, target, commandLabel, runner, herdrApp, root }) {
   };
 }
 
+function herdrAppVersionState({ root, runner, herdrApp }) {
+  const args = ["--version"];
+  const res = runner(herdrApp, args, { cwd: root });
+  if (isMissingCommand(res)) return { missing: true, res };
+  const command = res.command ?? formatCommand(herdrApp, args);
+  const output = `${res.stdout || ""}${res.stderr || ""}`.trim();
+  const installed = parseLooseVersion(output);
+  const requirements = readFileJson(root, "requirements.json");
+  const minVersion = requirements?.herdrApp?.minVersion;
+  const minimum = parseLooseVersion(minVersion);
+  if (res.ok && installed && minimum && compareVersions(installed, minimum) < 0) {
+    return { outdated: true, res, command, output, installed, minVersion };
+  }
+  return { outdated: false, res, command, output };
+}
+
 function liveItems({ root, state, runner, herdrApp }) {
   const items = [];
   const commands = [];
@@ -517,30 +596,57 @@ function liveItems({ root, state, runner, herdrApp }) {
     }));
     return { items, commands };
   }
-  for (const modId of affectedMods) {
-    const result = liveCheckItem({
-      id: `release.live.mod.${modId}`,
-      target: `mods/${modId}`,
-      commandLabel: modId,
-      runner,
-      herdrApp,
-      root,
+  const version = affectedMods.length > 0
+    ? herdrAppVersionState({ root, runner, herdrApp })
+    : null;
+  if (version?.outdated) {
+    const installedLabel = version.installed.join(".");
+    const detail = version.output.split("\n").slice(-4).join(" | ");
+    for (const modId of affectedMods) {
+      const id = `release.live.mod.${modId}`;
+      const target = `mods/${modId}`;
+      const evidence = [
+        `command: ${version.command}`,
+        `exit code: ${version.res.exitCode}`,
+      ];
+      if (detail) evidence.push(`output: ${detail}`);
+      evidence.push(`installed Herdr App ${installedLabel} is older than required minimum ${version.minVersion} from requirements.json`);
+      evidence.push(`skipped herdr-app check ${target}: installed Herdr App is older than the required minimum and may lack host exports used by pack mods`);
+      items.push(createItem({
+        id,
+        kind: "live",
+        status: "unverified",
+        classification: "unverified",
+        upstreamRef: { path: target },
+        affectedPackFiles: [target],
+        evidence,
+        suggestedAction: `Update Herdr App to ${version.minVersion} or newer and run herdr-app check ${target}, or record a waiver`,
+        acceptance: [`herdr-app --version reports >= ${version.minVersion}`, `herdr-app check ${target}`],
+        applyable: false,
+      }));
+    }
+    commands.push({
+      itemId: "release.live",
+      command: version.command,
+      exitCode: version.res.exitCode ?? null,
+      ok: Boolean(version.res.ok),
+      status: "unverified",
     });
-    items.push(result.item);
-    commands.push(result.commandRecord);
+  } else {
+    for (const modId of affectedMods) {
+      const result = liveCheckItem({
+        id: `release.live.mod.${modId}`,
+        target: `mods/${modId}`,
+        commandLabel: modId,
+        runner,
+        herdrApp,
+        root,
+      });
+      items.push(result.item);
+      commands.push(result.commandRecord);
+    }
   }
-  if (layoutAffected) {
-    const result = liveCheckItem({
-      id: "release.live.layout",
-      target: PACK_LAYOUT,
-      commandLabel: "layout",
-      runner,
-      herdrApp,
-      root,
-    });
-    items.push(result.item);
-    commands.push(result.commandRecord);
-  }
+  if (layoutAffected) items.push(layoutLiveCheck(root));
   return { items, commands };
 }
 

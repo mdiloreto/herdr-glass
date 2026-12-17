@@ -1,6 +1,6 @@
 {
   "$comment": "Programs the pack's mods run. scripts/install.mjs reads this file; tests/requirements.test.cjs fails when a mod runs a program listed in neither programs nor system.",
-  "herdrApp": { "minVersion": "0.1.16" },
+  "herdrApp": { "minVersion": "0.1.19" },
   "system": ["cmd", "env", "explorer.exe", "find", "head", "ls", "mdfind", "open", "osascript", "powershell", "powershell.exe", "ps", "pwd", "pwsh", "rm", "rundll32.exe", "sh", "test", "uname", "where.exe", "xdg-open"],
   "programs": {
     "git": {

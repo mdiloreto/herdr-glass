@@ -28,8 +28,10 @@ Run the scripts with `--root <repo>` (defaults to the repository/cwd) and
    copy shipped layout node IDs/set patches into `glass-insights`.
 3. Verify every change with the item's acceptance commands (for example
    `node --test tests/*.test.cjs`, `node scripts/lib/provenance.mjs check`,
-   and `herdr-app check mods/<id>` when available). `herdr-app` absence is
-   reported `unverified`/`blocked`, never `ok`.
+   and `herdr-app check mods/<id>` when available). `herdr-app` absence, or an
+   installed app older than `requirements.json` `herdrApp.minVersion`, is
+   reported `unverified`/`blocked`, never `ok`; affected layouts are validated
+   statically because `herdr-app check` accepts mod folders only.
 4. Record reviewed decisions with evidence: `upstream.mjs dispose`,
    `deps.mjs defer` / `forks.mjs defer`, or `release.mjs waive` (waivers only
    for unverified/blocked items). A work item is complete only when the

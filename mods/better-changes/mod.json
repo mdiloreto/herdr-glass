@@ -1,9 +1,14 @@
 {
-  "version": "2.2.0",
+  "version": "2.2.1",
   "place": "right",
   "size": 368,
   "title": "Better Changes",
-  "overlay": { "kind": "popup", "width": 1, "height": 1, "frame": "none" },
+  "overlay": {
+    "kind": "popup",
+    "width": 1,
+    "height": 1,
+    "frame": "none"
+  },
   "settings": {
     "refresh": {
       "status": "10s"

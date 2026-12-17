@@ -109,10 +109,10 @@ function noOpacity(node) {
   return n.opacityVal === undefined && (n.kids ?? []).every(noOpacity);
 }
 
-async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set(), checking = true }) {
+async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set(), checking = true, layoutOptions = () => ({}), stored = {} }) {
   let panesCalls = 0;
   const sharedState = new Map([["layout", "glass-insights"], ["agents.sort", "priority"]]);
-  const storage = new Map([["changed", "{}"], ["pins", "[]"]]);
+  const storage = new Map([["changed", "{}"], ["pins", "[]"], ...Object.entries(stored)]);
   const draftHelpers = await import("../mods/rail-next/views/agent-drafts.mjs");
   const host = {
     fs: { readdir: async () => [] },
@@ -139,6 +139,7 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     setShared: (k, v) => { sharedState.set(k, v); return null; },
     setAgentOrder: () => null,
     layout: () => ({ id: "root", children: [{ id: "sidebar", size: { px: sidebarWidth } }] }),
+    layoutOptions: () => layoutOptions(),
     appHome: () => "/tmp/app",
     readTextFile: async () => null,
     findNode,
@@ -184,6 +185,8 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     getPanesCalls: () => panesCalls,
     resetPanesCalls: () => { panesCalls = 0; },
     setSidebarWidth: (w) => { sidebarWidth = w; },
+    storage,
+    layoutOptionsRef: (value) => { layoutOptions = () => value; },
   };
 }
 
@@ -400,4 +403,82 @@ test("with showDrafts off a draft tile keeps the idle green ring and no draft ra
   assert.ok(borders.every((n) => n.borderColor !== THEME.muted), "no muted draft ring");
   // Plain idle agents tie on rank; the priority sort puts d2 first (d1 is not promoted).
   assert.deepEqual([...m.view.readView().list.map((a) => a.address)], ["d2", "d1"]);
+});
+
+test("helpers option folds by default and explicit choices persist in localStorage", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({
+    sidebarWidth: 268,
+    ...fx,
+    layoutOptions: () => ({ helpers: "folded" }),
+  });
+  let ids = collectIds(m.view.render());
+  assert.ok(!ids.includes("sub-t2"), "folded default hides helpers t2");
+  assert.ok(!ids.includes("sub-t3"), "folded default hides helpers t3");
+
+  // Clicking the helper fold saves the explicit opposite choice.
+  m.view.toggleFold("t1", m.cx);
+  assert.deepEqual(JSON.parse(m.storage.get("helpers.folded")), { t1: false });
+  ids = collectIds(m.view.render());
+  assert.ok(ids.includes("sub-t2"), "explicit unfolded choice shows t2");
+  assert.ok(ids.includes("sub-t3"), "explicit unfolded choice shows t3");
+
+  // A stored explicit folded choice hides helpers even when the layout shows them.
+  m.layoutOptionsRef({ helpers: "show" });
+  m.view.toggleFold("t1", m.cx);
+  assert.deepEqual(JSON.parse(m.storage.get("helpers.folded")), { t1: true });
+  ids = collectIds(m.view.render());
+  assert.ok(!ids.includes("sub-t2"), "explicit folded choice hides t2");
+});
+
+test("stored helper choices override layoutOptions defaults both ways", async () => {
+  const fx = fixtureAgents();
+  fx.agentList[0].status = "working";
+  const folded = await mountAgents({
+    sidebarWidth: 268,
+    ...fx,
+    layoutOptions: () => ({ helpers: "show" }),
+    stored: { "helpers.folded": JSON.stringify({ t1: true }) },
+  });
+  assert.ok(!collectIds(folded.view.render()).includes("sub-t2"));
+
+  const shown = await mountAgents({
+    sidebarWidth: 268,
+    ...fx,
+    layoutOptions: () => ({ helpers: "folded" }),
+    stored: { "helpers.folded": JSON.stringify({ t1: false }) },
+  });
+  assert.ok(collectIds(shown.view.render()).includes("sub-t2"));
+});
+
+test("a blocked helper stays visible even when helpers are folded", async () => {
+  const fx = fixtureAgents();
+  fx.agentList[1].status = "blocked";
+  fx.terminalList[1].status = "blocked";
+  const m = await mountAgents({
+    sidebarWidth: 268,
+    ...fx,
+    layoutOptions: () => ({ helpers: "folded" }),
+    stored: { "helpers.folded": JSON.stringify({ t1: true }) },
+  });
+  const ids = collectIds(m.view.render());
+  assert.ok(ids.includes("sub-t2"), "blocked helper is forced visible");
+  assert.ok(ids.includes("sub-t3"), "forced helper group shows siblings");
+});
+
+test("Agents heading shows the total count and needs-you count", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 268, ...fx });
+  let texts = collectTexts(m.view.render());
+  assert.ok(texts.includes("Agents"));
+  assert.ok(texts.includes("4"), "heading shows total agent count");
+  assert.ok(!texts.some((text) => String(text).includes("you")));
+
+  fx.agentList[0].status = "blocked";
+  texts = collectTexts(m.view.render());
+  assert.ok(texts.includes("1 needs you"), `heading shows singular needs count: ${texts.join("|")}`);
+
+  fx.agentList[1].status = "blocked";
+  texts = collectTexts(m.view.render());
+  assert.ok(texts.includes("2 need you"), `heading shows plural needs count: ${texts.join("|")}`);
 });

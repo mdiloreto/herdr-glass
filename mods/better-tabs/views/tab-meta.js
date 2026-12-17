@@ -245,3 +245,21 @@ export function tabTooltip(tab, mine, terminalIndex, space = null) {
 
   return lines.join("\n");
 }
+
+// Tabs partly or fully scrolled out of view on each side, nearest first.
+// `widths` maps tab id -> measured px width. Unmeasured tabs leave the previous
+// edges untouched (returns empty lists) until the next layout pass reports them.
+export function computeHiddenTabs(tabs, widths, { offset = 0, viewport = 0, gap = 0 } = {}) {
+  const left = [];
+  const right = [];
+  if (!(viewport > 0)) return { left, right };
+  let x = 0;
+  for (const tab of tabs ?? []) {
+    const width = widths?.get?.(tab.id);
+    if (width === undefined) return { left: [], right: [] };
+    if (x < offset - 1) left.unshift(tab.id);
+    else if (x + width > offset + viewport + 1) right.push(tab.id);
+    x += width + gap;
+  }
+  return { left, right };
+}

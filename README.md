@@ -220,7 +220,7 @@ Switching to the layout already shown does nothing, and the pack ships no second
 
 ## Requirements
 
-Herdr App 0.1.16 or later, on Linux or macOS. The installer reports most missing programs and how to get them. Check `curl` and `sqlite3` yourself, and on Linux also `lsof` and `setsid`.
+Herdr App 0.1.19 or later, on Linux or macOS. The installer reports most missing programs and how to get them. Check `curl` and `sqlite3` yourself, and on Linux also `lsof` and `setsid`.
 
 | Program | Used for |
 | --- | --- |

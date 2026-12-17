@@ -1,95 +1,229 @@
 {
   "$comment": "Programs the pack's mods run. scripts/install.mjs reads this file; tests/requirements.test.cjs fails when a mod runs a program listed in neither programs nor system.",
-  "herdrApp": { "minVersion": "0.1.19" },
-  "system": ["cmd", "env", "explorer.exe", "find", "head", "ls", "mdfind", "open", "osascript", "powershell", "powershell.exe", "ps", "pwd", "pwsh", "rm", "rundll32.exe", "sh", "test", "uname", "where.exe", "xdg-open"],
-  "programs": {
-    "git": {
-      "why": "Branch, worktree and change views in most panels.",
-      "required": true,
-      "mods": ["better-changes", "better-files", "better-sidebar-rail", "branch-pr", "ci-dash", "goto", "markdown-browser", "preview-plus", "rail-next", "space-folders-next", "t3-inbox", "t3-new-menu", "t3-picker", "usage-limits-fleet-canary"],
-      "install": { "brew": "git", "pacman": "git", "apt": "git", "dnf": "git" }
-    },
-    "gh": {
-      "why": "Pull request and CI panels.",
-      "required": true,
-      "mods": ["better-sidebar-rail", "ci-dash", "goto", "rail-next", "tui-goto"],
-      "install": { "brew": "gh", "pacman": "github-cli", "apt": "gh", "dnf": "gh", "hint": "https://cli.github.com, then run gh auth login" }
-    },
-    "node": {
-      "why": "Runs the Insights scanner.",
-      "required": true,
-      "version": { "min": "22.15.0" },
-      "mods": ["insights"],
-      "install": { "brew": "node", "pacman": "nodejs", "dnf": "nodejs", "hint": "Node.js 22.15 or newer from https://nodejs.org or a version manager such as mise" }
-    },
-    "python3": {
-      "why": "Prompt timeline parsing; reading OpenCode's link context for Markdown clicks.",
-      "required": true,
-      "mods": ["markdown-browser", "over9k-prompts"],
-      "install": { "brew": "python", "pacman": "python", "apt": "python3", "dnf": "python3" }
-    },
-    "hc": {
-      "why": "Terminal details for the usage-limits bar and Timeline.",
-      "required": true,
-      "mods": ["usage-limits-fleet-canary", "over9k-prompts"],
-      "install": { "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH." }
-    },
-    "terminal-browser": {
-      "why": "Opens web pages in a Terminal pane; the Laptop action uses the default browser.",
-      "required": false,
-      "mods": ["web-browser"],
-      "install": { "brewCask": "terminal-browser", "script": "https://terminal-browser.sh/install", "env": { "TERMINAL_BROWSER_SKIP_SETUP": "1" }, "hint": "https://terminal-browser.sh" }
-    },
-    "lsof": {
-      "why": "Finds local dev servers for the Web panel.",
-      "required": true,
-      "os": ["darwin"],
-      "mods": ["web-browser"],
-      "install": { "hint": "Part of macOS." }
-    },
-    "ss": {
-      "why": "Finds local dev servers for the Web panel.",
-      "required": true,
-      "os": ["linux"],
-      "mods": ["web-browser"],
-      "install": { "pacman": "iproute2", "apt": "iproute2", "dnf": "iproute" }
-    },
-    "notify-send": {
-      "why": "Desktop notifications for resource alerts.",
-      "required": false,
-      "os": ["linux"],
-      "mods": ["fleet-resources"],
-      "install": { "pacman": "libnotify", "apt": "libnotify-bin", "dnf": "libnotify" }
-    },
-    "go": {
-      "why": "Builds the branch-pr helper (herdr-pr); needed only until it is built.",
-      "required": false,
-      "mods": ["branch-pr"],
-      "install": { "brew": "go", "pacman": "go", "apt": "golang-go", "dnf": "golang", "hint": "https://go.dev/dl" }
-    },
-    "herdr": {
-      "why": "GitHub actions in the tui-prefix overlay (Herdr TUI with the herdr-github plugin).",
-      "required": false,
-      "mods": ["tui-prefix"],
-      "install": { "hint": "Herdr TUI with the herdr-github plugin; only tui-prefix's GitHub actions use it." }
-    },
-    "code": {
-      "why": "Open files in VS Code from Better Files.",
-      "required": false,
-      "mods": ["better-files"],
-      "install": { "hint": "Install VS Code and its code shell command." }
-    }
-  },
   "helpers": {
     "branch-pr": {
-      "why": "Go bridge (herdr-pr) the branch-pr mod calls for GitHub data.",
-      "mod": "branch-pr",
-      "repo": "munza/herdr-mods",
-      "commit": "9bd1f7e9a55a264563bfd82d2552502fda1cca6d",
-      "package": "branch-pr/helper",
       "binary": "bin/herdr-pr",
+      "commit": "9bd1f7e9a55a264563bfd82d2552502fda1cca6d",
+      "deferral": {
+        "rationale": "Deferred for v0.1.36, a feature release that only adds the opencode resume plugin to agent-resume; these upstream changes were not reviewed in this release.",
+        "reviewedAt": "2026-12-17",
+        "reviewedCommit": "35425e69d48523e8d90cfb7611524b0af8827e24",
+        "reviewer": "mateo-di"
+      },
+      "mod": "branch-pr",
+      "needs": [
+        "git",
+        "go"
+      ],
+      "package": "branch-pr/helper",
+      "repo": "munza/herdr-mods",
       "stamp": "bin/.herdr-pr.rev",
-      "needs": ["git", "go"]
+      "why": "Go bridge (herdr-pr) the branch-pr mod calls for GitHub data."
     }
-  }
+  },
+  "herdrApp": {
+    "minVersion": "0.1.19"
+  },
+  "programs": {
+    "code": {
+      "install": {
+        "hint": "Install VS Code and its code shell command."
+      },
+      "mods": [
+        "better-files"
+      ],
+      "required": false,
+      "why": "Open files in VS Code from Better Files."
+    },
+    "gh": {
+      "install": {
+        "apt": "gh",
+        "brew": "gh",
+        "dnf": "gh",
+        "hint": "https://cli.github.com, then run gh auth login",
+        "pacman": "github-cli"
+      },
+      "mods": [
+        "better-sidebar-rail",
+        "ci-dash",
+        "goto",
+        "rail-next",
+        "tui-goto"
+      ],
+      "required": true,
+      "why": "Pull request and CI panels."
+    },
+    "git": {
+      "install": {
+        "apt": "git",
+        "brew": "git",
+        "dnf": "git",
+        "pacman": "git"
+      },
+      "mods": [
+        "better-changes",
+        "better-files",
+        "better-sidebar-rail",
+        "branch-pr",
+        "ci-dash",
+        "goto",
+        "markdown-browser",
+        "preview-plus",
+        "rail-next",
+        "space-folders-next",
+        "t3-inbox",
+        "t3-new-menu",
+        "t3-picker",
+        "usage-limits-fleet-canary"
+      ],
+      "required": true,
+      "why": "Branch, worktree and change views in most panels."
+    },
+    "go": {
+      "install": {
+        "apt": "golang-go",
+        "brew": "go",
+        "dnf": "golang",
+        "hint": "https://go.dev/dl",
+        "pacman": "go"
+      },
+      "mods": [
+        "branch-pr"
+      ],
+      "required": false,
+      "why": "Builds the branch-pr helper (herdr-pr); needed only until it is built."
+    },
+    "hc": {
+      "install": {
+        "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH."
+      },
+      "mods": [
+        "usage-limits-fleet-canary",
+        "over9k-prompts"
+      ],
+      "required": true,
+      "why": "Terminal details for the usage-limits bar and Timeline."
+    },
+    "herdr": {
+      "install": {
+        "hint": "Herdr TUI with the herdr-github plugin; only tui-prefix's GitHub actions use it."
+      },
+      "mods": [
+        "tui-prefix"
+      ],
+      "required": false,
+      "why": "GitHub actions in the tui-prefix overlay (Herdr TUI with the herdr-github plugin)."
+    },
+    "lsof": {
+      "install": {
+        "hint": "Part of macOS."
+      },
+      "mods": [
+        "web-browser"
+      ],
+      "os": [
+        "darwin"
+      ],
+      "required": true,
+      "why": "Finds local dev servers for the Web panel."
+    },
+    "node": {
+      "install": {
+        "brew": "node",
+        "dnf": "nodejs",
+        "hint": "Node.js 22.15 or newer from https://nodejs.org or a version manager such as mise",
+        "pacman": "nodejs"
+      },
+      "mods": [
+        "insights"
+      ],
+      "required": true,
+      "version": {
+        "min": "22.15.0"
+      },
+      "why": "Runs the Insights scanner."
+    },
+    "notify-send": {
+      "install": {
+        "apt": "libnotify-bin",
+        "dnf": "libnotify",
+        "pacman": "libnotify"
+      },
+      "mods": [
+        "fleet-resources"
+      ],
+      "os": [
+        "linux"
+      ],
+      "required": false,
+      "why": "Desktop notifications for resource alerts."
+    },
+    "python3": {
+      "install": {
+        "apt": "python3",
+        "brew": "python",
+        "dnf": "python3",
+        "pacman": "python"
+      },
+      "mods": [
+        "markdown-browser",
+        "over9k-prompts"
+      ],
+      "required": true,
+      "why": "Prompt timeline parsing; reading OpenCode's link context for Markdown clicks."
+    },
+    "ss": {
+      "install": {
+        "apt": "iproute2",
+        "dnf": "iproute",
+        "pacman": "iproute2"
+      },
+      "mods": [
+        "web-browser"
+      ],
+      "os": [
+        "linux"
+      ],
+      "required": true,
+      "why": "Finds local dev servers for the Web panel."
+    },
+    "terminal-browser": {
+      "install": {
+        "brewCask": "terminal-browser",
+        "env": {
+          "TERMINAL_BROWSER_SKIP_SETUP": "1"
+        },
+        "hint": "https://terminal-browser.sh",
+        "script": "https://terminal-browser.sh/install"
+      },
+      "mods": [
+        "web-browser"
+      ],
+      "required": false,
+      "why": "Opens web pages in a Terminal pane; the Laptop action uses the default browser."
+    }
+  },
+  "system": [
+    "cmd",
+    "env",
+    "explorer.exe",
+    "find",
+    "head",
+    "ls",
+    "mdfind",
+    "open",
+    "osascript",
+    "powershell",
+    "powershell.exe",
+    "ps",
+    "pwd",
+    "pwsh",
+    "rm",
+    "rundll32.exe",
+    "sh",
+    "test",
+    "uname",
+    "where.exe",
+    "xdg-open"
+  ]
 }

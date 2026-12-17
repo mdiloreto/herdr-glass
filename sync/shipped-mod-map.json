@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "shipped": {
+    "agents": {
+      "status": "replaced",
+      "replacedBy": ["rail-next", "better-sidebar-rail"],
+      "notes": "Glass renders agents in its sidebar rail using the better-sidebar forks; upstream agents changes still need porting or an explicit decline."
+    },
+    "changes": {
+      "status": "replaced",
+      "replacedBy": ["better-changes"],
+      "notes": "Glass mounts better-changes for diffs and commit details."
+    },
+    "confirm": {
+      "status": "used-as-is",
+      "notes": "Shipped dialog mod used directly."
+    },
+    "files": {
+      "status": "replaced",
+      "replacedBy": ["better-files"],
+      "notes": "Glass mounts better-files for file browsing and previews."
+    },
+    "help": {
+      "status": "used-as-is",
+      "notes": "Shipped help surface used directly."
+    },
+    "machine-add": {
+      "status": "used-as-is",
+      "notes": "Shipped add-machine dialog used directly."
+    },
+    "menu": {
+      "status": "used-as-is",
+      "notes": "Shipped menu mod used directly."
+    },
+    "new-menu": {
+      "status": "used-as-is",
+      "notes": "Shipped new-tab/workspace menu mod used directly."
+    },
+    "pane": {
+      "status": "not-used",
+      "notes": "Not referenced by glass-insights; still tracked for upstream changes."
+    },
+    "peek": {
+      "status": "used-as-is",
+      "notes": "Shipped peek surface used directly."
+    },
+    "picker": {
+      "status": "used-as-is",
+      "notes": "Shipped picker mod used directly."
+    },
+    "prompt": {
+      "status": "used-as-is",
+      "notes": "Shipped prompt mod used directly."
+    },
+    "sheet-pane": {
+      "status": "replaced",
+      "replacedBy": ["better-changes"],
+      "notes": "Glass uses built-in pane framing and the better-changes pane header; upstream sheet pane header changes are tracked against the replacement."
+    },
+    "sheet-side": {
+      "status": "replaced",
+      "replacedBy": ["space-folders-next", "rail-next", "better-sidebar-rail"],
+      "notes": "Glass builds its sidebar from the space-folders and sidebar rail forks instead of sheet-side."
+    },
+    "sheet-tabs": {
+      "status": "replaced",
+      "replacedBy": ["better-tabs"],
+      "notes": "Glass uses better-tabs for the tab bar and toolbar."
+    },
+    "spaces": {
+      "status": "replaced",
+      "replacedBy": ["space-folders-next"],
+      "notes": "space-folders-next is our fork of the shipped spaces mod."
+    },
+    "tabs": {
+      "status": "replaced",
+      "replacedBy": ["better-tabs"],
+      "notes": "better-tabs adapts the shipped tabs mod for the glass tab bar."
+    },
+    "terminals-bar": {
+      "status": "not-used",
+      "notes": "Not referenced by glass-insights; still tracked for upstream changes."
+    },
+    "terminals-pane": {
+      "status": "not-used",
+      "notes": "Not referenced by glass-insights; still tracked for upstream changes."
+    },
+    "toast": {
+      "status": "used-as-is",
+      "notes": "Shipped notification mod used directly."
+    },
+    "win98": {
+      "status": "not-used",
+      "notes": "Novelty theme mod not referenced by glass-insights; still tracked for upstream changes."
+    },
+    "workspace-chrome": {
+      "status": "used-as-is",
+      "notes": "Shipped workspace chrome mod used directly."
+    },
+    "workspace-status": {
+      "status": "used-as-is",
+      "notes": "Shipped workspace status mod used directly."
+    },
+    "worktree": {
+      "status": "used-as-is",
+      "notes": "Shipped worktree mod used directly."
+    }
+  }
+}

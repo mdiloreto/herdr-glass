@@ -1,0 +1,142 @@
+{
+  "schema": 1,
+  "forks": [
+    {
+      "id": "back-and-forward",
+      "mod": "mods/back-and-forward",
+      "upstream": {
+        "repo": "stefanoginella/herdr-powertools",
+        "path": "packages/back-and-forward/mods/back-and-forward"
+      },
+      "baseCommit": "07e740b266ac55e13d1ef60f1a5fb3d9df64bcad",
+      "baseNote": "exact fork point",
+      "license": "MIT",
+      "licenseDetail": "PostHog license in [mods/back-and-forward/LICENSE](./mods/back-and-forward/LICENSE); upstream repository is [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt)",
+      "notes": "Removed the side-mouse history handler and listeners for Herdr compatibility. Moved and adapted the mod's history tests in `tests/back-and-forward.test.cjs`, including the needed part of the upstream Apache-2.0 test helper `docs/tests/mod-view.mjs`."
+    },
+    {
+      "id": "better-changes",
+      "mod": "mods/better-changes",
+      "upstream": {
+        "repo": "munza/herdr-mods",
+        "path": "better-changes/mods/better-changes"
+      },
+      "baseCommit": "9bd1f7e9a55a264563bfd82d2552502fda1cca6d",
+      "license": "Apache-2.0",
+      "notes": "Virtualized the Changes and Commit detail file lists with `v_virtual_list`, cached flattened list items across renders, and avoided per-row host calls so large repositories stay within QuickJS's render budget."
+    },
+    {
+      "id": "better-files",
+      "mod": "mods/better-files",
+      "upstream": {
+        "repo": "munza/herdr-mods",
+        "path": "better-files/mods/better-files"
+      },
+      "baseCommit": "9bd1f7e9a55a264563bfd82d2552502fda1cca6d",
+      "license": "Apache-2.0",
+      "notes": "Added cross-platform desktop actions and editor discovery, Windows folder listing, Claude Code worktree following, and bounded large-text previews."
+    },
+    {
+      "id": "better-tabs",
+      "mod": "mods/better-tabs",
+      "upstream": {
+        "repo": "munza/herdr-mods",
+        "path": "better-tabs/mods/better-tabs"
+      },
+      "baseCommit": "00fedb71cfb0151a790febbafe7ebbafd90b1dd5",
+      "license": "Apache-2.0",
+      "notes": "Added a `mod-tab` toolbar action, width-aware toolbar overflow, and publishing of tab drags so the spaces sidebar can take a drop. Tabs stay on one line that scrolls sideways, so the bar never resizes the terminals under it."
+    },
+    {
+      "id": "better-sidebar-rail",
+      "mod": "mods/better-sidebar-rail",
+      "upstream": {
+        "repo": "munza/herdr-mods",
+        "path": "better-sidebar/mods/better-sidebar"
+      },
+      "baseCommit": "aa4e6115c70f08b17848d37647ccd4752abe1257",
+      "license": "Apache-2.0",
+      "notes": "Added `bot`/`home` icons, fixed agent-to-pane title matching, publishes the agent order, restyled space avatars."
+    },
+    {
+      "id": "branch-pr",
+      "mod": "mods/branch-pr",
+      "upstream": {
+        "repo": "munza/herdr-mods",
+        "path": "branch-pr/mods/branch-pr"
+      },
+      "baseCommit": "02b4a5cc4aef67bd5340d1e92eef934a18f10b5a",
+      "license": "Apache-2.0",
+      "licenseDetail": "`main.js` only; its Go helper is built from `munza/herdr-mods` `9bd1f7e9a55a264563bfd82d2552502fda1cca6d`",
+      "notes": "Resolves the focused terminal checkout, including Claude Code and Antigravity agent CWD labels, and scopes PR/worktree reads to that checkout."
+    },
+    {
+      "id": "ci-dash",
+      "mod": "mods/ci-dash",
+      "upstream": {
+        "repo": "dougcunha/herdr-mods",
+        "path": "ci-dash-app/mods/ci-dash"
+      },
+      "baseCommit": "9e0b6e7126a7db608471acb9497159c7bd2fae53",
+      "license": "MIT",
+      "licenseDetail": "[notice](./LICENSES/dougcunha-herdr-mods.txt); bundles ISC `yaml` ([notice](./mods/ci-dash/yaml.LICENSE))",
+      "notes": "Scoped folder memory by machine and space, followed Claude Code worktree labels, refreshed the artifact destination on checkout changes, and cleared stale branch state."
+    },
+    {
+      "id": "markdown-browser",
+      "mod": "mods/markdown-browser",
+      "upstream": {
+        "repo": "ohneda/herdr-markdown-browser",
+        "path": "mods/markdown-browser"
+      },
+      "baseCommit": "bb1f3c76882266837662b2f253a241c3ee94463a",
+      "license": "MIT",
+      "notes": "Added terminal-mention discovery (`mentions.js`), a quick-picker overlay, opening files in `preview-plus`, and a Cmd-click link handler (`link.js`) that opens `.md` links in `preview-plus` on this computer and on remote machines."
+    },
+    {
+      "id": "over9k-prompts",
+      "mod": "mods/over9k-prompts",
+      "upstream": {
+        "repo": "herunan/herdr-over9k",
+        "path": "over9k-timeline/mods/over9k-prompts"
+      },
+      "baseCommit": "6c595d3e16d9706026b3bc42c854f83755d8d7e2",
+      "license": "MIT",
+      "notes": "Panel placement changed to `none`; local transcript/session support for Claude Code, OpenCode, oh-my-pi, and Codex."
+    },
+    {
+      "id": "preview-plus",
+      "mod": "mods/preview-plus",
+      "upstream": {
+        "repo": "linziyanleo/herdr-mods",
+        "path": "preview-plus/mods/preview-plus"
+      },
+      "baseCommit": "9d8e0172da18902b18650951fe3f187e19964334",
+      "license": "MIT",
+      "licenseDetail": "bundles Apache-2.0, EPL-2.0 and BSD-2-Clause components (see [mods/preview-plus/THIRD_PARTY.md](./mods/preview-plus/THIRD_PARTY.md))",
+      "notes": "The 10 s poll of a remote file reloads it only when its content changed, its read failed or the view shows an error, so the reader keeps their place."
+    },
+    {
+      "id": "rail-next",
+      "mod": "mods/rail-next",
+      "upstream": {
+        "repo": "munza/herdr-mods",
+        "path": "better-sidebar/mods/better-sidebar"
+      },
+      "baseCommit": "aa4e6115c70f08b17848d37647ccd4752abe1257",
+      "license": "Apache-2.0",
+      "notes": "Same base as `better-sidebar-rail` with further agent-view and avatar changes and a `ring-gap` icon."
+    },
+    {
+      "id": "space-folders-next",
+      "mod": "mods/space-folders-next",
+      "upstream": {
+        "repo": "herdrdev/herdr-app",
+        "path": "defaults/mods/spaces"
+      },
+      "baseCommit": "8672b99da5b8e33c0f69a35e7a3e500777f1b8aa",
+      "license": "Apache-2.0",
+      "notes": "Added space folders with drag-and-drop, rule-based collection and per-machine storage, new avatar tints, follow-the-front-space folding, `goto` move requests and tab-drag drops."
+    }
+  ]
+}

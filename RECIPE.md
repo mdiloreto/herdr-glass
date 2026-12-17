@@ -4,7 +4,7 @@ This repository packages the `glass-insights` Herdr App layout and all the mods 
 
 ## Compatibility
 
-- **Herdr App:** `>= 0.1.16` (relies on shipped mods `workspace-chrome`, `workspace-status`, `worktree`, `agents`, and `picker` — none of which are overwritten by this pack).
+- **Herdr App:** `>= 0.1.19` (relies on shipped mods `workspace-chrome`, `workspace-status`, `worktree`, `agents`, and `picker` — none of which are overwritten by this pack).
 - **Platforms:** Linux and macOS.
 - **Provenance:** See [`PROVENANCE.md`](./PROVENANCE.md) for forked mods, base commits, and the third-party mods shipped unchanged (commits in `vendor.json`).
 
@@ -63,6 +63,28 @@ HERDR_LAYOUT_ROOT=~/vscode/herdr-glass dotfiles-plugins sync --only herdr-glass
 2. Symlink or copy each folder in `mods/` into `~/.config/herdr-app/mods/`. `scripts/install.sh --apply` also builds the `branch-pr` helper and writes `mods/insights/runtime.json`. By hand, follow `helpers` in `requirements.json` for the helper and put this machine's absolute Node path in `mods/insights/runtime.json`.
 3. Merge the sections from `keys.fragment.json` into `~/.config/herdr-app/keys.json`. Add the keys into a section that already exists (such as `terminal`) instead of replacing it, so its other bindings survive.
 4. Select `glass-insights` via `layout.switch` in Herdr App.
+
+## Upstream sync and release workflow
+
+Maintaining `glass-insights` follows [`docs/upstream-sync.md`](./docs/upstream-sync.md):
+
+- `node scripts/upstream.mjs check|plan|apply|snapshot|dispose` compares the
+  checked-in Herdr App baseline with the layout/keys, emits an AI work order,
+  applies only safe add-only key updates, and records reviewed dispositions.
+- `node scripts/deps.mjs check|update|defer` validates provenance/licenses,
+  discovers newer vendored/helper pins, applies validated updates and records
+  reviewed deferrals.
+- `node scripts/forks.mjs check|sync|resume|verify|defer` discovers upstream
+  fork commits (including moved paths), performs resumable three-way merges
+  without rewriting history, verifies tests and `herdr-app check`, and bumps
+  versions per convention.
+- `node scripts/release.mjs check|prepare|waive` runs the unified release
+  checklist and audit report, records explicit waivers for unverified/blocked
+  items, and prepares local release artifacts/version bumps. `prepare` never
+  commits, pushes, tags, opens a PR or merges.
+
+Work-order items require recorded files/commands/evidence before being marked
+resolved. See [`AGENTS.md`](./AGENTS.md) for the concise AI loop.
 
 ## Prerequisites
 

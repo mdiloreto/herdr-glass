@@ -384,3 +384,17 @@ test("tabTooltip: single-pane compares distinct title case-insensitively ignorin
     "· Tabs\nPane: Refactor Tabs",
   );
 });
+
+test("computeHiddenTabs reports partially hidden tabs on each side nearest first", async () => {
+  const { computeHiddenTabs } = await import("../views/tab-meta.js");
+  const tabs = ["a", "b", "c", "d"].map((id) => ({ id }));
+  const widths = new Map([["a", 100], ["b", 100], ["c", 100], ["d", 100]]);
+  assert.deepEqual(computeHiddenTabs(tabs, widths, { offset: 100, viewport: 100, gap: 0 }), {
+    left: ["a"], right: ["c", "d"],
+  });
+  assert.deepEqual(computeHiddenTabs(tabs, widths, { offset: 250, viewport: 200, gap: 0 }), {
+    left: ["c", "b", "a"], right: [],
+  });
+  assert.deepEqual(computeHiddenTabs(tabs, new Map(), { offset: 0, viewport: 200 }), { left: [], right: [] });
+  assert.deepEqual(computeHiddenTabs(tabs, widths, { offset: 0, viewport: 0 }), { left: [], right: [] });
+});

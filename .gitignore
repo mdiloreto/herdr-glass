@@ -5,3 +5,4 @@ node_modules/
 mods/*/bin/
 mods/insights/runtime.json
 .worktrees/
+.herdr-glass/

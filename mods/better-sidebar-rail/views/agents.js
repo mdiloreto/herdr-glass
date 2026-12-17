@@ -16,6 +16,7 @@ import {
   setShared,
   setAgentOrder,
   layout,
+  layoutOptions,
 } from "herdr";
 import { findNode } from "./find-node.js";
 import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from "./ui.js";
@@ -23,15 +24,27 @@ import { TEXT, Icon, IconButton, GroupHeader, Menu, MenuLabel, MenuOption } from
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the compact 47px rail, or back to the width it had.
+// Fold to the compact 47px rail, hide according to layoutOptions().sidebar_button,
+// or return to the width the sidebar had.
 function toggleSidebar() {
-  const width = findNode(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
+  const sidebar = findNode(layout(), "sidebar");
+  if (!sidebar) return;
+  const width = sidebar?.size?.px;
+  const expanded = typeof width === "number" && width >= 160;
+  const mode = layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
+  if (!sidebar.hidden && expanded) {
+    setShared("sidebar.width", width);
+    setShared("sidebar.collapsed", true);
+    if (mode === "hide") run("layout.hide", { id: "sidebar" });
+    else run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : 47 });
+    return;
+  }
+  if (expanded) setShared("sidebar.width", width);
+  setShared("sidebar.collapsed", false);
+  if (sidebar.hidden) run("layout.show", { id: "sidebar" });
   run("layout.resize", {
     id: "sidebar",
-    px: narrow() ? (shared("sidebar.width") ?? 268) : 47,
+    px: sidebar.hidden || narrow() ? (shared("sidebar.width") ?? 268) : 47,
   });
 }
 

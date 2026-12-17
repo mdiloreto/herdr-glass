@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "herdrApp": {
+    "repo": "herdrdev/herdr-app",
+    "tag": "v0.1.21",
+    "commit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1"
+  },
+  "shippedLayouts": ["main"],
+  "shippedMods": ["defaults/mods/*"]
+}

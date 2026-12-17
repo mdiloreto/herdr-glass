@@ -21,6 +21,7 @@ import {
   setShared,
   setAgentOrder,
   layout,
+  layoutOptions,
   appHome,
   readTextFile,
 } from "herdr";
@@ -31,15 +32,27 @@ import { createDraftMonitor, idleColor, idleRingColor, promoteDrafts } from "./a
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// To the compact 47px rail, or back to the width it had.
+// Fold to the compact 47px rail, hide according to layoutOptions().sidebar_button,
+// or return to the width the sidebar had.
 function toggleSidebar() {
-  const width = findNode(layout(), "sidebar")?.size?.px;
-  if (!narrow()) setShared("sidebar.width", width);
-  // Mods edited before the rail went by width still read the flag.
-  setShared("sidebar.collapsed", !narrow());
+  const sidebar = findNode(layout(), "sidebar");
+  if (!sidebar) return;
+  const width = sidebar?.size?.px;
+  const expanded = typeof width === "number" && width >= 160;
+  const mode = layoutOptions().sidebar_button === "hide" ? "hide" : "rail";
+  if (!sidebar.hidden && expanded) {
+    setShared("sidebar.width", width);
+    setShared("sidebar.collapsed", true);
+    if (mode === "hide") run("layout.hide", { id: "sidebar" });
+    else run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : 47 });
+    return;
+  }
+  if (expanded) setShared("sidebar.width", width);
+  setShared("sidebar.collapsed", false);
+  if (sidebar.hidden) run("layout.show", { id: "sidebar" });
   run("layout.resize", {
     id: "sidebar",
-    px: narrow() ? (shared("sidebar.width") ?? 268) : 47,
+    px: sidebar.hidden || narrow() ? (shared("sidebar.width") ?? 268) : 47,
   });
 }
 
@@ -81,6 +94,18 @@ const SORTS = [
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1.5: "Drafts", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
+
+// Agent address -> helpers folded (true) or shown (false), as the person last chose.
+// Read fresh each time so copies of the mod share the same store.
+function helperChoices() {
+  try {
+    const value = JSON.parse(localStorage.getItem("helpers.folded") ?? "{}");
+    return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+const saveHelperChoices = (choices) => localStorage.setItem("helpers.folded", JSON.stringify(choices));
 
 // PR-12, INS-4 and PLAT-work, also after a folder such as feature/INS-4: capitals
 // need nothing more, while lower case needs a number so herdr-mods is no prefix.
@@ -549,14 +574,45 @@ export class Agents {
     return groups;
   }
 
+  // A helper fold: the person's last choice wins over layoutOptions().helpers;
+  // a helper that needs you is always shown (forced) until it clears.
+  helperFold(address, subs) {
+    const listed = this.listed ?? new Map();
+    const forced = subs.some((s) => kidStatus(s.t, listed) === "blocked");
+    const choices = helperChoices();
+    const byDefault = (layoutOptions()?.helpers ?? "show") === "folded";
+    return (choices[address] ?? byDefault) && !forced;
+  }
+
   toggleFold(id, cx) {
-    if (!this.folded.delete(id)) this.folded.add(id);
+    const isAgent = this.listed?.has(id) || agents().some((a) => a.address === id);
+    if (isAgent) {
+      const subs = this.tree(terminals(), id);
+      const folded = this.helperFold(id, subs);
+      saveHelperChoices({ ...helperChoices(), [id]: !folded });
+      if (!folded) this.folded.add(id);
+      else this.folded.delete(id);
+    } else if (!this.folded.delete(id)) {
+      this.folded.add(id);
+    }
     cx.notify();
   }
 
   // ── Drawing ───────────────────────────────────────────────────────────────
 
   heading(sort, t) {
+    const list = agents();
+    const needs = list.filter((a) => a.status === "blocked").length;
+    const title = h_flex()
+      .gap(6)
+      .items_center()
+      .child(div().text_size(TEXT.label).font_medium().text_color(t.dim).child("Agents"))
+      .when(list.length > 0, (el) =>
+        el.child(div().text_size(TEXT.label).text_color(t.dim).opacity(0.8).child(String(list.length))),
+      )
+      .when(needs > 0, (el) =>
+        el.child(div().text_size(TEXT.label).text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`)),
+      );
     return h_flex()
       .px(16)
       .h(41)
@@ -565,7 +621,7 @@ export class Agents {
       .flex_none()
       .items_center()
       .justify_between()
-      .child(div().text_size(TEXT.label).font_medium().text_color(t.dim).child("Agents"))
+      .child(title)
       .child(this.renderSortMenu(sort));
   }
 
@@ -654,8 +710,9 @@ export class Agents {
 
   agentWithSubs(a, i, view, t) {
     const subs = this.tree(view.all, a.address);
-    const row = view.collapsed ? this.railRow(a, i, t, view) : this.agentRow(a, subs, view, t);
-    if (!view.collapsed && this.folded.has(a.address)) return [row];
+    const folded = this.helperFold(a.address, subs);
+    const row = view.collapsed ? this.railRow(a, i, t, view) : this.agentRow(a, subs, view, t, folded);
+    if (!view.collapsed && folded) return [row];
     const sub = view.collapsed
       ? (s, j) => this.railSubRow(s, t, view, j === subs.length - 1)
       : (s) => this.subRow(t, s, view.shown, view.byPriority);
@@ -809,7 +866,7 @@ export class Agents {
   }
 
   // Expanded row: the rail's tile, then the agent's task over where it runs and for how long.
-  agentRow(a, subs, view, t) {
+  agentRow(a, subs, view, t, folded = false) {
     const hovered = this.hovered === a.address;
     const when = this.since(a);
     // An agent on another machine (`vps/t7`) says which.
@@ -856,7 +913,7 @@ export class Agents {
               .child(facts.filter(Boolean).join(" · ")),
           ),
       )
-      .when(subs.length > 0, (el) => el.child(this.foldButton(a, subs, t)))
+      .when(subs.length > 0, (el) => el.child(this.foldButton(a, subs, t, folded)))
       .when(hovered, (el) => el.child(this.pinButton(a, t)));
   }
 
@@ -874,10 +931,10 @@ export class Agents {
   }
 
   // The fold chevron; folded, the count too, colored by the most urgent one.
-  foldButton(a, subs, t) {
+  foldButton(a, subs, t, folded = false) {
     const statuses = subs.map((s) => kidStatus(s.t, this.listed));
     const top = statuses.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
-    const open = !this.folded.has(a.address);
+    const open = !folded;
     return div()
       .id(`fold-${a.address}`)
       .h(18)

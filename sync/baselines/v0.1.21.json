@@ -1,0 +1,2477 @@
+{
+  "features": [
+    {
+      "id": "feature.agents.check-before-you-finish",
+      "ref": "defaults/AGENTS.md#check-before-you-finish",
+      "summary": "Check before you finish"
+    },
+    {
+      "id": "feature.agents.keys-keys-json",
+      "ref": "defaults/AGENTS.md#keys-keys-json",
+      "summary": "Keys: keys.json"
+    },
+    {
+      "id": "feature.agents.layout-options",
+      "ref": "defaults/AGENTS.md#layout-options",
+      "summary": "Layout options"
+    },
+    {
+      "id": "feature.agents.layouts-and-mods-other-people-made",
+      "ref": "defaults/AGENTS.md#layouts-and-mods-other-people-made",
+      "summary": "Layouts and mods other people made"
+    },
+    {
+      "id": "feature.agents.layouts-layouts-name-json",
+      "ref": "defaults/AGENTS.md#layouts-layouts-name-json",
+      "summary": "Layouts: layouts/<name>.json"
+    },
+    {
+      "id": "feature.agents.mods-mods-name",
+      "ref": "defaults/AGENTS.md#mods-mods-name",
+      "summary": "Mods: mods/<name>/"
+    },
+    {
+      "id": "feature.agents.pane-frames",
+      "ref": "defaults/AGENTS.md#pane-frames",
+      "summary": "Pane frames"
+    },
+    {
+      "id": "feature.agents.terminal-link-handlers",
+      "ref": "defaults/AGENTS.md#terminal-link-handlers",
+      "summary": "Terminal link handlers"
+    },
+    {
+      "id": "feature.agents.the-look-on-the-layout-cascading",
+      "ref": "defaults/AGENTS.md#the-look-on-the-layout-cascading",
+      "summary": "The look: on the layout, cascading"
+    },
+    {
+      "id": "feature.agents.what-mods-are-written-in",
+      "ref": "defaults/AGENTS.md#what-mods-are-written-in",
+      "summary": "What mods are written in"
+    },
+    {
+      "id": "feature.api.HandleLink",
+      "ref": "defaults/herdr.d.ts#HandleLink",
+      "summary": "export type HandleLink = (click: LinkClick) => \"handled\" | \"pass\" | Promise<\"handled\" | \"pass\">;"
+    },
+    {
+      "id": "feature.api.LinkClick",
+      "ref": "defaults/herdr.d.ts#LinkClick",
+      "summary": "export interface LinkClick {"
+    },
+    {
+      "id": "feature.api.PaneInfo",
+      "ref": "defaults/herdr.d.ts#PaneInfo",
+      "summary": "export interface PaneInfo {"
+    },
+    {
+      "id": "feature.api.PaneScroll",
+      "ref": "defaults/herdr.d.ts#PaneScroll",
+      "summary": "export interface PaneScroll {"
+    },
+    {
+      "id": "feature.api.agents",
+      "ref": "defaults/herdr.d.ts#agents",
+      "summary": "export function agents(): AgentInfo[];"
+    },
+    {
+      "id": "feature.api.closeOverlay",
+      "ref": "defaults/herdr.d.ts#closeOverlay",
+      "summary": "export function closeOverlay(id: string): null;"
+    },
+    {
+      "id": "feature.api.commands",
+      "ref": "defaults/herdr.d.ts#commands",
+      "summary": "export function commands(): { name: string; args: { name: string; required: boolean }[]; about: string }[];"
+    },
+    {
+      "id": "feature.api.keys",
+      "ref": "defaults/herdr.d.ts#keys",
+      "summary": "export function keys(): { section: string; keys: string; action: string }[];"
+    },
+    {
+      "id": "feature.api.layout",
+      "ref": "defaults/herdr.d.ts#layout",
+      "summary": "export function layout(): unknown;"
+    },
+    {
+      "id": "feature.api.layoutOptions",
+      "ref": "defaults/herdr.d.ts#layoutOptions",
+      "summary": "export function layoutOptions(): Record<string, boolean | string>;"
+    },
+    {
+      "id": "feature.api.layouts",
+      "ref": "defaults/herdr.d.ts#layouts",
+      "summary": "export function layouts(): string[];"
+    },
+    {
+      "id": "feature.api.notify",
+      "ref": "defaults/herdr.d.ts#notify",
+      "summary": "export function notify(n: {"
+    },
+    {
+      "id": "feature.api.openOverlay",
+      "ref": "defaults/herdr.d.ts#openOverlay",
+      "summary": "export function openOverlay(spec: OverlaySpec): string;"
+    },
+    {
+      "id": "feature.api.panes",
+      "ref": "defaults/herdr.d.ts#panes",
+      "summary": "export function panes(): PaneInfo[];"
+    },
+    {
+      "id": "feature.api.props",
+      "ref": "defaults/herdr.d.ts#props",
+      "summary": "export function props(): any;"
+    },
+    {
+      "id": "feature.api.setShared",
+      "ref": "defaults/herdr.d.ts#setShared",
+      "summary": "export function setShared(key: string, value: unknown): null;"
+    },
+    {
+      "id": "feature.api.settings",
+      "ref": "defaults/herdr.d.ts#settings",
+      "summary": "export function settings(): Record<string, unknown>;"
+    },
+    {
+      "id": "feature.api.shared",
+      "ref": "defaults/herdr.d.ts#shared",
+      "summary": "export function shared(key: string): unknown;"
+    },
+    {
+      "id": "feature.api.spaces",
+      "ref": "defaults/herdr.d.ts#spaces",
+      "summary": "export function spaces(): SpaceInfo[];"
+    },
+    {
+      "id": "feature.api.terminalRows",
+      "ref": "defaults/herdr.d.ts#terminalRows",
+      "summary": "export function terminalRows(terminal: string, from: number, count: number): {"
+    },
+    {
+      "id": "feature.api.theme",
+      "ref": "defaults/herdr.d.ts#theme",
+      "summary": "export function theme(): Record<string, string>;"
+    },
+    {
+      "id": "feature.api.themes",
+      "ref": "defaults/herdr.d.ts#themes",
+      "summary": "export function themes(): { name: string; light: boolean; colors: Record<string, string> }[];"
+    },
+    {
+      "id": "feature.api.watchFolder",
+      "ref": "defaults/herdr.d.ts#watchFolder",
+      "summary": "export function watchFolder(path: string): FolderWatch;"
+    },
+    {
+      "id": "feature.changelog.0.1.12.a-machine-that-was-rebuilt-or-replaced-shows-rebuilt-con",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "A machine that was rebuilt or replaced shows \"rebuilt · Connect\" in the sidebar: one click connects to the new one."
+    },
+    {
+      "id": "feature.changelog.0.1.12.add-machine-takes-a-port-like-can-server-2222",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "Add machine takes a port, like can@server:2222."
+    },
+    {
+      "id": "feature.changelog.0.1.12.mods-can-take-the-keyboard-so-moving-focus-can-land-on-t",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "Mods can take the keyboard, so moving focus can land on them. (#283, thanks @Osc100)"
+    },
+    {
+      "id": "feature.changelog.0.1.12.on-macos-settings-keyboard-chooses-what-option-does-alt",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "On macOS, Settings > Keyboard chooses what Option does: Alt, typing characters like á and €, or left or right Option as Alt."
+    },
+    {
+      "id": "feature.changelog.0.1.12.on-macos-the-system-may-ask-once-if-herdr-core-can-acces",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "On macOS, the system may ask once if herdr-core can access a folder like Documents. That's Herdr; click Allow."
+    },
+    {
+      "id": "feature.changelog.0.1.12.on-macos-your-agents-now-run-fully-apart-from-the-app-cl",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "On macOS, your agents now run fully apart from the app. Close Herdr, quit it, update it: your agents keep running. Agents already running pick this up the next time they start."
+    },
+    {
+      "id": "feature.changelog.0.1.12.pig-agents-have-their-own-icon-299-thanks-balcsida",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "PiG agents have their own icon. (#299, thanks @balcsida)"
+    },
+    {
+      "id": "feature.changelog.0.1.12.seen-and-pinned-agents-are-shared-between-herdr-windows",
+      "ref": "CHANGELOG.md#0.1.12",
+      "summary": "Seen and pinned agents are shared between Herdr windows and the phone app."
+    },
+    {
+      "id": "feature.changelog.0.1.13.dsh-tui-agents-have-their-own-icon-and-start-from-the-ne",
+      "ref": "CHANGELOG.md#0.1.13",
+      "summary": "dsh-tui agents have their own icon and start from the new agent menu. (#335, thanks @tsonglew)"
+    },
+    {
+      "id": "feature.changelog.0.1.13.find-in-a-terminal-cmd-f-on-macos-ctrl-shift-f-on-linux",
+      "ref": "CHANGELOG.md#0.1.13",
+      "summary": "Find in a terminal. Cmd+F on macOS, Ctrl+Shift+F on Linux and Windows searches the screen and its history. If you've edited your keys.json, add \"cmd-f\": \"terminal.search\" (or \"ctrl-shift-f\") to its terminal section yourself. (#436, thanks @SOUMITRO-SAHA)"
+    },
+    {
+      "id": "feature.changelog.0.1.13.mods-and-agents-can-scroll-a-terminal-s-history-with-ter",
+      "ref": "CHANGELOG.md#0.1.13",
+      "summary": "Mods and agents can scroll a terminal's history with terminal.scroll, and keys.json can bind a command with arguments. (#455, thanks @sQVe)"
+    },
+    {
+      "id": "feature.changelog.0.1.13.on-macos-programs-in-your-terminals-can-reach-your-local",
+      "ref": "CHANGELOG.md#0.1.13",
+      "summary": "On macOS, programs in your terminals can reach your local network and use the microphone. Herdr's core is now its own app, Herdr Core: macOS asks once for each (the network prompt may say herdr-core), click Allow. Terminals opened before this update need to be reopened once. Node, Copilot or a model server on another machine connect; voice input works. (herdr-core#100)"
+    },
+    {
+      "id": "feature.changelog.0.1.13.programming-ligatures-off-by-default-set-font-ligatures",
+      "ref": "CHANGELOG.md#0.1.13",
+      "summary": "Programming ligatures, off by default: set font_ligatures to true in settings. (#244, thanks @ruilopesm)"
+    },
+    {
+      "id": "feature.changelog.0.1.13.terminal-panes-show-a-scroll-thumb-you-can-drag-428-than",
+      "ref": "CHANGELOG.md#0.1.13",
+      "summary": "Terminal panes show a scroll thumb you can drag. (#428, thanks @msly)"
+    },
+    {
+      "id": "feature.changelog.0.1.14.kimi-code-gets-its-own-icon-647-thanks-sutang-vain",
+      "ref": "CHANGELOG.md#0.1.14",
+      "summary": "Kimi Code gets its own icon. (#647, thanks @SuTang-vain)"
+    },
+    {
+      "id": "feature.changelog.0.1.14.mods-can-give-exec-a-timeout-exec-cmd-args-timeout-in-mi",
+      "ref": "CHANGELOG.md#0.1.14",
+      "summary": "Mods can give exec a timeout: exec(cmd, args, { timeout }) in milliseconds, up to 10 minutes (30 seconds by default). Opening a worktree in a large repository uses it."
+    },
+    {
+      "id": "feature.changelog.0.1.14.mods-can-swap-two-panes-by-id-with-pane-swap-665-thanks",
+      "ref": "CHANGELOG.md#0.1.14",
+      "summary": "Mods can swap two panes by id with pane.swap. (#665, thanks @sQVe)"
+    },
+    {
+      "id": "feature.changelog.0.1.14.settings-add-machine-tells-you-what-to-run-when-a-machin",
+      "ref": "CHANGELOG.md#0.1.14",
+      "summary": "Settings > Add machine tells you what to run when a machine needs a password, a new host key or herdr-core installed there, instead of opening a setup terminal. Once you've added it yourself, the list shows it as added."
+    },
+    {
+      "id": "feature.changelog.0.1.15.a-layout-can-choose-the-mod-that-shows-notifications-toa",
+      "ref": "CHANGELOG.md#0.1.15",
+      "summary": "A layout can choose the mod that shows notifications: \"toast\": \"<mod>\" in the layout. The shipped toast is unchanged. (#364, thanks @ngotchac)"
+    },
+    {
+      "id": "feature.changelog.0.1.15.mods-can-scroll-a-normal-scroll-area-to-one-of-its-child",
+      "ref": "CHANGELOG.md#0.1.15",
+      "summary": "Mods can scroll a normal scroll area to one of its children: ScrollHandle.new(), .track_scroll(handle) and handle.scroll_to_item(index)."
+    },
+    {
+      "id": "feature.changelog.0.1.15.mods-knownagents-now-rejects-when-the-check-itself-fails",
+      "ref": "CHANGELOG.md#0.1.15",
+      "summary": "Mods: knownAgents() now rejects when the check itself fails, instead of reporting every agent as not installed."
+    },
+    {
+      "id": "feature.changelog.0.1.15.terminal-rows-are-as-tall-as-in-ghostty-herdr-used-to-ad",
+      "ref": "CHANGELOG.md#0.1.15",
+      "summary": "Terminal rows are as tall as in Ghostty. Herdr used to add about 15% extra space to every line, so the same font looked looser than in other terminals. Rows are now sized from the font itself, at every zoom and font size, and more lines fit on screen. (#66)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.a-layout-can-blur-the-desktop-behind-a-see-through-windo",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "A layout can blur the desktop behind a see-through window with window_blur. (#702, thanks @jaklimoff)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.copy-on-select-can-be-turned-off-copy-on-select-false-in",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Copy on select can be turned off: \"copy_on_select\": false in settings.json. (#656, thanks @martintrifunov)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.goose-oh-my-pi-omp-and-cursor-s-agent-show-with-their-ow",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Goose, oh-my-pi (omp) and Cursor's agent show with their own icon and name and start from the new agent menu. (#544, #730, #728, thanks @jespada, @fang2hou and @yankewei)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.line-height-letter-spacing-and-scroll-speed-are-settings",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Line height, letter spacing and scroll speed are settings, also in the Settings window: terminal_line_height, terminal_cell_width and terminal_scroll_speed. (#962, thanks @glappen)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.mods-can-make-files-and-folders-draggable-into-a-termina",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Mods can make files and folders draggable into a terminal (drag_paths), which types their paths there. (#320, thanks @youpele52)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.mods-can-read-how-far-each-terminal-pane-is-scrolled-pan",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Mods can read how far each terminal pane is scrolled (panes() scroll), for example to draw their own \"jump to bottom\" button. (#1015, thanks @enesbala5)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.mods-can-select-terminal-text-from-the-keyboard-for-a-co",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Mods can select terminal text from the keyboard, for a copy mode: terminal.select, terminal.adjust_selection and the selection in focused() and terminals(). (#360, thanks @guillaume86)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.mods-can-set-the-window-title-hear-a-trackpad-pinch-on-p",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Mods can set the window title, hear a trackpad pinch (on_pinch), and read and replace a script editor's selection. (#681, #788, #923, thanks @emma-campbell, @c3nx and @BernardMora)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.mods-can-stop-a-folder-watch-they-no-longer-need-878",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Mods can stop a folder watch they no longer need. (#878)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.mods-can-tell-when-herdr-app-check-is-loading-them-check",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Mods can tell when herdr-app check is loading them (checking()), to skip starting helpers or writing files during a check. (#1033, #927, thanks @tjbtiller)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.new-worktree-can-put-checkouts-in-a-folder-you-choose-wo",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "New worktree can put checkouts in a folder you choose: worktrees.directory in settings.json. The default stays ~/.herdr/worktrees. (#1011, #855, thanks @SabotageAndi)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.on-macos-cmd-a-selects-all-text-in-a-terminal-as-in-term",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "On macOS, Cmd+A selects all text in a terminal, as in Terminal.app and Ghostty (if you edited keys.json, add \"cmd-a\": \"terminal.select_all\"). Elsewhere terminal.select_all can be bound in keys.json. (#871)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.on-macos-herdr-has-a-full-menu-bar-file-edit-view-window",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "On macOS, Herdr has a full menu bar. File, Edit, View, Window and Help, each item running the same command as its key, and showing your own shortcut when you changed it in keys.json. Cmd+M minimizes the window (if you edited keys.json, add \"cmd-m\": \"window.minimize\" yourself). (#783, #902, thanks @franklintra and @Zihao-Qi)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.on-macos-mods-can-put-a-badge-on-herdr-s-dock-icon-with",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "On macOS, mods can put a badge on Herdr's Dock icon with setBadge, for example how many agents need you. Herdr sets none by default. (#1027, thanks @danicrg)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.space-new-and-tab-new-can-open-without-taking-the-focus",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "space.new and tab.new can open without taking the focus. (#602, thanks @claytonfaria)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.tab-move-can-step-a-tab-left-or-right-by-1-by-1-so-keys",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "tab.move can step a tab left or right (by: -1 / by: 1), so keys.json can bind it directly. (#1040, #1003, thanks @sundarshahi)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.terminal-text-weight-is-a-setting-font-weight-also-in-se",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "Terminal text weight is a setting: font_weight, also in Settings and in a layout. Text looks as before unless you change it; lighter weights look closer to Ghostty. Bold stays bold. (#332, #134, thanks @abhijit-s)"
+    },
+    {
+      "id": "feature.changelog.0.1.16.when-a-remote-linux-machine-would-stop-your-agents-once",
+      "ref": "CHANGELOG.md#0.1.16",
+      "summary": "When a remote Linux machine would stop your agents once you disconnect, Add machine and Settings > Machines say so, with the one command that fixes it (needs herdr-core 0.1.21)."
+    },
+    {
+      "id": "feature.changelog.0.1.17.choose-what-a-ctrl-cmd-click-does-a-mod-can-take-over-cl",
+      "ref": "CHANGELOG.md#0.1.17",
+      "summary": "Choose what a Ctrl/Cmd-click does. A mod can take over clicks on links and file paths in your terminals. Open localhost links through your SSH tunnel, jump to file.rs:42 in the Neovim you already have open, or show a screenshot in a pane. Ask your agent to write one for you. (#228, #1203)"
+    },
+    {
+      "id": "feature.changelog.0.1.17.cursor-and-vs-code-remote-links-open-when-you-ctrl-cmd-c",
+      "ref": "CHANGELOG.md#0.1.17",
+      "summary": "Cursor and VS Code remote links open when you Ctrl/Cmd-click them. (#998, thanks @martintrifunov)"
+    },
+    {
+      "id": "feature.changelog.0.1.17.for-mod-authors-a-layout-turns-link-mods-on-with-link-ha",
+      "ref": "CHANGELOG.md#0.1.17",
+      "summary": "For mod authors: a layout turns link mods on with link_handlers, scripts can name panes with pane.rename, and copies of a mod with the same props now share localStorage."
+    },
+    {
+      "id": "feature.changelog.0.1.17.name-your-panes-rename-is-at-the-top-of-the-pane-menu-10",
+      "ref": "CHANGELOG.md#0.1.17",
+      "summary": "Name your panes. Rename is at the top of the pane menu. (#1086, #1160, thanks @darkwebber and @abhijit-s)"
+    },
+    {
+      "id": "feature.changelog.0.1.17.resize-panes-from-the-keyboard-add-pane-resize-to-keys-j",
+      "ref": "CHANGELOG.md#0.1.17",
+      "summary": "Resize panes from the keyboard. Add pane.resize to keys.json, for example on Ctrl+Alt+arrows. (#1087, thanks @darkwebber)"
+    },
+    {
+      "id": "feature.changelog.0.1.17.the-file-preview-and-the-changes-diff-use-your-terminal",
+      "ref": "CHANGELOG.md#0.1.17",
+      "summary": "The file preview and the Changes diff use your terminal font size. (#648, thanks @carun)"
+    },
+    {
+      "id": "feature.changelog.0.1.18.agents-read-your-own-notes-in-agents-local-md-in-your-he",
+      "ref": "CHANGELOG.md#0.1.18",
+      "summary": "Agents read your own notes in AGENTS.local.md in your Herdr folder, and Herdr never overwrites that file. (#1090, thanks @darkwebber)"
+    },
+    {
+      "id": "feature.changelog.0.1.18.bold-text-can-have-its-own-weight-font-weight-bold-in-se",
+      "ref": "CHANGELOG.md#0.1.18",
+      "summary": "Bold text can have its own weight: font_weight_bold in settings.json or a layout. (#1186, thanks @Rinai-R)"
+    },
+    {
+      "id": "feature.changelog.0.1.18.fade-the-panes-you-re-not-in-a-layout-sets-how-much-with",
+      "ref": "CHANGELOG.md#0.1.18",
+      "summary": "Fade the panes you're not in. A layout sets how much with veil on its pane frame. (#701, thanks @jaklimoff)"
+    },
+    {
+      "id": "feature.changelog.0.1.18.for-mod-authors-a-lot-more-to-build-with",
+      "ref": "CHANGELOG.md#0.1.18",
+      "summary": "For mod authors, a lot more to build with:"
+    },
+    {
+      "id": "feature.changelog.0.1.18.jump-to-an-agent-by-its-place-in-the-list-with-agent-sel",
+      "ref": "CHANGELOG.md#0.1.18",
+      "summary": "Jump to an agent by its place in the list with agent.select. (#1176, thanks @martintrifunov)"
+    },
+    {
+      "id": "feature.changelog.0.1.18.shift-click-extends-a-terminal-selection-like-in-other-t",
+      "ref": "CHANGELOG.md#0.1.18",
+      "summary": "Shift+click extends a terminal selection, like in other terminals. (#1409, thanks @nathankim0)"
+    },
+    {
+      "id": "feature.changelog.0.1.19.a-new-look-for-the-herdr-layout-tab-header-and-program-a",
+      "ref": "CHANGELOG.md#0.1.19",
+      "summary": "A new look for the Herdr layout. Tab, header and program are one surface, and its color follows the program you run. Pane headers show the folder and branch, and full-screen apps go edge to edge. The status row is gone; agent counts sit in the Agents heading."
+    },
+    {
+      "id": "feature.changelog.0.1.19.for-layout-and-mod-authors-layouts-can-declare-their-own",
+      "ref": "CHANGELOG.md#0.1.19",
+      "summary": "For layout and mod authors. Layouts can declare their own options in Settings › Look, round corners and pane frames, and embed a bare Files or Changes. Mods can read terminal rows, select exact ranges, send keys and see when an agent's state changed."
+    },
+    {
+      "id": "feature.changelog.0.1.19.hebrew-and-arabic-read-in-the-right-order-in-terminals-w",
+      "ref": "CHANGELOG.md#0.1.19",
+      "summary": "Hebrew and Arabic read in the right order in terminals when you set terminal_rtl to true in settings.json. (#1199, thanks @barnuri)"
+    },
+    {
+      "id": "feature.changelog.0.1.19.run-your-terminals-in-wsl-pick-a-distro-under-settings-m",
+      "ref": "CHANGELOG.md#0.1.19",
+      "summary": "Run your terminals in WSL. Pick a distro under Settings › Machines and restart. Your terminals, agents and files live on Linux, and Herdr stays a Windows app. (#872, thanks @hayatosc)"
+    },
+    {
+      "id": "feature.changelog.0.1.19.settings-look-also-sets-pane-gaps-what-the-sidebar-butto",
+      "ref": "CHANGELOG.md#0.1.19",
+      "summary": "Settings › Look also sets pane gaps, what the sidebar button does (fold to a rail or hide), and whether an agent's helpers start folded."
+    },
+    {
+      "id": "feature.changelog.0.1.19.spaces-keep-their-color-dots-or-show-letters-switch-in-s",
+      "ref": "CHANGELOG.md#0.1.19",
+      "summary": "Spaces keep their color dots, or show letters. Switch in Settings › Look › Space marks."
+    },
+    {
+      "id": "feature.changelog.0.1.21.choose-how-herdr-updates-in-settings-updates-automatic-n",
+      "ref": "CHANGELOG.md#0.1.21",
+      "summary": "Choose how Herdr updates in Settings › Updates (Automatic, Notify only, or Off), or turn off self-updates with HERDR_APP_NO_UPDATE=1. On macOS, Finder/Dock and Homebrew cask installs can set \"updates\": \"off\" in settings.json. (#207)"
+    },
+    {
+      "id": "feature.changelog.0.1.21.overflowing-tabs-show-hidden-tab-counts-instead-of-a-scr",
+      "ref": "CHANGELOG.md#0.1.21",
+      "summary": "Overflowing tabs show hidden-tab counts instead of a scrollbar. Click the count on either side to jump straight to hidden tabs."
+    },
+    {
+      "id": "feature.changelog.0.1.4.fold-what-you-don-t-need-click-a-space-or-section-header",
+      "ref": "CHANGELOG.md#0.1.4",
+      "summary": "Fold what you don't need. Click a space or section header to fold it; the header still shows how many agents are inside."
+    },
+    {
+      "id": "feature.changelog.0.1.4.pin-the-ones-you-re-watching-hover-an-agent-and-click-th",
+      "ref": "CHANGELOG.md#0.1.4",
+      "summary": "Pin the ones you're watching. Hover an agent and click the pin. Pinned agents stay on top in both views until they end."
+    },
+    {
+      "id": "feature.changelog.0.1.4.see-the-agents-that-need-you-first-pick-priority-beside",
+      "ref": "CHANGELOG.md#0.1.4",
+      "summary": "See the agents that need you first. Pick Priority beside the Agents title: agents waiting on you, then the ones that just finished, then the ones still working. Grouped by space is still there."
+    },
+    {
+      "id": "feature.changelog.0.1.5.agents-can-see-the-window-herdr-app-shot-saves-a-picture",
+      "ref": "CHANGELOG.md#0.1.5",
+      "summary": "Agents can see the window. herdr-app shot saves a picture of Herdr as it looks right now, so an agent building a mod can check its work. herdr-app --skill and hc --skill teach an agent the rest."
+    },
+    {
+      "id": "feature.changelog.0.1.5.ctrl-click-a-terminal-to-peek-at-it-when-an-agent-mentio",
+      "ref": "CHANGELOG.md#0.1.5",
+      "summary": "Ctrl-click a terminal to peek at it. When an agent mentions another terminal, like t2, Ctrl-click (Cmd on macOS) its address to see it over your tab. Go to jumps there."
+    },
+    {
+      "id": "feature.changelog.0.1.5.drag-panes-where-you-want-them-hover-the-top-of-a-pane-a",
+      "ref": "CHANGELOG.md#0.1.5",
+      "summary": "Drag panes where you want them. Hover the top of a pane and grab the dots. Drop it on another pane to swap them, or near an edge to put it beside. A highlight shows where it lands."
+    },
+    {
+      "id": "feature.changelog.0.1.5.what-changed-after-every-update-release-notes-like-these",
+      "ref": "CHANGELOG.md#0.1.5",
+      "summary": "What changed, after every update. Release notes like these, in Settings → Updates, including versions you skipped."
+    },
+    {
+      "id": "feature.changelog.0.1.6.coming-from-herdr-the-welcome-says-what-carries-over-and",
+      "ref": "CHANGELOG.md#0.1.6",
+      "summary": "Coming from herdr? The welcome says what carries over and gives you one line for your agent to bring your keybinds and settings across. Open it again with Show the welcome again in the command palette."
+    },
+    {
+      "id": "feature.changelog.0.1.6.herdr-core-updates-with-herdr-after-herdr-updates-its-co",
+      "ref": "CHANGELOG.md#0.1.6",
+      "summary": "herdr-core updates with Herdr. After Herdr updates, its core moves to the latest version too. Your terminals keep running."
+    },
+    {
+      "id": "feature.changelog.0.1.6.screenshots-in-feedback-drop-images-straight-onto-the-fe",
+      "ref": "CHANGELOG.md#0.1.6",
+      "summary": "Screenshots in feedback. Drop images straight onto the feedback form."
+    },
+    {
+      "id": "feature.changelog.0.1.6.updates-at-a-glance-settings-updates-shows-the-app-and-t",
+      "ref": "CHANGELOG.md#0.1.6",
+      "summary": "Updates at a glance. Settings → Updates shows the app and the core on one row each, with What's new a click away."
+    },
+    {
+      "id": "feature.changelog.0.1.8.option-works-as-alt-on-macos-claude-code-s-option-shortc",
+      "ref": "CHANGELOG.md#0.1.8",
+      "summary": "Option works as Alt on macOS. Claude Code's Option shortcuts work, automatically on US keyboards. Change it with option_as_alt in settings.json."
+    },
+    {
+      "id": "feature.changelog.0.1.8.programs-can-copy-to-your-clipboard-also-from-other-mach",
+      "ref": "CHANGELOG.md#0.1.8",
+      "summary": "Programs can copy to your clipboard, also from other machines. Pi's or Claude Code's own mouse selection lands on your clipboard."
+    },
+    {
+      "id": "feature.changelog.0.1.8.your-own-commands-in-the-menu-entries-in-programs-json-s",
+      "ref": "CHANGELOG.md#0.1.8",
+      "summary": "Your own commands in the + menu. Entries in programs.json show up, shell functions included."
+    }
+  ],
+  "herdrApp": {
+    "commit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+    "tag": "v0.1.21"
+  },
+  "keys": {
+    "default": {
+      "global": {
+        "alt-1": "space.select:1",
+        "alt-2": "space.select:2",
+        "alt-3": "space.select:3",
+        "alt-4": "space.select:4",
+        "alt-5": "space.select:5",
+        "alt-6": "space.select:6",
+        "alt-7": "space.select:7",
+        "alt-8": "space.select:8",
+        "alt-9": "space.select:9",
+        "alt-[": "tab.prev",
+        "alt-]": "tab.next",
+        "alt-down": "agent.next",
+        "alt-h": "pane.go:left",
+        "alt-j": "pane.go:down",
+        "alt-k": "pane.go:up",
+        "alt-l": "pane.go:right",
+        "alt-left": "pane.go:left",
+        "alt-right": "pane.go:right",
+        "alt-shift-h": "pane.swap:left",
+        "alt-shift-j": "pane.swap:down",
+        "alt-shift-k": "pane.swap:up",
+        "alt-shift-l": "pane.swap:right",
+        "alt-up": "agent.prev",
+        "ctrl-+": "app.zoom_in",
+        "ctrl-,": "app.settings",
+        "ctrl--": "app.zoom_out",
+        "ctrl-0": "app.zoom_reset",
+        "ctrl-1": "tab.select:1",
+        "ctrl-2": "tab.select:2",
+        "ctrl-3": "tab.select:3",
+        "ctrl-4": "tab.select:4",
+        "ctrl-5": "tab.select:5",
+        "ctrl-6": "tab.select:6",
+        "ctrl-7": "tab.select:7",
+        "ctrl-8": "tab.select:8",
+        "ctrl-9": "tab.select:9",
+        "ctrl-=": "app.zoom_in",
+        "ctrl-?": "app.help",
+        "ctrl-pagedown": "tab.next",
+        "ctrl-pageup": "tab.prev",
+        "ctrl-shift-/": "app.help",
+        "ctrl-shift-?": "app.help",
+        "ctrl-shift-b": "layout.toggle:sidebar",
+        "ctrl-shift-e": "pane.split:down",
+        "ctrl-shift-k": "mod.open:picker",
+        "ctrl-shift-l": "layout.switch",
+        "ctrl-shift-n": "space.new",
+        "ctrl-shift-o": "pane.split:right",
+        "ctrl-shift-p": "app.palette",
+        "ctrl-shift-pagedown": "space.next",
+        "ctrl-shift-pageup": "space.prev",
+        "ctrl-shift-t": "tab.new",
+        "ctrl-shift-tab": "tab.prev",
+        "ctrl-shift-w": "tab.close",
+        "ctrl-shift-x": "pane.close",
+        "ctrl-shift-z": "pane.zoom",
+        "ctrl-tab": "tab.next",
+        "f2": "tab.rename",
+        "shift-f2": "space.rename"
+      },
+      "terminal": {
+        "ctrl-backspace": "send:\u0017",
+        "ctrl-insert": "terminal.copy",
+        "ctrl-left": "send:\u001bb",
+        "ctrl-right": "send:\u001bf",
+        "ctrl-shift-c": "terminal.copy",
+        "ctrl-shift-f": "terminal.search",
+        "ctrl-shift-v": "terminal.paste",
+        "ctrl-v": "terminal.paste_image",
+        "shift-insert": "terminal.paste"
+      }
+    },
+    "macos": {
+      "global": {
+        "cmd-+": "app.zoom_in",
+        "cmd-,": "app.settings",
+        "cmd--": "app.zoom_out",
+        "cmd-/": "app.help",
+        "cmd-0": "app.zoom_reset",
+        "cmd-1": "tab.select:1",
+        "cmd-2": "tab.select:2",
+        "cmd-3": "tab.select:3",
+        "cmd-4": "tab.select:4",
+        "cmd-5": "tab.select:5",
+        "cmd-6": "tab.select:6",
+        "cmd-7": "tab.select:7",
+        "cmd-8": "tab.select:8",
+        "cmd-9": "tab.select:9",
+        "cmd-=": "app.zoom_in",
+        "cmd-[": "agent.prev",
+        "cmd-]": "agent.next",
+        "cmd-alt-[": "space.prev",
+        "cmd-alt-]": "space.next",
+        "cmd-alt-down": "pane.go:down",
+        "cmd-alt-h": "app.hide_others",
+        "cmd-alt-left": "pane.go:left",
+        "cmd-alt-right": "pane.go:right",
+        "cmd-alt-shift-down": "pane.swap:down",
+        "cmd-alt-shift-left": "pane.swap:left",
+        "cmd-alt-shift-right": "pane.swap:right",
+        "cmd-alt-shift-up": "pane.swap:up",
+        "cmd-alt-up": "pane.go:up",
+        "cmd-b": "layout.toggle:sidebar",
+        "cmd-d": "pane.split:right",
+        "cmd-h": "app.hide",
+        "cmd-m": "window.minimize",
+        "cmd-n": "space.new",
+        "cmd-p": "mod.open:picker",
+        "cmd-q": "app.quit",
+        "cmd-shift-/": "app.help",
+        "cmd-shift-[": "tab.prev",
+        "cmd-shift-]": "tab.next",
+        "cmd-shift-d": "pane.split:down",
+        "cmd-shift-enter": "pane.zoom",
+        "cmd-shift-l": "layout.switch",
+        "cmd-shift-p": "app.palette",
+        "cmd-shift-w": "pane.close",
+        "cmd-t": "tab.new",
+        "cmd-w": "tab.close",
+        "ctrl-1": "space.select:1",
+        "ctrl-2": "space.select:2",
+        "ctrl-3": "space.select:3",
+        "ctrl-4": "space.select:4",
+        "ctrl-5": "space.select:5",
+        "ctrl-6": "space.select:6",
+        "ctrl-7": "space.select:7",
+        "ctrl-8": "space.select:8",
+        "ctrl-9": "space.select:9",
+        "ctrl-shift-tab": "tab.prev",
+        "ctrl-tab": "tab.next",
+        "f2": "tab.rename",
+        "shift-f2": "space.rename"
+      },
+      "terminal": {
+        "alt-backspace": "send:\u0017",
+        "alt-left": "send:\u001bb",
+        "alt-right": "send:\u001bf",
+        "cmd-a": "terminal.select_all",
+        "cmd-backspace": "send:\u0015",
+        "cmd-c": "terminal.copy",
+        "cmd-f": "terminal.search",
+        "cmd-left": "send:\u0001",
+        "cmd-right": "send:\u0005",
+        "cmd-v": "terminal.paste",
+        "ctrl-v": "terminal.paste_image"
+      }
+    }
+  },
+  "layout": {
+    "options": {
+      "helpers": {
+        "choices": [
+          {
+            "label": "Show",
+            "value": "show"
+          },
+          {
+            "label": "Folded",
+            "value": "folded"
+          }
+        ],
+        "default": "show",
+        "description": "How an agent's helpers start in the agents list. Your own folds are kept.",
+        "kind": "choice",
+        "label": "Helpers"
+      },
+      "pane_gaps": {
+        "choices": [
+          {
+            "label": "Off",
+            "value": "off"
+          },
+          {
+            "label": "4",
+            "value": "4"
+          },
+          {
+            "label": "8",
+            "value": "8"
+          },
+          {
+            "label": "12",
+            "value": "12"
+          }
+        ],
+        "default": "off",
+        "description": "Space between split panes.",
+        "kind": "choice",
+        "label": "Pane gaps",
+        "setTargets": [
+          "main",
+          "panel",
+          "sheet"
+        ],
+        "setValues": [
+          "12",
+          "4",
+          "8"
+        ]
+      },
+      "sidebar_button": {
+        "choices": [
+          {
+            "label": "Fold to rail",
+            "value": "rail"
+          },
+          {
+            "label": "Hide",
+            "value": "hide"
+          }
+        ],
+        "default": "rail",
+        "description": "What clicking the sidebar button does.",
+        "kind": "choice",
+        "label": "Sidebar button"
+      },
+      "space_marks": {
+        "choices": [
+          {
+            "label": "Color",
+            "value": "color"
+          },
+          {
+            "label": "Letter",
+            "value": "letter"
+          }
+        ],
+        "default": "color",
+        "description": "How spaces are marked in the sidebar.",
+        "kind": "choice",
+        "label": "Space marks"
+      }
+    },
+    "preview": "mods/sheet-tabs/preview.svg",
+    "root": {
+      "background": "chrome",
+      "id": "root",
+      "terminal_padding": [
+        6,
+        18
+      ],
+      "titlebar": "none",
+      "traffic_lights": [
+        12,
+        16
+      ],
+      "type": "row"
+    },
+    "schema": {
+      "features": {
+        "corners": {
+          "path": "root.children[1].children[1].children[1].corners",
+          "sample": {
+            "outside": "chrome",
+            "radii": [
+              11,
+              11,
+              11,
+              11
+            ]
+          }
+        },
+        "divider": {
+          "path": "root.children[0].children[1].divider",
+          "sample": {
+            "active": "accent",
+            "color": "border",
+            "hover": "accent",
+            "width": 1
+          }
+        },
+        "focus_lone": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.focus_lone",
+          "sample": false
+        },
+        "hidden": {
+          "path": "root.children[1].children[1].children[0].hidden",
+          "sample": true
+        },
+        "min_max": {
+          "path": "root.children[0]",
+          "sample": {
+            "max": 480,
+            "min": 44
+          }
+        },
+        "padding": {
+          "path": "root.children[1].children[1].children[1].children[1].padding",
+          "sample": [
+            1,
+            0
+          ]
+        },
+        "pane_background": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.background",
+          "sample": "background"
+        },
+        "pane_border": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.border",
+          "sample": {
+            "color": "background",
+            "width": 1
+          }
+        },
+        "pane_corners": {
+          "path": "root.options.pane_gaps.set.12.main.content.pane.corners",
+          "sample": {
+            "outside": "chrome",
+            "radii": [
+              11,
+              11,
+              11,
+              11
+            ]
+          }
+        },
+        "pane_focus": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.focus",
+          "sample": {
+            "color": "accent",
+            "width": 1
+          }
+        },
+        "pane_frame": {
+          "path": "root.children[1].children[1].children[1].children[0].content",
+          "sample": {
+            "header": true,
+            "tab": "active"
+          }
+        },
+        "pane_gap": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.gap",
+          "sample": 1
+        },
+        "pane_header": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.header",
+          "sample": {
+            "content": {
+              "mod": "sheet-pane"
+            },
+            "height": 32,
+            "program_background": true
+          }
+        },
+        "pane_lone": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.lone",
+          "sample": true
+        },
+        "program_background": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.header.program_background",
+          "sample": true
+        },
+        "resizable": {
+          "path": "root.children[0].resizable",
+          "sample": false
+        },
+        "stack_active": {
+          "path": "root.children[1].children[1].children[1].children[1].children[0].active",
+          "sample": "files"
+        },
+        "veil": {
+          "path": "root.children[1].children[1].children[1].children[0].content.pane.veil",
+          "sample": 0.15
+        },
+        "window_drag": {
+          "path": "root.children[0].children[0].window_drag",
+          "sample": true
+        }
+      },
+      "nodeFields": {
+        "block": [
+          "background",
+          "content",
+          "id",
+          "min",
+          "size",
+          "type",
+          "window_drag"
+        ],
+        "column": [
+          "children",
+          "divider",
+          "hidden",
+          "id",
+          "max",
+          "min",
+          "padding",
+          "resizable",
+          "size",
+          "type"
+        ],
+        "row": [
+          "background",
+          "children",
+          "corners",
+          "divider",
+          "hidden",
+          "id",
+          "options",
+          "preview",
+          "resizable",
+          "size",
+          "terminal_padding",
+          "titlebar",
+          "traffic_lights",
+          "type"
+        ],
+        "stack": [
+          "active",
+          "children",
+          "id",
+          "type"
+        ]
+      }
+    }
+  },
+  "mods": [
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "ba9aedf9a3c6f5180800dab7318ee3193bef44a6aa40fe2381df6fd1a6ecba4f"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "9990dc9eb8ac4c956f1d6f49ff1bf1691dc7eae7a38865c82ef5b9b229839a20"
+        }
+      ],
+      "id": "agents"
+    },
+    {
+      "files": [
+        {
+          "path": "changes.svg",
+          "sha256": "8370414f7d5bd16e2a21e0b83c4e95c75674bd241ce4d83cf91762d620647fb3"
+        },
+        {
+          "path": "main.js",
+          "sha256": "95ec9ceb500fb942a664215d0d41e754867bb7f5268f986552dd2ebddd20ad36"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "changes"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "98247ade3daebcc2dd1454fae32ff84ee7422643a4ce2b8d4275090147d09c15"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "confirm"
+    },
+    {
+      "files": [
+        {
+          "path": "chevron-down.svg",
+          "sha256": "be2f2e86753c4c6bc19b1cc196611b18597cc7a553580ed2bdf80f26a5e2440d"
+        },
+        {
+          "path": "chevron-right.svg",
+          "sha256": "280d2c796344a22fb6cb7086edc90868a27c7812405cffb9be66a3c5835aa898"
+        },
+        {
+          "path": "file.svg",
+          "sha256": "aad5bc0712faa95774727b83b9b7d1bc3ff28d781a838fc7693b9c9ae7383a4b"
+        },
+        {
+          "path": "folder.svg",
+          "sha256": "9d7567649afffe0523114fcff3ac9da0504ac24cabc35e0b1dc0a4d90a34beb8"
+        },
+        {
+          "path": "main.js",
+          "sha256": "bf657fee475ddbd71908f0391fb8b0190f0396401ea2c6dcf8c1ee684e5df9a9"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "files"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "4692e3474f57f95087f35837c1f3ad05ed6b9d5d1bb122b78a952b3c8c74ca87"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "help"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "e2dcdbe151b5e5f53606c39d55d74ab20164626a1e308fe41bd786d432e05606"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "79eb0fd98586e0c6df4b8a6ce9599ba375af06eddebed6125819a929d27bff81"
+        }
+      ],
+      "id": "machine-add"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "44ec4919b6cde300f4846feab0e72157d2f89908c129e8e3c484ac0cbad0f87b"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "menu"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "301d84071e54fc9d5c4016cd0bfb31b96703a01c34713467030bf0a235d24bed"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "new-menu"
+    },
+    {
+      "files": [
+        {
+          "path": "close.svg",
+          "sha256": "532eb25ce41976594b69b3735e1e2f892f18f39288da7e420832b9ee66dc4ff6"
+        },
+        {
+          "path": "main.js",
+          "sha256": "37a2d56e7a42da1d1f04dbe89014a873f7d21396a7008a5920a54ab5e308a457"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "a10f79e972a197d0d51b37009180ac0e5518add50d601844b73cfb06539e2989"
+        },
+        {
+          "path": "split-down.svg",
+          "sha256": "a9cbd394b0fe8bbb1881480dfb84072c2493f85e335b0b4c7de94b53d4a10d69"
+        },
+        {
+          "path": "split-right.svg",
+          "sha256": "55b7bb600aad8463103f8848219ca8bcdc4cc620cdcb52325dde007f8275a637"
+        },
+        {
+          "path": "unzoom.svg",
+          "sha256": "a061af514f83278f3b5f0bea6388b116ce66969897b202cd5709f4970b8750c6"
+        },
+        {
+          "path": "zoom.svg",
+          "sha256": "e2d29d06235819c0b617029291adc8a9f4d31dc59264a50e97e55470e9ad2823"
+        }
+      ],
+      "id": "pane"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "6d39dff690771ef26fca55fb4601a19e25ecacfc326516624283216a13725c1e"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "cb2415b156de90f512cc0bbabd015ff77d97e3e92631027d9f4ede9d62ca6cbd"
+        }
+      ],
+      "id": "peek"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "35e988767d13df3e51ee40ab81cde930d0a8e11e34c4bb2ddb85c8694029e524"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "ca186ee1f13241f1f9b8facf092138214ca840a6a4d2865618a21934ffcda34d"
+        }
+      ],
+      "id": "picker"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "1fd138111b0b22158ddd6650d6acf5364cb41ebc7d4f61f42df0958137cd81f5"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "prompt"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "3f4fc6b041338fd9511d61dee305f0a7e5e01e1ac0f8b7b68c533f8bde7e64ae"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "39a02e339650c258801752b96758b9ded90ca43934e4fcf1b811f8797c57c7cc"
+        }
+      ],
+      "id": "sheet-pane"
+    },
+    {
+      "files": [
+        {
+          "path": "agents.js",
+          "sha256": "dca612faf3334d2518b80dda99f6ba11706861f3f5ec5e41abed43e5374e30f4"
+        },
+        {
+          "path": "main.js",
+          "sha256": "b62303e11218dd65e1262dfaacf358365921b39e38982be228e1322b3dea41ec"
+        },
+        {
+          "path": "menus.js",
+          "sha256": "9af45b03ea5c8481a7cb912a7f433217c48ca9b4069c413d98a3fd1d3c958837"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        },
+        {
+          "path": "sidebar.js",
+          "sha256": "a5d7ad9dd3fc0dcbcd0b4179c35e24bdb6853379d74ee7f4f69ca58f60a96833"
+        },
+        {
+          "path": "spaces.js",
+          "sha256": "091f9f0a0aa4248fa9b60e745a772422fa1d1ff67f7b764a486996cf5d92ed9a"
+        }
+      ],
+      "id": "sheet-side"
+    },
+    {
+      "files": [
+        {
+          "path": "foot-left.svg",
+          "sha256": "c3adaea9799d41328ecc71017ded49e8b466c4e6caad8e36eb04595e5fda4982"
+        },
+        {
+          "path": "foot-right.svg",
+          "sha256": "81bba828496ef1a04633d7734075aca10d66384d569c98f03aff655c8fa2ee36"
+        },
+        {
+          "path": "main.js",
+          "sha256": "469b9d03ef5e12211584fb9eacb7523f7e9f61b316c38816d2acf897656ee091"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "ef07988dcd229c7f9197330896b048d35c73e6227fe41ed4996852f6db832d67"
+        },
+        {
+          "path": "preview.svg",
+          "sha256": "2cd74d0ef69152fcaa557902cc1e7f9b65959d2d2546ffa1b5930be7e6cb4431"
+        },
+        {
+          "path": "sidebar.js",
+          "sha256": "a5d7ad9dd3fc0dcbcd0b4179c35e24bdb6853379d74ee7f4f69ca58f60a96833"
+        }
+      ],
+      "id": "sheet-tabs"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "98bd516388acc79583c1dc0c9fd0a98cd354ca2d3e956102926b72add41e1540"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "8357ce89d375376872b6db414b9555b26936b2e9d61e44275dc2e2bfe2a5783e"
+        }
+      ],
+      "id": "spaces"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "f080de08bdb18e49ddb039ea0ff186ba9c6591fe242b285b8184a793e190ea8e"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "bd2a09edf56933dd318e75ce134b2c48aed56010b825f3c936f92a995e686c4d"
+        },
+        {
+          "path": "win-close.svg",
+          "sha256": "bc46f314ea68818459856618e10f694e53cccd947b3069286f1988927e8a1fac"
+        },
+        {
+          "path": "win-max.svg",
+          "sha256": "d8f2df2b1c3b3416ab765be0ad0b6f453f4c89e0c01ac01e4e10bd12e01b109a"
+        },
+        {
+          "path": "win-min.svg",
+          "sha256": "c2f8d7d1e117f99b73970816877a926becb3da102cd706fd0f0ce1780259cd52"
+        },
+        {
+          "path": "win-restore.svg",
+          "sha256": "69ccde33c78d83ce39972ef129e158dd09fb19d3002bd709047801802fbad51d"
+        }
+      ],
+      "id": "tabs"
+    },
+    {
+      "files": [
+        {
+          "path": "command.svg",
+          "sha256": "d734fb3562cd3a137ac4428b03b6fb246f407950b53b7f362a4cf64ffb745a38"
+        },
+        {
+          "path": "main.js",
+          "sha256": "ab9cd5c4a5a49cda9fc60b7a96b6c6c938ea89854b436c434a6f489e14a82d02"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "a52a763ce96713539e6c8a7de5af6f3688acbad8e9c14613838087bff617d8c2"
+        },
+        {
+          "path": "plus.svg",
+          "sha256": "cf054017881f9b1036c6c46c3ed7bd0c913f2cff23da72f02487dcc0b705da10"
+        },
+        {
+          "path": "stack.svg",
+          "sha256": "26c5bc47183e751c7e1e429fd0cd9bbdfeb55fa258c6ae61b1dd7280e7357e63"
+        },
+        {
+          "path": "win-close.svg",
+          "sha256": "cc37e6c73912d33c9ac769f77571871867b52c18445075b9603f2609186757e1"
+        },
+        {
+          "path": "win-max.svg",
+          "sha256": "f723f748360c904366e5ad522e0bb6b95bd4feaf39842ffc5bfe78fe6bfe9131"
+        },
+        {
+          "path": "win-min.svg",
+          "sha256": "1423d93169ac8744e7c01a59b8b9d076a3d1b02912f0a1fabfe4415c4b6a86bc"
+        },
+        {
+          "path": "win-restore.svg",
+          "sha256": "305627c33e766569dbbb11c58324f36ac0b04e6799c65413f15e5a043479e1a4"
+        }
+      ],
+      "id": "terminals-bar"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "53f3911ea6660e53e18c5f1d48976b894bf3e15b932c5855cc5ab9f147d79e17"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "fe6fc620c23f18f2e131e7f0a422d40716d0235dac991b2177bd485e50b2c1ea"
+        }
+      ],
+      "id": "terminals-pane"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "4be29bedfe89622626f16284e93c8cc1323c8aef0ca648f23a5b6ace128267c6"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "toast"
+    },
+    {
+      "files": [
+        {
+          "path": "README.md",
+          "sha256": "8ccb51131fbc14c41bb496a7df1b2a85f4c1109f571242cb0e9b4d3dc724b4fa"
+        },
+        {
+          "path": "art/generate.ts",
+          "sha256": "541433cf4c8be00c62c8e254013c7341e4fb0e7bcfa70303f3cf59f68a2dd43d"
+        },
+        {
+          "path": "art/logo.svg",
+          "sha256": "7123bd73d1a01be8a1c8c8a0107ce87f43a818840396d9aa7f2a0a224991a7d1"
+        },
+        {
+          "path": "art/sheet.ts",
+          "sha256": "9d860bde618c79d56da12078651c9efd01a7c9e38144f5d997fe50cacf80993e"
+        },
+        {
+          "path": "art/sounds.ts",
+          "sha256": "cfdf10650eb976c208a4bc8f036c7284556fd5cb6e139b8556271f31bdddf505"
+        },
+        {
+          "path": "clippy.js",
+          "sha256": "ef209f72ae871dc51e8adc05d3d1566db337b71165af1e40c1b4f232d3d5525e"
+        },
+        {
+          "path": "desktop.js",
+          "sha256": "8a03ac1ec409960c12a70d97d01e9593a88c29e7fda364f53b96d9cef0cfc768"
+        },
+        {
+          "path": "dialog.js",
+          "sha256": "c7aad06a4763703ec1c7ea4e9ce0e9fa6c402452c965516a9e3cbbdb3f5f6d33"
+        },
+        {
+          "path": "fonts/LICENSE-MSSansSerif.txt",
+          "sha256": "e7bae1721866dc0152e9e8f9fb8c0033a6f8ee98f63c4d64b0f06bf6f27a13e8"
+        },
+        {
+          "path": "fonts/LICENSE-PxPlus.txt",
+          "sha256": "9348ddfd44da5a127c59141981954746a860ec8e03e0412cf3af7134af0f97e2"
+        },
+        {
+          "path": "fonts/PixelatedMSSansSerif-Bold.ttf",
+          "sha256": "06f571909be757faaaac3cd1a6ed612916c9b51179b0ebb11cd18c27eedaeff3"
+        },
+        {
+          "path": "fonts/PixelatedMSSansSerif-Regular.ttf",
+          "sha256": "5becce9b84a4fc4c9682dc03ec39c5460eaee9e4e67ba4e244ce125d151aa9e9"
+        },
+        {
+          "path": "fonts/PxPlus_IBM_VGA_8x16.ttf",
+          "sha256": "c99fb740581471c2bd239a200c9f7a6c12f60a7099b0f0af795e405281bc2c5f"
+        },
+        {
+          "path": "icons/arrow-down.svg",
+          "sha256": "fde4198936177065ab4f6aeae506bfc9b8c0381445c822efdc230a88412e40f5"
+        },
+        {
+          "path": "icons/arrow-right.svg",
+          "sha256": "c8d1d446f9aa0f34e266e4e5cc3411814c71e7346ef08db23a8b3e9d0fe02641"
+        },
+        {
+          "path": "icons/bin-sm.svg",
+          "sha256": "d2f6302464fee68c2f22a1db6623265f5dfd5d40db9b39bf75d94c9fc366953d"
+        },
+        {
+          "path": "icons/bin.svg",
+          "sha256": "3689de6b3ffa0761d228513963b7b9bab767d75bc6cbc25e9b64e3c8589fb409"
+        },
+        {
+          "path": "icons/check-badge-sm.svg",
+          "sha256": "599088aeaeffb01a4777f687f628a76ce6db61d85d3bb6fe09cf97aaaa6f34a3"
+        },
+        {
+          "path": "icons/check-badge-xs.svg",
+          "sha256": "6c9518a40b7da9b4a1ee6b893e7ad54880c7633114843e8fcc81c07d900615dd"
+        },
+        {
+          "path": "icons/check.svg",
+          "sha256": "a7a996d8231b79e4d7092c84dce44a157099d2bae60414ef17b57a7761d9b6e7"
+        },
+        {
+          "path": "icons/clippy-sm.svg",
+          "sha256": "d93b7ba03352767e5e83f2131e43d6f4e5a13295664bfbfa9795dccd8482185c"
+        },
+        {
+          "path": "icons/clippy.svg",
+          "sha256": "cedd453867cbf091ec06207c13e9f219bf22c4953024c29417b12910aa7326ff"
+        },
+        {
+          "path": "icons/clock-sm.svg",
+          "sha256": "5e1918f995e7ac2c37e816665eddcc77a68e77491e7d961783c6e863d8bc163f"
+        },
+        {
+          "path": "icons/clock.svg",
+          "sha256": "5d4d9a00f41fe9353056a840d6d1a3557dce3d593bf7545f339ef87dd8447d32"
+        },
+        {
+          "path": "icons/computer-sm.svg",
+          "sha256": "b1e4eb2fb56067fdf564e5e5ceabde46f5f4fdfa0ee3f1d90f115cbde06890df"
+        },
+        {
+          "path": "icons/computer.svg",
+          "sha256": "cb937f8e74d42c697493ba431426b3b9436712d37182251c1d6f500ef9a7a7ae"
+        },
+        {
+          "path": "icons/control-sm.svg",
+          "sha256": "0cfc09a93ad41c9929ceba0572a3049c4c898740d7390a84bc63712206abbdf1"
+        },
+        {
+          "path": "icons/control.svg",
+          "sha256": "e10cd40d8d5f9279823d559cd014010a6c801509ce8dabe69ccde43df4607007"
+        },
+        {
+          "path": "icons/ctl-close.svg",
+          "sha256": "db06d76744f8e3eae701d6043cd98370752573100fe8338097edb788c4a6f55c"
+        },
+        {
+          "path": "icons/ctl-help.svg",
+          "sha256": "208d3b8cc528ee9c7d446401ee94cef0380af3e5eb81fa5528484f92cb21748d"
+        },
+        {
+          "path": "icons/ctl-max.svg",
+          "sha256": "4da0be39c31a7f65ddc83d3ff8312fdfd4eff2e363b7e45a0c8ab4df50b5b68c"
+        },
+        {
+          "path": "icons/ctl-min.svg",
+          "sha256": "04668acd4225cb241fd6c0a30b52685a22b2b51cd97c372a944f67232a2e623b"
+        },
+        {
+          "path": "icons/ctl-restore.svg",
+          "sha256": "8109054824468f6f5bd5edaa2f98aed4c37e3264a43c1ad62c0a7644c905f8b8"
+        },
+        {
+          "path": "icons/display-sm.svg",
+          "sha256": "084bfcdc5ba939d21f6a7cc30eedaf43627ab514a8ce868afb6693d8927baf89"
+        },
+        {
+          "path": "icons/display.svg",
+          "sha256": "ec55bf0991da0046ac0b02a88f9f801d3f182d525b229c302efef51b9e44a872"
+        },
+        {
+          "path": "icons/documents-sm.svg",
+          "sha256": "cd14c411c2979c0928c03cc6d9537f78faa94d78ba6f73babe553a665b92ab26"
+        },
+        {
+          "path": "icons/documents.svg",
+          "sha256": "014c7334bee7f38609ad178e37de3ac3ebb0fcf31d1cecd090304c41a8da4962"
+        },
+        {
+          "path": "icons/dos-sm.svg",
+          "sha256": "15b545d72a9cb57f4c84473f0fe27a5569a106019e7c1258d7c0d5a43364be17"
+        },
+        {
+          "path": "icons/dos.svg",
+          "sha256": "91dd8e9d813c5ecd4454a7be3a0db9382fb9b5e86c83a27cbf13a9e3eb8e69a9"
+        },
+        {
+          "path": "icons/drive-sm.svg",
+          "sha256": "c0befca6b48a460f2e4f2b156983d8dd216213f58473e156ee4f9af9fb677f49"
+        },
+        {
+          "path": "icons/drive.svg",
+          "sha256": "c33c708adaf0a55832b277bef3ae02ddef67cde84acafef8bbf6f0930572ba7a"
+        },
+        {
+          "path": "icons/error-sm.svg",
+          "sha256": "42a389ad17bbf59287ed55362dd14710a8eee807d99164384054007b3247bb36"
+        },
+        {
+          "path": "icons/error.svg",
+          "sha256": "484653555b19b1c77e2e5d6a4f133dba534148ed54e9445768200646eb5c868a"
+        },
+        {
+          "path": "icons/find-sm.svg",
+          "sha256": "c192095a91e8c8cef0a2831bb6ec98ee751d53d56a699acd47be84970cb041f2"
+        },
+        {
+          "path": "icons/find.svg",
+          "sha256": "7fb37140b3c6cc246ab57f39ed6e5f246bbbbf6eb9622710055bb275819caf8e"
+        },
+        {
+          "path": "icons/folder-open-sm.svg",
+          "sha256": "1a675a651103608fe47b7d280e62a8ad58d4517420db6f33efee7e8acb624922"
+        },
+        {
+          "path": "icons/folder-open.svg",
+          "sha256": "f8f2982a086fbd5348bdb7312057c09e5b2713a7ac069e5859804afab24c982e"
+        },
+        {
+          "path": "icons/folder-sm.svg",
+          "sha256": "9a5b509c246ab467f9285aa16d83951653b21dfa02660d438e0ecb042eb49f2c"
+        },
+        {
+          "path": "icons/folder.svg",
+          "sha256": "45d204383c48d18d2bce36fa241ab60aae6070b936ca1d75770e1f7d6dd02ff8"
+        },
+        {
+          "path": "icons/help-sm.svg",
+          "sha256": "630aaa0a96a1255a0c63a092ff6438306c5178a36d4d0ff5cb043565a7a0d079"
+        },
+        {
+          "path": "icons/help.svg",
+          "sha256": "8d694478e85e7260b436161fe46ec9c82aee36bf1f9a123acf5cb26fd20f51ad"
+        },
+        {
+          "path": "icons/hourglass-sm.svg",
+          "sha256": "0daeede3c5e6f21128c628dfd1f372ea1cf863ac8eac41d7170dd99287d3588f"
+        },
+        {
+          "path": "icons/hourglass-xs.svg",
+          "sha256": "d831078f0e15de60a777f1a9d5f1088f5915dabf4f59cb17368d025b0f8c50a5"
+        },
+        {
+          "path": "icons/info-sm.svg",
+          "sha256": "6bbbb90b14781f01bc7ab43f2feabf492884838336497ccdb377c806bbad5342"
+        },
+        {
+          "path": "icons/info.svg",
+          "sha256": "a5c40cf48a4919a9791a4a502f64573f644545a4c73032841e66aa3e885f60dc"
+        },
+        {
+          "path": "icons/logoff-sm.svg",
+          "sha256": "1b4f456530f0393227ae961594334eec6a18095ab95b3752b289f54bf5817a69"
+        },
+        {
+          "path": "icons/logoff.svg",
+          "sha256": "9aa9e9bc4d8e2cd9fa279d8e4c2a420d2df4d360b988e9f4282fc27ee509178a"
+        },
+        {
+          "path": "icons/mines-face-cool.svg",
+          "sha256": "01aa90167ef349bb732337c2e8992f09f993e8c20dd561a45be9004366c63de5"
+        },
+        {
+          "path": "icons/mines-face-dead.svg",
+          "sha256": "f75c30d619785c3eb380de79a540edbd77074854acfc9c53da11c051b17be1ab"
+        },
+        {
+          "path": "icons/mines-face-ooh.svg",
+          "sha256": "a68fabd7f957f9d148a94b3f9f46ee20eea9b6d8553e726f738c004162a25dfc"
+        },
+        {
+          "path": "icons/mines-face-smile.svg",
+          "sha256": "0589c48861be28778690864bd80873f9ee7152fba6f42c2a25cf9831faca9693"
+        },
+        {
+          "path": "icons/mines-flag.svg",
+          "sha256": "0ca5b58f2f5c1ed464a0030cfffc03c433bffa80495acbc8ffa8bbc2c0e20a6f"
+        },
+        {
+          "path": "icons/mines-mine.svg",
+          "sha256": "c17e68940fa2890ab08a6bea71eb67913d74a3a4e9a89128e771405f1a1f8835"
+        },
+        {
+          "path": "icons/mines-sm.svg",
+          "sha256": "ffd17bcba3486f3b8c079a15969e561f9bee7752f65ddcf06a49edc75f20cc6e"
+        },
+        {
+          "path": "icons/mines-wrong.svg",
+          "sha256": "e7098f7ee77fd6055849ec2ee91fff13838ca17271d0a248f3c7f9819890f551"
+        },
+        {
+          "path": "icons/mines.svg",
+          "sha256": "353a08498d5fa55fa69ffa1588b024f7bb2583f5525311e10da865df3aaa6bd7"
+        },
+        {
+          "path": "icons/netdrive-sm.svg",
+          "sha256": "f56771c071ad5e9ec77b7cded031f110a18da15b6ef900f1bff9eb2f14296bed"
+        },
+        {
+          "path": "icons/netdrive.svg",
+          "sha256": "1690390ad9f852622f24871861ba3a1a781164e603a1ed34b13a53a79e189a3e"
+        },
+        {
+          "path": "icons/netfolder-sm.svg",
+          "sha256": "360e3deafacd03fc6223d4b6932cfccfc0822fcff20857993163b9822f0f0f15"
+        },
+        {
+          "path": "icons/netfolder.svg",
+          "sha256": "6da220c0010e5a24dcaa85729a116a5365393909b9ebc70616a91a1984cf758c"
+        },
+        {
+          "path": "icons/network-sm.svg",
+          "sha256": "6676b7773be7e34255ea6a50dc9804fdc18f06028f403ded2888e584ef07252e"
+        },
+        {
+          "path": "icons/network.svg",
+          "sha256": "3b689d0f46da79a76d3394f5626d64e71b010d01be9368549d6d5b774751e94c"
+        },
+        {
+          "path": "icons/printer-sm.svg",
+          "sha256": "8c227bdc7ae77ca59f3593a4a9cd0d11981a9369e4591b6063ce142085e78ee6"
+        },
+        {
+          "path": "icons/printer.svg",
+          "sha256": "99f5c00bd2cfcc18f57a1d573d1c268a9631d1ddd03ac55d40a3aa3f29fc7603"
+        },
+        {
+          "path": "icons/programs-sm.svg",
+          "sha256": "a30db4ed11b0c0e82b6078b03f9c0164e35c36477183e69bb5f00ee465d74cbb"
+        },
+        {
+          "path": "icons/programs.svg",
+          "sha256": "fae23b8dc48f293f6040fd3117dcf351cb33a07105ec6962690c43e4ad584425"
+        },
+        {
+          "path": "icons/question-sm.svg",
+          "sha256": "1d8f018e914c5d8561d7b6fc91e240e231e9709eeb0e63fd54d71b93e67a708f"
+        },
+        {
+          "path": "icons/question.svg",
+          "sha256": "1d75c4388ed6d68681323b07281abb6613b8884821c3249b59a09561e9cdac6d"
+        },
+        {
+          "path": "icons/radio-off.svg",
+          "sha256": "2eb3c9e86f6b3ad38109a836044e03d958d991196d9f411205cad6ac3432bf3a"
+        },
+        {
+          "path": "icons/radio-on.svg",
+          "sha256": "4663d64a43d49c785647f57fccacfd4ff8c035f2a614e479b8303519b4ec20be"
+        },
+        {
+          "path": "icons/rename-sm.svg",
+          "sha256": "d8b231291f7ca797279f7555b7427e8e8c28749968adef38f1e93685d7602577"
+        },
+        {
+          "path": "icons/rename.svg",
+          "sha256": "9e26fb45ba844c62ac59f4abb81fee93117a5d076298f2f8b9b030cb08355026"
+        },
+        {
+          "path": "icons/run-sm.svg",
+          "sha256": "1a30ff283485df46b74c2e1f66aab51355c0cf7f8e95866525b65cd58e81e1db"
+        },
+        {
+          "path": "icons/run.svg",
+          "sha256": "a2c3bc0068efa51e576cd3c612a7dba49ae038b261e9d950fd2e7ca915ed0c31"
+        },
+        {
+          "path": "icons/settings-sm.svg",
+          "sha256": "0cfc09a93ad41c9929ceba0572a3049c4c898740d7390a84bc63712206abbdf1"
+        },
+        {
+          "path": "icons/settings.svg",
+          "sha256": "e10cd40d8d5f9279823d559cd014010a6c801509ce8dabe69ccde43df4607007"
+        },
+        {
+          "path": "icons/shutdown-sm.svg",
+          "sha256": "a8c778c30db95badc944fd6fb18e4fb1d37505ed5002ba7043b93f16116f7616"
+        },
+        {
+          "path": "icons/shutdown.svg",
+          "sha256": "34c898c3616df98710369f3c250af43c9054190d099b559740388e384512fe95"
+        },
+        {
+          "path": "icons/sol-club.svg",
+          "sha256": "82203992cc63dc7fbb57fe169e20c2db81550361b798e936e19e111396846c82"
+        },
+        {
+          "path": "icons/sol-diamond.svg",
+          "sha256": "ad724ad12e045b22c6d2218bf0a40b45c9523e0aca9f79c0e8f787be835c812b"
+        },
+        {
+          "path": "icons/sol-heart.svg",
+          "sha256": "ee22346b842e7158abd3c75fc62ceb8ec186bff39cca398398722a023ed2df8f"
+        },
+        {
+          "path": "icons/sol-sm.svg",
+          "sha256": "0376c67bb9af6eaaa34339c2e53b3ec26fd155c747e223a5aed593ecc77e3061"
+        },
+        {
+          "path": "icons/sol-spade.svg",
+          "sha256": "b1f2dfe27873c23008de6fffc1427998bd02894acf941ebddef7178cf43d8de4"
+        },
+        {
+          "path": "icons/sol.svg",
+          "sha256": "b606def434c7cf97845fb4b0a3dceb85186be5b50362b0fa733cb46e48da214e"
+        },
+        {
+          "path": "icons/speaker-mute-sm.svg",
+          "sha256": "71bfdc2d35cf0fbf86b87501aa49a7da252b21bd7dfb97f8809b8859484245ef"
+        },
+        {
+          "path": "icons/speaker-mute.svg",
+          "sha256": "4db93f42e294e7d2ed22165947c4ec98ca081869df5c10697f8e897b52b5a7ae"
+        },
+        {
+          "path": "icons/speaker-sm.svg",
+          "sha256": "d1556619d49ada10cbf8783cb1f7b81078d810dd1099f74e7feee12777659952"
+        },
+        {
+          "path": "icons/speaker.svg",
+          "sha256": "97b7a79d1f62fb2305a9defe27b34f3a097cca7a580bab2e74adac050fcb94d7"
+        },
+        {
+          "path": "icons/start-sm.svg",
+          "sha256": "a9c675871f2711f88da0f8a30860cd5dcc06cd7ed0e7253a5c4efdd7d6e471fb"
+        },
+        {
+          "path": "icons/start.svg",
+          "sha256": "0aa338734e548f5d293ef15e29aae41560b054e219c536c37d13892c69304913"
+        },
+        {
+          "path": "icons/taskbar-sm.svg",
+          "sha256": "c68d1aa8b78bac7a2ddc1eaa9f0f17086a16a591fdb4001cc6aa8474110b906d"
+        },
+        {
+          "path": "icons/taskbar.svg",
+          "sha256": "fe5758f71fff4d19dc7b7f189cec86625400bacaa4e989670ccf9270cc967dba"
+        },
+        {
+          "path": "icons/taskman-sm.svg",
+          "sha256": "a93468ae571b934cdffd778541cb09ce5bc63c25e1ccdaf577e4debaa3c1c09c"
+        },
+        {
+          "path": "icons/taskman.svg",
+          "sha256": "53cd9c43853003ca7fd000eba2b3743a74e2d768e541baab3e032413d274d542"
+        },
+        {
+          "path": "icons/update-sm.svg",
+          "sha256": "df4d6ca573ee5fa8ad6a8c92cb0be8db0bd34b6781666a02df6070ba80c622eb"
+        },
+        {
+          "path": "icons/update.svg",
+          "sha256": "b16a9ce0f4c19994209402099eec0eafc1ba73bf4cb7aae3bae2b2ff4727b606"
+        },
+        {
+          "path": "icons/warn-badge-sm.svg",
+          "sha256": "d6e08c685ad917c07f2f6b9e13a5a99bc584127c2b754d5b16d9a81eede49a15"
+        },
+        {
+          "path": "icons/warn-badge-xs.svg",
+          "sha256": "3d788c2356de5a9c2ce197ef5b111b38d3978066ce4d29cffa5ead697c87a9bd"
+        },
+        {
+          "path": "icons/warning-sm.svg",
+          "sha256": "d6e08c685ad917c07f2f6b9e13a5a99bc584127c2b754d5b16d9a81eede49a15"
+        },
+        {
+          "path": "icons/warning.svg",
+          "sha256": "a7ac722a81ea5528de74b77ac312469f35ffbb072d68300715a17f9398927ef1"
+        },
+        {
+          "path": "img/about.png",
+          "sha256": "e9e9d3a23366d609b1dc02d6415dd575b53cb95f54e4a7b32a22ccb93e77c3b7"
+        },
+        {
+          "path": "img/banner.png",
+          "sha256": "59f3d08f5f5fc5c9fd796365b6dafa6b867f80b043f3466551f4341e77bd3348"
+        },
+        {
+          "path": "img/banner@2x.png",
+          "sha256": "af166aac8aa0dda08f66bafa701981466db441adbfde312e9fa3de3aae34e445"
+        },
+        {
+          "path": "img/clippy.svg",
+          "sha256": "4553d39aa6a68341d7975d89c44e272053831fde3369014f32f67a420be57536"
+        },
+        {
+          "path": "img/clouds.png",
+          "sha256": "977aeb42ec2e31848158e75b453e2bde72929dfdd5ba365aa64e2a00ab05b5dc"
+        },
+        {
+          "path": "img/monitor.png",
+          "sha256": "bfd8ed96f16f9d1757ab8715d4af45fae97f79db0c8a052f18c3d93a48ea051d"
+        },
+        {
+          "path": "img/sol-0-1.svg",
+          "sha256": "1e03d18138670972cdec4f75b81e22ede68dd426d4cae4c20fbbac7d5020dd70"
+        },
+        {
+          "path": "img/sol-0-10.svg",
+          "sha256": "962a22eca80fac4fe6f267f9fe040a8b43e19847d5e56634ab42212776fdf482"
+        },
+        {
+          "path": "img/sol-0-11.svg",
+          "sha256": "cd97a0b02d030e969bd0f90389b50648d9cf925146c3f41a66db642d7ac7972d"
+        },
+        {
+          "path": "img/sol-0-12.svg",
+          "sha256": "b006d327231031b7e87302abeeaa4c753c6dedbdb3995240ab7a62ced3f64418"
+        },
+        {
+          "path": "img/sol-0-13.svg",
+          "sha256": "bb8f28742c47646599e6f85bf7e434e78ed91f01dfa8558b7429f0b510e34fed"
+        },
+        {
+          "path": "img/sol-0-2.svg",
+          "sha256": "437364e25621c6952ca8e4f934ac533ff1bd18dc8c5996e4631cc608c86ebef6"
+        },
+        {
+          "path": "img/sol-0-3.svg",
+          "sha256": "c3887be84d306e4bf1dc932873bb37f29281173392148bda28877b7a33f86ad2"
+        },
+        {
+          "path": "img/sol-0-4.svg",
+          "sha256": "3f1ee8ea9b1b927e2bcc5c3bb3b87d7cbc0954afb8e93b5b16e46e5b7954b87e"
+        },
+        {
+          "path": "img/sol-0-5.svg",
+          "sha256": "e4e9f4ec3b0e9c80db6e40e072e8fe79e58581c1ec8fcf627f35039d4687c1e1"
+        },
+        {
+          "path": "img/sol-0-6.svg",
+          "sha256": "b6fbd8ebe2c79d83a5e681e65267fbc2a86f9eed7a6d51bc6367bcfe75bc5012"
+        },
+        {
+          "path": "img/sol-0-7.svg",
+          "sha256": "d92c04a9ca4f420f6babc7cb172b973c1e4459f2f25aa61e78a14c74f8772fb3"
+        },
+        {
+          "path": "img/sol-0-8.svg",
+          "sha256": "136edbfdaea98207627f38257407d873c4243b07bbd6aa47e7210a3efc84ce19"
+        },
+        {
+          "path": "img/sol-0-9.svg",
+          "sha256": "abe5d158217067c0586e2199f10980cfb8d8e1f0d68f5efd8783f78ce12cbdaa"
+        },
+        {
+          "path": "img/sol-1-1.svg",
+          "sha256": "a7dd93c4b9a31c4fa92cdde386260703c616fd1106430d6c61e8e4c1168bfe3a"
+        },
+        {
+          "path": "img/sol-1-10.svg",
+          "sha256": "b3e3e1c9067830de86ff3035a2293c5d2daf50e5df493dbb75422a678f197ecb"
+        },
+        {
+          "path": "img/sol-1-11.svg",
+          "sha256": "505ee52c02d3e4d465baaf2fa8c6b8e70a46c3c4f7f76f589cfda5209a9f70c3"
+        },
+        {
+          "path": "img/sol-1-12.svg",
+          "sha256": "88f5f46f4e1a7a71b094e1b05841be59ab92b096bc4214a4117e8c102f24cc17"
+        },
+        {
+          "path": "img/sol-1-13.svg",
+          "sha256": "1f9a51950be43a20072ed07ec65660d26a9b01f53c968a3a1c54ab7ffac101ab"
+        },
+        {
+          "path": "img/sol-1-2.svg",
+          "sha256": "50bf239cfd281157f9cfb78cd293830156784a6a5bce9588da97b8a0c4eb6e62"
+        },
+        {
+          "path": "img/sol-1-3.svg",
+          "sha256": "c93e13150e3e2bd9100f3e6b2e90481c418b54f2e9aff1dc7ef23b78c22e1d2e"
+        },
+        {
+          "path": "img/sol-1-4.svg",
+          "sha256": "76ec92b63ad5616e854a572113cbc459e151963237c05fa98a12d9fe5ac8e37c"
+        },
+        {
+          "path": "img/sol-1-5.svg",
+          "sha256": "d40e4513ca48ec0d291c6dfb37531a3a3fff36c5abd7ead23b5976c37f3401ed"
+        },
+        {
+          "path": "img/sol-1-6.svg",
+          "sha256": "48fae4f9a8696e790d1771c2b2dc4f6ee3c8e63737d71028f732517bc5f2e262"
+        },
+        {
+          "path": "img/sol-1-7.svg",
+          "sha256": "4cf9302115c391404987ededa6d92fb2bd178f0693866f9f712b2d7c0c9918f4"
+        },
+        {
+          "path": "img/sol-1-8.svg",
+          "sha256": "a8c51641f6dd2a6b85f945c660ac5556c1ff0c33032268c5d15ac82cb88d9d3f"
+        },
+        {
+          "path": "img/sol-1-9.svg",
+          "sha256": "616924c700916e14898e8f40a72797d3ef9e6aaf4fad6e812cc82af89dc43c04"
+        },
+        {
+          "path": "img/sol-2-1.svg",
+          "sha256": "2f1bbe8613a26eba86c96cd47e503655a3226e2e2ac043174a7a09b3b98e2bdb"
+        },
+        {
+          "path": "img/sol-2-10.svg",
+          "sha256": "f7adcc886a7cba6d5f8a0c02f4183e25d0b36ab6a9e46b36c54441e6b5b47b6c"
+        },
+        {
+          "path": "img/sol-2-11.svg",
+          "sha256": "57a19c7a4248d3f9755e9cca8ace8d45a6e1206cad89228e36f29cf17f365f7e"
+        },
+        {
+          "path": "img/sol-2-12.svg",
+          "sha256": "c6a88574a13a1b1bef5eab65e5f6a6a67a96fb5ff29be5acfdfe9ca59afc2b76"
+        },
+        {
+          "path": "img/sol-2-13.svg",
+          "sha256": "3496b8200d69b181bc2ab152b4f85705799235e5cfb72fb44cce5c418f47a3e1"
+        },
+        {
+          "path": "img/sol-2-2.svg",
+          "sha256": "c02df47abb9139441a2e91316ca8ce1f7e8aed7468bb4265fb82a57e202d70ea"
+        },
+        {
+          "path": "img/sol-2-3.svg",
+          "sha256": "793ca23031ec0e1ea8e5368a7120df2dab4d11c4b471d85ff59c3da441e063f3"
+        },
+        {
+          "path": "img/sol-2-4.svg",
+          "sha256": "f5f861686f374540ca1edf0729186bcaea4d87066a0b5e90b79529f022103e91"
+        },
+        {
+          "path": "img/sol-2-5.svg",
+          "sha256": "d04995ea855cad6acac70301fb222a6964c5554e7b694324cbcdc7154a0d7281"
+        },
+        {
+          "path": "img/sol-2-6.svg",
+          "sha256": "9f3140ff0f24f14e44c0a4c1328958926b9313e3a0b9998014d6c4adb6804f24"
+        },
+        {
+          "path": "img/sol-2-7.svg",
+          "sha256": "77a0d3f4facc0165e46d51e0d2826d0ce147c4332b63e3ffbdb6bb580837552d"
+        },
+        {
+          "path": "img/sol-2-8.svg",
+          "sha256": "a5fb7d9851a39e923b2ffeef7100b8aedc953b8971e24d2836a4cd8b1bac98c6"
+        },
+        {
+          "path": "img/sol-2-9.svg",
+          "sha256": "dbe9a9f2c65c844c64027ca7b0df4a4adf4d0cb006fedf4d47bfe2c2b61074d0"
+        },
+        {
+          "path": "img/sol-3-1.svg",
+          "sha256": "e1a38f0d3d45671f05c4cb857340d62da6909cc3dfa2eedd34905f48b96098ea"
+        },
+        {
+          "path": "img/sol-3-10.svg",
+          "sha256": "5707bf0eada50ef807ac4e243ee7b329fac1aab724cf0149b37b97b0fd06162f"
+        },
+        {
+          "path": "img/sol-3-11.svg",
+          "sha256": "cb7cf769ed89964abcdb161e824e94d164fc1b11f1d0daf253389a9627db3ce5"
+        },
+        {
+          "path": "img/sol-3-12.svg",
+          "sha256": "e8d4254846ec71d3ac959ef32b8f61d69026f5392939629438c53c646688112d"
+        },
+        {
+          "path": "img/sol-3-13.svg",
+          "sha256": "c0a6da7dc63dd8720b4e0cfffc0942ae73de3ee3b4ec33955d65d73200a39e7c"
+        },
+        {
+          "path": "img/sol-3-2.svg",
+          "sha256": "48c8764740ea335de8718535dd0de7d5d3f1e379547ea013a768dbb3a6b16937"
+        },
+        {
+          "path": "img/sol-3-3.svg",
+          "sha256": "59c098ee01e437d285a7edddddd2e98f6a9a7c3ba10933fe39bcef993534ff0b"
+        },
+        {
+          "path": "img/sol-3-4.svg",
+          "sha256": "e5edc70884fa45705f4fccc9d89961e19afc23b602187ae7152b43a9df6832e6"
+        },
+        {
+          "path": "img/sol-3-5.svg",
+          "sha256": "d288f89b7f52c544003363c316deefd6a0f43578fc2e262d535e6a8d22a822de"
+        },
+        {
+          "path": "img/sol-3-6.svg",
+          "sha256": "38b94979a1a5e49384dc3d99873fd6dfe6f622bace1b7f7aa452240eeb23fab2"
+        },
+        {
+          "path": "img/sol-3-7.svg",
+          "sha256": "0657b4472b6740179c0ad5da218bdb5c61ccad96c5cd9efa34fb9154803e00e0"
+        },
+        {
+          "path": "img/sol-3-8.svg",
+          "sha256": "481b541e762ab37958cb6af384b0c06cd49ea35bf7b2f36115aa672139584d8f"
+        },
+        {
+          "path": "img/sol-3-9.svg",
+          "sha256": "01c3c5a95476052072ea511eaf997078d86ca09a186a7d5c03edd3f2f5eb43b5"
+        },
+        {
+          "path": "img/sol-back-0.svg",
+          "sha256": "735ff33b0a025b337ecd6847e19e2cd1837c8eee9c3f5b58acda464a85a90d10"
+        },
+        {
+          "path": "img/sol-back-1.svg",
+          "sha256": "cd759f392bb322c0d6021e90215d914472f794f2a69087e8e6e6e230277ecf40"
+        },
+        {
+          "path": "img/sol-select-0-1.svg",
+          "sha256": "b4e65e514cc3d0fdafac4218c1d6cbae342d136bb474d8fbabf1463358f7949c"
+        },
+        {
+          "path": "img/sol-select-0-10.svg",
+          "sha256": "dfdbac42926bcd36e22d50b66473a1d4e6df328ce1899b2b41e8f6349636d26a"
+        },
+        {
+          "path": "img/sol-select-0-11.svg",
+          "sha256": "f0979cc263a4367b7b8f714009060372bbb3a8838d2f9b7aa1b1d7956ed34269"
+        },
+        {
+          "path": "img/sol-select-0-12.svg",
+          "sha256": "4b29f275602fd27f2585ea44f309a3c2bc6ce880fc613b19e5c23eb94e16380d"
+        },
+        {
+          "path": "img/sol-select-0-13.svg",
+          "sha256": "2fefc6ca72d245d84acdd4466dad6050355e3460fcce0726e23aab83e0e636ba"
+        },
+        {
+          "path": "img/sol-select-0-2.svg",
+          "sha256": "35f7a8b69595746749b8d52832c7792b1bcfcef73df8631ac76a139f267f3a42"
+        },
+        {
+          "path": "img/sol-select-0-3.svg",
+          "sha256": "b8ec6389256181f320f35a0369fe434c8935daa11448e25fbd3be2fce0fe8906"
+        },
+        {
+          "path": "img/sol-select-0-4.svg",
+          "sha256": "bdc06f81eab41077b696bb3d1387b011d4a02b14e43481e237f0b7300a355034"
+        },
+        {
+          "path": "img/sol-select-0-5.svg",
+          "sha256": "78c81fadcd7eb899e488a1fc045f92a46fe3e3831a3efbaaf14d888e86564d3e"
+        },
+        {
+          "path": "img/sol-select-0-6.svg",
+          "sha256": "32d2ecd4285118c237429a80a3faec59cda506cd01a49688debc1f58b0d4ef4b"
+        },
+        {
+          "path": "img/sol-select-0-7.svg",
+          "sha256": "6b076a0b0583c5a3b098771ab0df19eaba3a9d8c72235067b013d8be153f93ce"
+        },
+        {
+          "path": "img/sol-select-0-8.svg",
+          "sha256": "0fd3eb2ad087839481bac4d9947c2ac6ceae756bc8416a2987ef6687285a9407"
+        },
+        {
+          "path": "img/sol-select-0-9.svg",
+          "sha256": "bd217138a2f94e16fa1e988041a4b510b0d064c59034f133899940f5bf59d63b"
+        },
+        {
+          "path": "img/sol-select-1-1.svg",
+          "sha256": "990d40293ea5db51927a2ae19513a04961a9cd08fa5ced4e2b863bc28f8537c5"
+        },
+        {
+          "path": "img/sol-select-1-10.svg",
+          "sha256": "0a73e51291ca37293b79275b266ce1bc56a929f9db00040bca11e4dd98088dee"
+        },
+        {
+          "path": "img/sol-select-1-11.svg",
+          "sha256": "555429c4d37554909d4845850a428ce9e0c7283cb9727c3964df1791fc667b71"
+        },
+        {
+          "path": "img/sol-select-1-12.svg",
+          "sha256": "3e36a59da9e30f55d9210af53283c52dd2c03e047811cea98443f742a367f707"
+        },
+        {
+          "path": "img/sol-select-1-13.svg",
+          "sha256": "991b817dfab33ba8ea7a5d3787b387259564e5903a0801cc159d611d1b642bbe"
+        },
+        {
+          "path": "img/sol-select-1-2.svg",
+          "sha256": "d3815e340dc20f4819c7b2b37f663764a072623ffc9eac3b072f74f84c9285c2"
+        },
+        {
+          "path": "img/sol-select-1-3.svg",
+          "sha256": "121f6d90bcd5c96949b01a172148946fecf24acec74b9d560c663f83f9589075"
+        },
+        {
+          "path": "img/sol-select-1-4.svg",
+          "sha256": "bf562114395ecc84abe21b8e6a753017396821f561a3d573e27b4438958ae683"
+        },
+        {
+          "path": "img/sol-select-1-5.svg",
+          "sha256": "c58cc3c75a4e862a269aa3f592bb90ff58b8855c0f15a551b572b0484f46ba9f"
+        },
+        {
+          "path": "img/sol-select-1-6.svg",
+          "sha256": "0a62038ca22699a94ef6dd12ee3f910a04054653383fe64ba7af167879f6d200"
+        },
+        {
+          "path": "img/sol-select-1-7.svg",
+          "sha256": "99432bf6e2cc2adef9cd7c2a3a4d3bfcd9ecdff9a030a5575463c0bd47ee650b"
+        },
+        {
+          "path": "img/sol-select-1-8.svg",
+          "sha256": "c436f1b7a0171f4b0f043940b65da8d3061f86881ea0ef28af53781b7473f268"
+        },
+        {
+          "path": "img/sol-select-1-9.svg",
+          "sha256": "169b6a7e9728e0ab6336961a67a22ce8b999f2792cf01f12271ce8ed162da427"
+        },
+        {
+          "path": "img/sol-select-2-1.svg",
+          "sha256": "b4cb2b56867381d85acd4694f92afef10a93083e86dab4ddedc952fec8bf9910"
+        },
+        {
+          "path": "img/sol-select-2-10.svg",
+          "sha256": "add4d6c0b6e25394b34578c655f601869fc4f839faeacb7cc7474f86e09d5ca3"
+        },
+        {
+          "path": "img/sol-select-2-11.svg",
+          "sha256": "6a11a874e546434c7c808f7d8620ca2e1c040f0b62ce50c34742b56a82a571c0"
+        },
+        {
+          "path": "img/sol-select-2-12.svg",
+          "sha256": "0793a4d79d679d0a398efdd20bc360d2c8014e4086c8818cccee25c7878bfea2"
+        },
+        {
+          "path": "img/sol-select-2-13.svg",
+          "sha256": "204630986cdddbfd113a425cb797aa938630f64235eb93e35eb97bb612395a93"
+        },
+        {
+          "path": "img/sol-select-2-2.svg",
+          "sha256": "094a40d38bbb6001b1cdbe7ea70c6f51cff696bbf300b2ef3544bc7e2e847bcb"
+        },
+        {
+          "path": "img/sol-select-2-3.svg",
+          "sha256": "b5d5debfc24c44dc988f5ed18740f4424f84635a45908aa4ee5ac5302908f2c3"
+        },
+        {
+          "path": "img/sol-select-2-4.svg",
+          "sha256": "55ba9b5d806f7ea3c40e47400de0d606d2dc51b7afbfcc0c174c8b3db2f3eea6"
+        },
+        {
+          "path": "img/sol-select-2-5.svg",
+          "sha256": "5fec37a7b8887de52e590bbea4ca3ea5354c3a935db48e23ee4b6ada7268c55c"
+        },
+        {
+          "path": "img/sol-select-2-6.svg",
+          "sha256": "0889abaa1f8cfd58baa29e5aaf785674ef76ada4d0e51895b719c085606e04bd"
+        },
+        {
+          "path": "img/sol-select-2-7.svg",
+          "sha256": "cca1dfc0ba780b428ba5199b3e94c7f4a02daa1976e75767cb8c9592b4f2fa57"
+        },
+        {
+          "path": "img/sol-select-2-8.svg",
+          "sha256": "7b617a484c9c4b23aedd0c3d134e4d8b786ec37f62dd9244710cb8a8470f7c4f"
+        },
+        {
+          "path": "img/sol-select-2-9.svg",
+          "sha256": "83b161e599f4535a23c60c6be9ef0e9f9df3173e70b9020c6d9b844097b7dc80"
+        },
+        {
+          "path": "img/sol-select-3-1.svg",
+          "sha256": "e2f39fc38cc641d7cf5ffcf316407940fde4e3e3624f7967a7d0f7b0bb3a3582"
+        },
+        {
+          "path": "img/sol-select-3-10.svg",
+          "sha256": "a619371630abd332fab72a095a3b1db16b48d067413e72aac276f9c855293558"
+        },
+        {
+          "path": "img/sol-select-3-11.svg",
+          "sha256": "20ce7fc693ee16f2bc788281d92d295bf4122bdcfd935448b7ca3c43a67dec94"
+        },
+        {
+          "path": "img/sol-select-3-12.svg",
+          "sha256": "96a4b0ec2017d28da139d1465221061335484f40818066f5ae6033a688dd864d"
+        },
+        {
+          "path": "img/sol-select-3-13.svg",
+          "sha256": "4f6fc3536fe2af8b54c53beb2dc41493117ebb618d52b2e1e784176fda1be00b"
+        },
+        {
+          "path": "img/sol-select-3-2.svg",
+          "sha256": "53357adc8ebfcb0cf0e388bf42fb0380fdb9c88fee9e1400e310481b141085a5"
+        },
+        {
+          "path": "img/sol-select-3-3.svg",
+          "sha256": "1c19d82c56add96417696a0b63a0ca19d02ec0aa154da4211962cb0e0d532eb0"
+        },
+        {
+          "path": "img/sol-select-3-4.svg",
+          "sha256": "35d6111e8f996aee0b1b13c9ee685bdd315db0345c2b85c6d9291e67f16698ba"
+        },
+        {
+          "path": "img/sol-select-3-5.svg",
+          "sha256": "ac7bdd87f58495615103dc3e42afe5231b9b1d8a5f2c0cc5199c5bef75994409"
+        },
+        {
+          "path": "img/sol-select-3-6.svg",
+          "sha256": "4d847b549b9f90d59715e0921b4b4a4418a66b39378cba144b78fdf12e9fc4ec"
+        },
+        {
+          "path": "img/sol-select-3-7.svg",
+          "sha256": "3708d94cf2ed9e1c88171974d28cf3c51c576415912a392640b6f4ecfc96735c"
+        },
+        {
+          "path": "img/sol-select-3-8.svg",
+          "sha256": "55cba69daf027b4c7f84a7bb1a5532c8823e6d53b5b144588e5dd0a6a7970d5b"
+        },
+        {
+          "path": "img/sol-select-3-9.svg",
+          "sha256": "5cbb82fa56687f0a0e4bf8ab1285631a1a9e1b5fc3bc4991c686728f8fe47d58"
+        },
+        {
+          "path": "img/splash.png",
+          "sha256": "04a0ca740f93e28551c59c9d77aa244d5908a5b8d5051f3a402abf325c9597d5"
+        },
+        {
+          "path": "kit.js",
+          "sha256": "ebee78830c50affd1ee792678c89342b2ef8c8c0e68e775bf289d16a281e7573"
+        },
+        {
+          "path": "main.js",
+          "sha256": "bfcdb3778bd54eb085f70e2097c7f8d54bb22c6e081b27bfdf6db3c2ea7dd6b7"
+        },
+        {
+          "path": "menu.js",
+          "sha256": "d86cbe846260154016307d07445da7a226c5adb6d04316c0ab1efef48c2d6211"
+        },
+        {
+          "path": "mines.js",
+          "sha256": "9df85eef95071ac681bf10617d74efe4897688801f4972aef6225dac4cca6a30"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        },
+        {
+          "path": "sol.js",
+          "sha256": "799fe6265433d008af4a21e5606b82d91363216db2d44f9e5d2c89f3131489f3"
+        },
+        {
+          "path": "sounds/chord.mp3",
+          "sha256": "d6b724e20ae1638100f0afb493e965acc005b8885f2cb0d94a0f2a23d05acd76"
+        },
+        {
+          "path": "sounds/clippy.mp3",
+          "sha256": "21cf7b500ae65477ec9c733413e58e339d75819859325d6f97591325ff47050d"
+        },
+        {
+          "path": "sounds/ding.mp3",
+          "sha256": "980a3c554a1ed26c993b182cf5e091a5adb3363d12302ecbc6a2eaac03deb634"
+        },
+        {
+          "path": "sounds/menu.mp3",
+          "sha256": "3e23a9e0e47d795a8bd4294d14199c008402bf618ddf3bf042c090ce66b2ee05"
+        },
+        {
+          "path": "sounds/mines-boom.mp3",
+          "sha256": "0882bcb1f7513f3c06ff506237ef413b5a0543b5c425fa0191de8663ad0c8864"
+        },
+        {
+          "path": "sounds/recycle.mp3",
+          "sha256": "f8d327ff51281bbaa19995376e4b8a64592ef3e4552aca7a326fd8d7a61e82f7"
+        },
+        {
+          "path": "sounds/shutdown.mp3",
+          "sha256": "8ca32d71ae0ab65ff6e223b3050c00fb22dfa0d1e504ead531ad5023ed0e12e7"
+        },
+        {
+          "path": "sounds/start.mp3",
+          "sha256": "b3dc62636e1c0f7b918663d6c22070856f5ef17faed7b1abd2a8710f5d629780"
+        },
+        {
+          "path": "sounds/startup.mp3",
+          "sha256": "37346648868786a1b6a6facb022b807a0f570426a56199f8a7f60438c230ee79"
+        },
+        {
+          "path": "sounds/tada.mp3",
+          "sha256": "750bab1cd687debbf095b64df1f903e9916c8fc41716f6541be2131995ab3b53"
+        },
+        {
+          "path": "taskbar.js",
+          "sha256": "34deed36d1a65021be294d6085d1f5c8f07bc8638ff1028214fa96df412da300"
+        },
+        {
+          "path": "window.js",
+          "sha256": "76d57a3958fbf2d42189f96fafc1b7a2a4dcb6a899b7b75478f931294b47f56b"
+        }
+      ],
+      "id": "win98"
+    },
+    {
+      "files": [
+        {
+          "path": "archive.svg",
+          "sha256": "bcb4f7103eef0133d0fae701ed5b74c8a531e20f4d38d4f37a1a83af6b582540"
+        },
+        {
+          "path": "branch.svg",
+          "sha256": "45c696f0f646e9471e9c77aa9e237c17c784cb3d8aaecf47bf5c6e05e7e67fcd"
+        },
+        {
+          "path": "check.svg",
+          "sha256": "bb1d520e122285018a0b9d257b7f73d78156337a09706da2b5619a75c45aa231"
+        },
+        {
+          "path": "chevron-down.svg",
+          "sha256": "be2f2e86753c4c6bc19b1cc196611b18597cc7a553580ed2bdf80f26a5e2440d"
+        },
+        {
+          "path": "chevron-left.svg",
+          "sha256": "1a3db31d090bce6c795dbcbd1a95cb6bb074d0b2fcd8d26e5610211e10c8291f"
+        },
+        {
+          "path": "chevron-right.svg",
+          "sha256": "280d2c796344a22fb6cb7086edc90868a27c7812405cffb9be66a3c5835aa898"
+        },
+        {
+          "path": "circle-check.svg",
+          "sha256": "7d9e10a404a556a239ee33ad8a5b1e415ce39d505991760115d3a515cf387426"
+        },
+        {
+          "path": "clock.svg",
+          "sha256": "0f3d2e2b3668e96889f182ef6ab2fb66aa54d48472e83be98bd239d81f64a9cc"
+        },
+        {
+          "path": "file-text.svg",
+          "sha256": "b00717747452168438e35e9ec6828e779bcace9497e3f6dc63f7a618a80cf4f4"
+        },
+        {
+          "path": "files.svg",
+          "sha256": "d0cb1467cd6c7b726d19d13f7aabeebaf094991605bd9fd4a47a6d084a575d24"
+        },
+        {
+          "path": "folder-plus.svg",
+          "sha256": "b89f6eb87b75714f01b723971ba96ee6d6969d6a7cdb878989cd9981268d92eb"
+        },
+        {
+          "path": "folder.svg",
+          "sha256": "9d7567649afffe0523114fcff3ac9da0504ac24cabc35e0b1dc0a4d90a34beb8"
+        },
+        {
+          "path": "git-branch.svg",
+          "sha256": "d2f7cf0c6d1944b9453268f1155da2e93374fad83beeae5ab9a7d5e3584e2204"
+        },
+        {
+          "path": "git-compare.svg",
+          "sha256": "2bc47e7dc3c5df4cfaf82de1fdc5bf9f1bbc7f790170d5d434ed7c4ffc86295f"
+        },
+        {
+          "path": "layers.svg",
+          "sha256": "d63f7cec8a79eec4a60755af9f2549584a61c8e349ef9f7e9a6c4af2aeb73d9d"
+        },
+        {
+          "path": "main.js",
+          "sha256": "edfb50a6aa784230149bf187538675ae447ed9a7258cb3ccc9df184286ada6c2"
+        },
+        {
+          "path": "minus.svg",
+          "sha256": "709a2f4c02741159ea14691d4fb1cbcf68073b27ec4e738bc9a73d660f409d7c"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        },
+        {
+          "path": "monitor.svg",
+          "sha256": "cbb2f05267714ca1ffa6411cf102bbba7da13743654e4fe518429b181cf19099"
+        },
+        {
+          "path": "panel-bottom.svg",
+          "sha256": "c6c0c956a5081bf41eeb28afb574e535f7af94406565cc69e97152ee8fb07641"
+        },
+        {
+          "path": "panel-left.svg",
+          "sha256": "2e67d422da7253a4efcfbc02e74c17104844d7fdb19d63210e18b2c03bfa0ab4"
+        },
+        {
+          "path": "panel-right.svg",
+          "sha256": "2c8405b5a256359acefbcbafd10abc1ee91c50fb329493a8cf15972a3ca11fb1"
+        },
+        {
+          "path": "pin-off.svg",
+          "sha256": "265298d18044617313022b40f1e24bb4989fe1f18f33585786fc947bb1ab270a"
+        },
+        {
+          "path": "pin.svg",
+          "sha256": "d4b9b5f5ef7f89e819316110ba8d8aa1d1998a30b03b4eeaf3323682890778dc"
+        },
+        {
+          "path": "plus.svg",
+          "sha256": "109da7afa021037ac0278aa9f5e72fd53e2fa2ea1f8ea32fbf78e7d98e6301e6"
+        },
+        {
+          "path": "search.svg",
+          "sha256": "7be6e7a558041594b46f0c22ccf0fd8d1f02458933b8038523323c874c7ad50b"
+        },
+        {
+          "path": "server.svg",
+          "sha256": "41a942cb9c9011def4c0b9a05f4cd02f3fcc762e7617c09610bc23264786c3f7"
+        },
+        {
+          "path": "settings.svg",
+          "sha256": "2f8dba8fb2a34431d93f83409b1058e95bf8cf3a54906f90d534a2d1a814b6e2"
+        },
+        {
+          "path": "sidebar.svg",
+          "sha256": "2f5ce4d2f78c3740d874db721092360cd58b809dca2564ea3fb65480ed4a9471"
+        },
+        {
+          "path": "spinner.svg",
+          "sha256": "00130fbac061db08cc967fdf2ae1378211a591c57cfb8f9b4018ec823fefea2d"
+        },
+        {
+          "path": "square-pen.svg",
+          "sha256": "e46ff55127ad0510e9637cba346fcb5c672cf6e14e74815652358cece8a2889e"
+        },
+        {
+          "path": "square.svg",
+          "sha256": "e475514f8a336eaa799db562ec89a87eacc5e9202c1b1f0e0ab387b6334b0d1b"
+        },
+        {
+          "path": "terminal.svg",
+          "sha256": "a6f93e62a6ec412e6a214849be5b566cd21cff81d5570891c2e04e96c4dd964e"
+        },
+        {
+          "path": "x.svg",
+          "sha256": "c1e53fc9bbe1a0a0b8183bcacf5ab7dbf160fd1f082594de3dcbba1cd5a71614"
+        }
+      ],
+      "id": "workspace-chrome"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "7468d4377a7da1f1a63dd4e9bbfad8b4ef9a37ec3047347b5fa45c3201020e8f"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "workspace-status"
+    },
+    {
+      "files": [
+        {
+          "path": "main.js",
+          "sha256": "cf148b5dff6606639190aff3b3129e34981841fd1f25a166fcef202dd5a04d73"
+        },
+        {
+          "path": "mod.json",
+          "sha256": "e8e0a91d23a0addf19f9f4dab48f597f252a1d44e5063e4d6ae884a88cbf735d"
+        }
+      ],
+      "id": "worktree"
+    }
+  ],
+  "schemaVersion": 1
+}

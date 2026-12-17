@@ -177,3 +177,25 @@ and distributed under the MIT license in the mod folder. That license
 (Copyright (c) 2026 PostHog Inc.) is preserved in mods/back-and-forward/LICENSE.
 This fork removes unsupported side-mouse navigation and adapts the mod's
 history tests in tests/back-and-forward.test.cjs.
+
+--------------------------------------------------------------------------
+mrolafsson/herdr-recap, MIT License (LICENSES/mrolafsson-herdr-recap.txt)
+
+Vendored mod recap, shipped unchanged from mrolafsson/herdr-recap.
+
+--------------------------------------------------------------------------
+mdiloreto/herdr-agent-names, MIT License (LICENSES/mdiloreto-herdr-agent-names.txt)
+
+Vendored mod agent-names, shipped unchanged from mdiloreto/herdr-agent-names.
+
+--------------------------------------------------------------------------
+dougcunha/herdr-mods, MIT License (LICENSES/dougcunha-herdr-mods.txt)
+
+Mod ci-dash, forked from dougcunha/herdr-mods. Its bundled ISC yaml license
+ships beside the mod as mods/ci-dash/yaml.LICENSE.
+
+--------------------------------------------------------------------------
+linziyanleo/herdr-mods, MIT License (LICENSES/linziyanleo-herdr-mods.txt)
+
+Mod preview-plus, forked from linziyanleo/herdr-mods. Bundled components and
+their licenses are listed in mods/preview-plus/THIRD_PARTY.md.

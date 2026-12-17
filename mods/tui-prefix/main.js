@@ -9,6 +9,7 @@ import {
   focused,
   hc,
   layout,
+  layoutOptions,
   nextCommand,
   notify,
   props,
@@ -241,16 +242,25 @@ function toggleRightPanelTab(targetId) {
 
 function toggleSidebarRail() {
   const sidebar = findNode(layout(), "sidebar");
-  if (sidebar?.hidden) {
-    run("layout.show", { id: "sidebar" });
-  }
-  const width = sidebar?.size?.px ?? Infinity;
-  const isNarrow = width < 160;
-  if (!isNarrow && Number.isFinite(width)) {
+  if (!sidebar) return;
+  const width = sidebar?.size?.px;
+  const narrow = () => (findNode(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
+  const isExpanded = typeof width === "number" && width >= 160;
+  const hideMode = layoutOptions().sidebar_button === "hide";
+  if (!sidebar.hidden && isExpanded) {
     setShared("sidebar.width", width);
+    setShared("sidebar.collapsed", true);
+    if (hideMode) {
+      run("layout.hide", { id: "sidebar" });
+      return;
+    }
+    run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : 47 });
+    return;
   }
-  setShared("sidebar.collapsed", !isNarrow);
-  const nextPx = isNarrow ? (shared("sidebar.width") ?? 268) : 47;
+  if (isExpanded) setShared("sidebar.width", width);
+  setShared("sidebar.collapsed", false);
+  if (sidebar.hidden) run("layout.show", { id: "sidebar" });
+  const nextPx = sidebar.hidden || narrow() ? (shared("sidebar.width") ?? 268) : 47;
   run("layout.resize", { id: "sidebar", px: nextPx });
 }
 

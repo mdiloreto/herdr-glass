@@ -1,16 +1,25 @@
 // The bar: one line of tabs that scrolls sideways, the + after them, then the toolbar and ⋮.
 import { div, svg, image } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { spaces, panes, terminals, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { h_flex, v_flex } from "gpui-base";
+import { spaces, panes, terminals, run, openOverlay, closeOverlay, props, theme, window, shared, layout, settings } from "herdr";
 import { find } from "../actions/engine.js";
 import { TEXT, Icon, IconButton, DropLine } from "./ui.js";
-import { buildTerminalIndex, paneCountBadge, tabTooltip } from "./tab-meta.js";
+import { buildTerminalIndex, computeHiddenTabs, paneCountBadge, tabTooltip } from "./tab-meta.js";
 
 const CHAR_WIDTH = 8; // Roughly, to size the drag preview.
 const TAB_HEIGHT = 29;
 const TAB_GAP = 6; // Wide enough for the drop line to stand clear of both tabs.
 const BAR_HEIGHT = 42;
 const BAR_PADDING = BAR_HEIGHT - TAB_HEIGHT;
+
+function findLayoutNode(node, id) {
+  if (node?.id === id) return node;
+  for (const child of node?.children ?? []) {
+    const found = findLayoutNode(child, id);
+    if (found) return found;
+  }
+  return null;
+}
 
 const contains = (bounds, point) =>
   bounds &&
@@ -65,6 +74,12 @@ export const tabBarMethods = {
       .bg(tab.active ? t.raised : t.chrome)
       .text_color(tab.active ? t.foreground : t.muted)
       .hover((s) => s.bg(t.hover))
+      .on_size_change((size, cx) => {
+        if (!this.tabWidths) this.tabWidths = new Map();
+        this.tabWidths.set(tab.id, size.width / (settings().zoom || 1));
+        if (tab.active && this.tabScroll?.scroll_to_item) this.tabScroll.scroll_to_item(this.shownIndex ?? 0);
+        cx.notify();
+      })
       .when(drag?.active && drag.id === tab.id, (el) => el.opacity(0.35))
       .on_mouse_down("left", (event, cx) => this.beginTabDrag(tab, event, cx))
       .on_mouse_move((event, cx) => this.hoverTab(tab, event, cx))
@@ -168,6 +183,8 @@ export const tabBarMethods = {
   },
 
   render() {
+    const hiddenIds = props()?.hidden;
+    if (Array.isArray(hiddenIds)) return this.renderHiddenTabs(theme(), hiddenIds);
     if (this.config().mode === "overflow") return this.renderOverflow();
     this.dropIfTaken();
     const t = theme();
@@ -215,15 +232,26 @@ export const tabBarMethods = {
     const ps = panes();
     const termMap = buildTerminalIndex(terminals());
     const shown = tabs.findIndex((tab) => tab.active);
+    this.shownIndex = shown;
     if (shown >= 0 && tabs[shown].id !== this.revealedTab) {
       this.revealedTab = tabs[shown].id;
       this.tabScroll.scroll_to_item(shown);
     }
+    if (!this.tabWidths) this.tabWidths = new Map();
+    const ids = new Set(tabs.map((tab) => tab.id));
+    for (const id of this.tabWidths.keys()) if (!ids.has(id)) this.tabWidths.delete(id);
+    const offset = this.tabScroll?.offset?.().x ?? 0;
+    const viewport = this.tabScroll?.viewport_size?.().width ?? 0;
+    const hidden = computeHiddenTabs(tabs, this.tabWidths, { offset, viewport, gap: TAB_GAP });
+    const hiddenLeft = hidden.left.filter((id) => ids.has(id));
+    const hiddenRight = hidden.right.filter((id) => ids.has(id));
     return h_flex()
       .flex_1()
       .min_w(0)
       .items_center()
       .gap(TAB_GAP)
+      .when(Boolean(findLayoutNode(layout(), "sidebar")?.hidden), (el) => el.child(this.restoreSidebarButton(t)))
+      .when(hiddenLeft.length > 0, (el) => el.child(this.hiddenTabsButton("left", hiddenLeft, t)))
       .child(
         h_flex()
           .id("tab-scroll")
@@ -233,9 +261,109 @@ export const tabBarMethods = {
           .track_scroll(this.tabScroll)
           .items_center()
           .gap(TAB_GAP)
+          .on_scroll_wheel((_event, cx) => {
+            if (cx?.timer?.after) cx.timer.after(16, () => cx.notify());
+            else cx.notify();
+          })
           .children(tabs.map((tab) => this.tabItem(tab, space, ps, termMap, t))),
       )
+      .when(hiddenRight.length > 0, (el) => el.child(this.hiddenTabsButton("right", hiddenRight, t)))
       .child(this.newTabButton(tabs));
+  },
+
+  restoreSidebarButton(t) {
+    return h_flex()
+      .id("restore-sidebar")
+      .h(28)
+      .flex_none()
+      .px(7)
+      .items_center()
+      .justify_center()
+      .rounded(6)
+      .text_color(t.muted)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .accessibility_label("Show sidebar")
+      .tooltip("Show sidebar")
+      .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+      .on_click(() => {
+        run("layout.show", { id: "sidebar" });
+        run("layout.resize", { id: "sidebar", px: shared("sidebar.width") ?? 268 });
+      })
+      .child(svg("mods/workspace-chrome/sidebar.svg").size(15));
+  },
+
+  hiddenTabsButton(side, hiddenIds, t) {
+    return h_flex()
+      .id(`more-${side}`)
+      .h(22)
+      .self_end()
+      .flex_none()
+      .px(7)
+      .items_center()
+      .rounded(11)
+      .bg(t.raised)
+      .text_color(t.muted)
+      .text_size(11.5)
+      .font_medium()
+      .accessibility_label(`${hiddenIds.length} more tabs`)
+      .tooltip(`${hiddenIds.length} more`)
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+      .on_click(() =>
+        openOverlay({
+          mod: "better-tabs",
+          kind: "popup",
+          width: 220,
+          height: Math.min(310, hiddenIds.length * 31 + 10),
+          props: { hidden: hiddenIds },
+        }),
+      )
+      .child(side === "left" ? `‹ ${hiddenIds.length}` : `${hiddenIds.length} ›`);
+  },
+
+  renderHiddenTabs(t, hiddenIds) {
+    const space = spaces().find((s) => s.active);
+    const allTabs = space?.tabs ?? [];
+    const ps = panes();
+    const termMap = buildTerminalIndex(terminals());
+    const tabs = hiddenIds.map((id) => allTabs.find((tab) => tab.id === id)).filter(Boolean);
+    const close = () => closeOverlay(props().overlay);
+    return v_flex()
+      .id("hidden-tabs")
+      .w_full()
+      .min_h(0)
+      .p(5)
+      .bg(t.popover)
+      .text_size(TEXT.menu)
+      .when(tabs.length > 9, (el) => el.h(300).overflow_y_scrollbar().mode("hover"))
+      .children(
+        tabs.map((tab) => {
+          const icon = this.tabIcon(tab, ps, t);
+          return h_flex()
+            .id(`hidden-tab-${tab.id}`)
+            .h(31)
+            .px(8)
+            .gap(9)
+            .rounded(7)
+            .items_center()
+            .flex_none()
+            .text_color(t.foreground)
+            .hover((s) => s.bg(t.hover))
+            .cursor_pointer()
+            .on_click(() => {
+              close();
+              run("tab.select", { id: tab.id });
+            })
+            .when(Boolean(icon), (el) => el.child(icon))
+            .child(div().flex_1().min_w(0).truncate().child(tab.zoomed ? `${tab.name} Z` : tab.name))
+            .when(tab.status === "working", (el) =>
+              el.child(Icon("spinner", 12).text_color(t.working).spin(900)),
+            )
+            .when(["blocked", "done"].includes(tab.status), (el) =>
+              el.child(div().size(6).rounded(3).flex_none().bg(t[tab.status])),
+            );
+        }),
+      );
   },
 
   // Dropping a tab on the + puts it last.

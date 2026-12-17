@@ -13,8 +13,9 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, nextCommand, appHome, readTextFile, checking } from "herdr";
+import { spaces, machines, panes, run, openOverlay, closeOverlay, props, exec, hc, theme, shared, setShared, watchFolder, window, layout, pickFolder, home, nextCommand, appHome, readTextFile, checking, layoutOptions } from "herdr";
 import { EMPTY, follow, release, folderKey, locate } from "./follow.js";
+import { avatarSpec, monogram } from "./marks.js";
 
 // A machine's folders live in a file in its home, so every screen showing its
 // spaces shows the same folders: { list: [{ id, name, folded }], of: { spaceId:
@@ -36,34 +37,6 @@ const indent = (folder, nested) => 8 + (nested ? 2 * STEP : 0) + (folder ? STEP 
 // the colors already assigned stay.
 const WADA_COLORS = ["#dda8c8", "#78b79e", "#d6a582", "#a5ae77", "#aa9fd3", "#8fc7c6", "#b39fbf", "#bab37c", "#95c9a4", "#caa1cc", "#78c1b6", "#e4ac92"];
 const WADA_KEY = "better-sidebar-rail.space-wada";
-
-// Two letters for a space: its first two words, or a lone word's first letter
-// and first consonant after it. The home space, "~", is its own mark.
-function monogram(name) {
-  if (name === "~") return "~";
-  const words = name
-    .trim()
-    .replace(/^\[(.*)\]$/, "$1")
-    .replace(/^\s*(repo|init)\s*:\s*/i, "")
-    .replace(/^\[(.*)\]$/, "$1")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .split(/[\s\-_.:]+/)
-    .filter(Boolean);
-  if (!words.length) return "?";
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
-  const chars = [...words[0]];
-  const consonant = chars.slice(1).find((c) => /[b-df-hj-np-tv-z]/i.test(c));
-  return (chars[0] + (consonant ?? chars[1] ?? "")).toUpperCase();
-}
-
-// A hex color moved a fraction of the way to white.
-function lighten(hex, amount) {
-  const mix = (i) => {
-    const c = parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
-    return Math.round(c + (255 - c) * amount).toString(16).padStart(2, "0");
-  };
-  return `#${mix(0)}${mix(1)}${mix(2)}`;
-}
 
 // A mark that reads on a hex fill: dark on a light one, white on a dark one.
 function ink(hex) {
@@ -971,9 +944,12 @@ export default class Spaces extends View {
     const big = size >= 28;
     const base = h_flex().size(size).flex_none().rounded(big ? 6 : 5).items_center().justify_center()
       .when(ring, (el) => el.border_2().border_color(t.accent));
-    const letters = monogram(w.name);
     const hex = (shared(WADA_KEY) ?? {})[w.id] ?? WADA_COLORS[0];
-    return base.bg(hex + "29").text_size(big ? 11.5 : 10.5).font_semibold().text_color(lighten(hex, 0.12)).child(letters);
+    const spec = avatarSpec(w.name, hex, size, layoutOptions().space_marks);
+    if (spec.kind === "letter") {
+      return base.bg(spec.bg).text_size(spec.fontSize).font_semibold().text_color(spec.textColor).child(spec.glyph);
+    }
+    return base.bg(spec.bg).child(div().size(spec.dotSize).flex_none().rounded_full().bg(spec.dotColor));
   }
 
   // The status mark at an avatar's corner, cut out of the slot behind it.

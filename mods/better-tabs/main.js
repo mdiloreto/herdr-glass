@@ -49,6 +49,7 @@ class Tabs extends View {
   }
 
   init(_props, cx) {
+    if (Array.isArray(props()?.hidden)) return;
     this.settings = DEFAULT_SETTINGS;
     cx.spawn(async (cx) => {
       const { settings, problems } = await loadSettings("better-tabs", DEFAULT_SETTINGS);

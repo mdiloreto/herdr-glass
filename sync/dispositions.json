@@ -1,0 +1,231 @@
+{
+  "items": {
+    "feature.changelog.0.1.17.choose-what-a-ctrl-cmd-click-does-a-mod-can-take-over-cl": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "mods/markdown-browser/link.js",
+        "mods/web-browser/main.js",
+        "tests/markdown-browser.test.cjs",
+        "tests/web-browser.test.cjs"
+      ],
+      "rationale": "Pack enables Herdr link handlers for markdown-browser and web-browser so Ctrl/Cmd-click behavior is customizable in glass-insights.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.17.cursor-and-vs-code-remote-links-open-when-you-ctrl-cmd-c": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Cursor and VS Code remote link opening is provided natively by the pinned Herdr App; the pack does not override it and can extend links through link_handlers.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.17.for-mod-authors-a-layout-turns-link-mods-on-with-link-ha": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "glass-insights declares link_handlers for markdown-browser and web-browser so layout link mods are enabled.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.17.name-your-panes-rename-is-at-the-top-of-the-pane-menu-10": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "sync/shipped-mod-map.json"
+      ],
+      "rationale": "Pane rename is provided by Herdr App and its shipped pane/menu mods used as-is; the pack does not override that menu.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.17.resize-panes-from-the-keyboard-add-pane-resize-to-keys-j": {
+      "evidence": [
+        "keys.fragment.json",
+        "layouts/glass-insights.json"
+      ],
+      "rationale": "Herdr App supports pane.resize; glass leaves that binding to user keys.json instead of adding a competing default binding.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.17.the-file-preview-and-the-changes-diff-use-your-terminal": {
+      "evidence": [
+        "mods/better-changes/views/diff.js",
+        "mods/better-changes/views/ui.js",
+        "mods/better-files/views/ui.js",
+        "mods/better-files/views/viewer.js"
+      ],
+      "rationale": "Better Files viewer and Better Changes diff size their code with settings().font_size, following the terminal font size.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.18.agents-read-your-own-notes-in-agents-local-md-in-your-he": {
+      "evidence": [
+        "docs/upstream-sync.md",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Reading AGENTS.local.md is provided by the pinned Herdr App; the pack does not replace app note loading.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.18.bold-text-can-have-its-own-weight-font-weight-bold-in-se": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Herdr App supports font_weight_bold in layout/settings; glass keeps its own look settings and does not pin a bold weight.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.18.fade-the-panes-you-re-not-in-a-layout-sets-how-much-with": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "glass-insights main pane sets veil: 0.15, adopting the pane fade feature while preserving glass translucency.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.18.for-mod-authors-a-lot-more-to-build-with": {
+      "evidence": [
+        "mods/back-and-forward/main.js",
+        "mods/better-changes/git/repository.js",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "These are Herdr App runtime and mod-author API capabilities already available to pack mods; no separate port is required.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.18.jump-to-an-agent-by-its-place-in-the-list-with-agent-sel": {
+      "evidence": [
+        "keys.fragment.json",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Herdr App provides agent.select; glass uses its sidebar rail and does not add a new competing default binding.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.18.shift-click-extends-a-terminal-selection-like-in-other-t": {
+      "evidence": [
+        "docs/upstream-sync.md",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Terminal selection behavior is native to the pinned Herdr App; no pack mod overrides terminal selection.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.19.a-new-look-for-the-herdr-layout-tab-header-and-program-a": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "mods/better-changes/views/pane-header.js",
+        "mods/better-tabs/views/tab-bar.js",
+        "mods/rail-next/views/agents.js",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "Glass keeps its custom translucent look and better-tabs/better-changes, while adopting the layout-relevant parts: folder and branch pane headers, program_background contrast, corner/veil fields and Agents heading counts.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.19.for-layout-and-mod-authors-layouts-can-declare-their-own": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "mods/better-sidebar-rail/views/brand.js",
+        "mods/rail-next/views/agents.js",
+        "mods/space-folders-next/main.js",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "glass-insights declares the shipped main options with preserved metadata, adapted pane_gaps set patches and working pack mod behavior.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.19.hebrew-and-arabic-read-in-the-right-order-in-terminals-w": {
+      "evidence": [
+        "docs/upstream-sync.md",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Right-to-left terminal rendering is provided by Herdr App settings; the pack does not override terminal_rtl.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.19.run-your-terminals-in-wsl-pick-a-distro-under-settings-m": {
+      "evidence": [
+        "docs/upstream-sync.md",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "WSL terminal support is provided natively by Herdr App; the pack does not override machine setup.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.19.settings-look-also-sets-pane-gaps-what-the-sidebar-butto": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "mods/better-sidebar-rail/views/brand.js",
+        "mods/rail-next/views/agents.js",
+        "mods/space-folders-next/main.js",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "Layout options pane_gaps, sidebar_button, space_marks and helpers are declared and wired to glass layout, sidebar brand, spaces marks and agent helper folding.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.19.spaces-keep-their-color-dots-or-show-letters-switch-in-s": {
+      "evidence": [
+        "mods/space-folders-next/main.js",
+        "mods/space-folders-next/marks.js",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "Space avatars honor layoutOptions().space_marks with a color dot default and letter monogram mode.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "feature.changelog.0.1.21.choose-how-herdr-updates-in-settings-updates-automatic-n": {
+      "evidence": [
+        "docs/upstream-sync.md",
+        "sync/baselines/v0.1.21.json"
+      ],
+      "rationale": "Herdr App update settings and HERDR_APP_NO_UPDATE behavior are app-native; the pack does not override updates.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "feature.changelog.0.1.21.overflowing-tabs-show-hidden-tab-counts-instead-of-a-scr": {
+      "evidence": [
+        "mods/better-tabs/main.js",
+        "mods/better-tabs/test/tab-meta.test.mjs",
+        "mods/better-tabs/views/tab-bar.js",
+        "mods/better-tabs/views/tab-meta.js",
+        "tests/baseline-adoption.test.cjs"
+      ],
+      "rationale": "Better Tabs measures horizontal overflow, renders clickable hidden-tab counts and a popup list to jump to hidden tabs while keeping its toolbar and drag behavior.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "adopted"
+    },
+    "keys.terminal.ctrl-left": {
+      "evidence": [
+        "keys.fragment.json",
+        "mods/tui-prefix/main.js"
+      ],
+      "rationale": "Glass intentionally rebinds terminal ctrl-left to tui-prefix.prev-subagent so sub-agent cycling works in terminals; the shipped send escape sequence remains the Herdr default for users who prefer it.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "keys.terminal.ctrl-right": {
+      "evidence": [
+        "keys.fragment.json",
+        "mods/tui-prefix/main.js"
+      ],
+      "rationale": "Glass intentionally rebinds terminal ctrl-right to tui-prefix.next-subagent so sub-agent cycling works in terminals; the shipped send escape sequence remains the Herdr default for users who prefer it.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    },
+    "layout.root.preview": {
+      "evidence": [
+        "layouts/glass-insights.json",
+        "layouts/glass-insights.svg"
+      ],
+      "rationale": "Glass uses its own static SVG preview asset (layouts/glass-insights.svg) instead of the shipped main preview path; the shipped preview file is not copied.",
+      "reviewedCommit": "4e6c8b3b3a146925aeae9069d4c06d328c2c44a1",
+      "status": "deliberately-different"
+    }
+  },
+  "schema": 1
+}

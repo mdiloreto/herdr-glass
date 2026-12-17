@@ -10,7 +10,7 @@ const vendor = JSON.parse(fs.readFileSync(path.join(root, "vendor.json"), "utf8"
 const EXEC_RE = /(?<![\w$.])(?:env\.)?exec\(\s*(["'`])([^"'`]+)\1/g;
 const INSTALL_KEYS = ["brew", "brewCask", "pacman", "apt", "dnf", "script", "env", "hint"];
 const HELPER_KEYS = ["why", "mod", "repo", "commit", "package", "binary", "stamp", "needs"];
-const SHIPPED_MODS = ["worktree"];
+const SHIPPED_MODS = ["worktree", "picker"];
 
 const modsDir = path.join(root, "mods");
 const localMods = fs.readdirSync(modsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
@@ -85,7 +85,15 @@ test("requirements.json follows the schema", () => {
   }
 
   for (const [name, h] of Object.entries(requirements.helpers)) {
-    assert.deepEqual(Object.keys(h).sort(), [...HELPER_KEYS].sort(), `${name} keys`);
+    const keys = Object.keys(h).sort();
+    for (const key of HELPER_KEYS) assert.ok(keys.includes(key), `${name}.${key} is required`);
+    for (const key of keys) assert.ok([...HELPER_KEYS, "deferral"].includes(key), `${name}.${key} is not allowed`);
+    if (h.deferral !== undefined) {
+      assert.ok(h.deferral && typeof h.deferral === "object" && !Array.isArray(h.deferral), `${name}.deferral`);
+      assert.match(h.deferral.reviewedCommit, /^[0-9a-f]{40}$/, `${name}.deferral.reviewedCommit`);
+      assert.equal(typeof h.deferral.rationale, "string", `${name}.deferral.rationale`);
+      assert.ok(h.deferral.rationale.trim().length > 0, `${name}.deferral.rationale is empty`);
+    }
     assert.match(h.commit, /^[0-9a-f]{40}$/, `${name}.commit`);
     assert.match(h.repo, /^[\w.-]+\/[\w.-]+$/, `${name}.repo`);
     for (const key of ["binary", "stamp"]) {

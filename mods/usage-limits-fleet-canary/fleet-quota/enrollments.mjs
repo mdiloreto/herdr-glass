@@ -66,7 +66,7 @@ export function createQuotaEnrollmentStore({
         /[\0\r\n]/.test(root) || root.split("/").some((part) => part === "." || part === "..")) return null;
       const home = root.replace(/\/+$/, "");
       if (!home) return null;
-      const dir = `${home}/data/fleet-quota-canary`;
+      const dir = `${home}/data/fleet-quota`;
       if (initialize && !(RUNTIME_KEY in runtimeGlobal)) {
         runtimeGlobal[RUNTIME_KEY] = { version: VERSION, dir, rows: null, view: null, grants: null, blocked: false,
           loaded: null, attempted: null, observing: null, writer: null, revocations: new Map() };

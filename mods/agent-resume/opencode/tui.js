@@ -35,7 +35,7 @@ export default {
   setup(api) {
     const renderer = api.renderer;
     const token = startToken();
-    if (!token || typeof renderer?.setProgramResume !== "function") return undefined;
+    if (!token || typeof renderer?.setProgramResume !== "function" || typeof renderer.setProgramResumeToken !== "function") return undefined;
     renderer.setProgramResumeToken(token);
     // Keep auto-approval if it was on, so the resumed session acts the same.
     const command = [opencodePath(), ...(process.argv.includes("--auto") ? ["--auto"] : [])];

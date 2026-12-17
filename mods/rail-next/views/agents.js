@@ -4,7 +4,7 @@
 
 import * as fs from "fs/promises";
 import { div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import {
   agents,
   checking,
@@ -204,6 +204,12 @@ export class Agents {
     this.sortOpen = false;
     this.sortFocus = cx.focus_handle();
     this.folded = new Set();
+    // Scrolls the list to the agent in front when it or the view changes.
+    this.scroll = ScrollHandle.new();
+    this.activeEl = null;
+    this.reveal = 0;
+    this.seenShown = undefined;
+    this.seenCollapsed = undefined;
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
     this.pins = JSON.parse(localStorage.getItem("pins") ?? "[]");
@@ -470,9 +476,21 @@ export class Agents {
       published.order.join("\n") !== order.join("\n")
     )
       setShared("agents.order", { layout: layoutName, order });
+    if (view.shown !== this.seenShown || view.collapsed !== this.seenCollapsed) {
+      this.seenShown = view.shown;
+      this.seenCollapsed = view.collapsed;
+      this.reveal = Date.now() + 3000;
+    }
+    if (this.reveal && !view.collapsed) this.unfoldFront(view);
+    this.activeEl = null;
     const rows = view.collapsed
       ? view.list.flatMap((a, i) => this.agentWithSubs(a, i, view, t))
       : view.groups.flatMap((group, index) => this.groupRows(group, index, view, t));
+    const at = this.activeEl ? rows.indexOf(this.activeEl) : -1;
+    if (this.reveal && at >= 0) {
+      this.scroll.scroll_to_item(at);
+      this.reveal = 0;
+    } else if (Date.now() > this.reveal) this.reveal = 0;
 
     return v_flex()
       .size_full()
@@ -491,6 +509,7 @@ export class Agents {
           .min_h(0)
           .px(view.collapsed ? 0 : 8)
           .overflow_y_scroll()
+          .track_scroll(this.scroll)
           .children(rows),
       )
       .when(view.collapsed, (el) => el.child(this.expandRow(t)));
@@ -681,6 +700,20 @@ export class Agents {
       );
   }
 
+  // Opens the group holding the agent in front, so its row exists.
+  unfoldFront(view) {
+    for (const group of view.groups) {
+      if (!this.folded.has(group.id)) continue;
+      const holds = group.members.some(
+        (a) =>
+          a.focused ||
+          a.address === view.shown ||
+          this.tree(view.all, a.address).some((s) => s.t.address === view.shown),
+      );
+      if (holds) this.folded.delete(group.id);
+    }
+  }
+
   groupRows(group, index, view, t) {
     const members = this.folded.has(group.id)
       ? []
@@ -712,11 +745,16 @@ export class Agents {
     const subs = this.tree(view.all, a.address);
     const folded = this.helperFold(a.address, subs);
     const row = view.collapsed ? this.railRow(a, i, t, view) : this.agentRow(a, subs, view, t, folded);
+    const shownAt = subs.findIndex((s) => s.t.address === view.shown);
+    // A sub-agent in front under a folded helper tree has no row: its parent's stands in.
+    if (a.focused || (shownAt >= 0 && !view.collapsed && folded)) this.activeEl = row;
     if (!view.collapsed && folded) return [row];
     const sub = view.collapsed
       ? (s, j) => this.railSubRow(s, t, view, j === subs.length - 1)
       : (s) => this.subRow(t, s, view.shown, view.byPriority);
-    return [row, ...subs.map(sub)];
+    const rows = [row, ...subs.map(sub)];
+    if (shownAt >= 0) this.activeEl = rows[shownAt + 1];
+    return rows;
   }
 
   // Rail sub-agent: a small tile on a line down from its parent's tile, ringed by its status.

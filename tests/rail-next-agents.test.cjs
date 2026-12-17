@@ -111,6 +111,8 @@ function noOpacity(node) {
 
 async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set(), checking = true, layoutOptions = () => ({}), stored = {} }) {
   let panesCalls = 0;
+  let front = agentList[0]?.address ?? null;
+  const scrollCalls = [];
   const sharedState = new Map([["layout", "glass-insights"], ["agents.sort", "priority"]]);
   const storage = new Map([["changed", "{}"], ["pins", "[]"], ...Object.entries(stored)]);
   const draftHelpers = await import("../mods/rail-next/views/agent-drafts.mjs");
@@ -131,7 +133,8 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
       panesCalls += 1;
       return paneList;
     },
-    focused: () => ({ agent: agentList[0]?.address ?? null }),
+    focused: () => ({ agent: front }),
+    ScrollHandle: { new: () => ({ scroll_to_item: (i) => scrollCalls.push(i) }) },
     spaces: () => spaceList,
     run: () => null,
     theme: () => ({ ...THEME }),
@@ -185,6 +188,12 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     getPanesCalls: () => panesCalls,
     resetPanesCalls: () => { panesCalls = 0; },
     setSidebarWidth: (w) => { sidebarWidth = w; },
+    scrollCalls,
+    // Moves the agent in front the way the host would: the focused() address and the row flags.
+    setFront: (address) => {
+      front = address;
+      for (const a of agentList) a.focused = a.address === address;
+    },
     storage,
     layoutOptionsRef: (value) => { layoutOptions = () => value; },
   };
@@ -481,4 +490,51 @@ test("Agents heading shows the total count and needs-you count", async () => {
   fx.agentList[1].status = "blocked";
   texts = collectTexts(m.view.render());
   assert.ok(texts.includes("2 need you"), `heading shows plural needs count: ${texts.join("|")}`);
+});
+
+// Index of an agent's row among the ag-list children, as scroll_to_item takes it.
+function rowIndex(tree, address) {
+  return findNodeById(tree, "ag-list").kids.findIndex((k) => k.idVal === `ag-${address}`);
+}
+
+test("the list scrolls to the agent in front when focus moves, once", async () => {
+  const m = await mountAgents({ sidebarWidth: 268, ...fixtureAgents() });
+  m.view.render();
+  m.scrollCalls.length = 0;
+  m.setFront("t4");
+  const tree = m.view.render();
+  const at = rowIndex(tree, "t4");
+  assert.ok(at > 0);
+  assert.deepEqual(m.scrollCalls, [at]);
+  m.view.render();
+  assert.deepEqual(m.scrollCalls, [at], "nothing changed, no new scroll");
+});
+
+test("switching between the rail and the full sidebar scrolls to the front agent in the new view", async () => {
+  const m = await mountAgents({ sidebarWidth: 268, ...fixtureAgents() });
+  m.setFront("t4");
+  m.view.render();
+  m.scrollCalls.length = 0;
+  m.setSidebarWidth(60);
+  const rail = m.view.render();
+  assert.ok(m.view.readView().collapsed);
+  assert.deepEqual(m.scrollCalls, [rowIndex(rail, "t4")]);
+  m.view.render();
+  assert.equal(m.scrollCalls.length, 1);
+  m.setSidebarWidth(268);
+  const full = m.view.render();
+  assert.deepEqual(m.scrollCalls, [rowIndex(rail, "t4"), rowIndex(full, "t4")]);
+});
+
+test("a front agent in a folded group opens its group and is revealed", async () => {
+  const m = await mountAgents({ sidebarWidth: 268, ...fixtureAgents() });
+  m.view.render();
+  const group = m.view.readView().groups.find((g) => g.members.some((a) => a.address === "t4"));
+  m.view.folded.add(group.id);
+  m.view.render();
+  m.scrollCalls.length = 0;
+  m.setFront("t4");
+  const tree = m.view.render();
+  assert.ok(!m.view.folded.has(group.id));
+  assert.deepEqual(m.scrollCalls, [rowIndex(tree, "t4")]);
 });

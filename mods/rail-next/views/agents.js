@@ -210,6 +210,7 @@ export class Agents {
     this.reveal = 0;
     this.seenShown = undefined;
     this.seenCollapsed = undefined;
+    this.unfoldFor = null;
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
     this.pins = JSON.parse(localStorage.getItem("pins") ?? "[]");
@@ -480,8 +481,10 @@ export class Agents {
       this.seenShown = view.shown;
       this.seenCollapsed = view.collapsed;
       this.reveal = Date.now() + 3000;
-      if (!view.collapsed) this.unfoldFront(view);
+      this.unfoldFor = view.collapsed ? null : view.shown;
     }
+    // Pending until the front agent is listed, so a late agents() still opens its group.
+    if (this.reveal && this.unfoldFor && this.unfoldFront(view)) this.unfoldFor = null;
     this.activeEl = null;
     const rows = view.collapsed
       ? view.list.flatMap((a, i) => this.agentWithSubs(a, i, view, t))
@@ -700,18 +703,20 @@ export class Agents {
       );
   }
 
-  // Opens the group holding the agent in front, so its row exists.
+  // Opens the group holding the agent in front, so its row exists; true once one holds it.
   unfoldFront(view) {
+    let found = false;
     for (const group of view.groups) {
-      if (!this.folded.has(group.id)) continue;
       const holds = group.members.some(
         (a) =>
-          a.focused ||
           a.address === view.shown ||
           this.tree(view.all, a.address).some((s) => s.t.address === view.shown),
       );
-      if (holds) this.folded.delete(group.id);
+      if (!holds) continue;
+      found = true;
+      this.folded.delete(group.id);
     }
+    return found;
   }
 
   groupRows(group, index, view, t) {

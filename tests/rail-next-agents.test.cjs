@@ -585,3 +585,20 @@ test("a sub-agent in front on the rail is scrolled to at its rail row", async ()
   assert.ok(at > 0);
   assert.deepEqual(m.scrollCalls, [at]);
 });
+
+test("a folded group opens when the front agent is listed after focus moved", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 268, ...fx });
+  m.view.render();
+  const group = m.view.readView().groups.find((g) => g.members.some((a) => a.address === "t4"));
+  m.view.folded.add(group.id);
+  const [t4] = fx.agentList.splice(3, 1);
+  m.setFront("t4");
+  m.view.render();
+  assert.ok(m.view.folded.has(group.id), "front agent not listed yet");
+  m.scrollCalls.length = 0;
+  fx.agentList.push({ ...t4, focused: true });
+  const tree = m.view.render();
+  assert.ok(!m.view.folded.has(group.id));
+  assert.deepEqual(m.scrollCalls, [rowIndex(tree, "t4")]);
+});

@@ -290,6 +290,26 @@ Much of this pack is other people's work. [`PROVENANCE.md`](./PROVENANCE.md) rec
 | [herdrdev/herdr-app](https://github.com/herdrdev/herdr-app) | Our fork `space-folders-next`; the search scorer, match highlighting and status marks in `goto`, from its command palette and agents list; parts of `tui-goto` and `tui-spaces`, from its picker | Apache-2.0 |
 | [Lucide](https://github.com/lucide-icons/lucide) | Icons in `goto` ([notice](./LICENSES/nozikov-herdr-usage-limits.lucide.txt)) | ISC; MIT for the Feather-derived ones |
 
+## Maintaining the pack
+
+The pack keeps Herdr App's shipped `main` layout and shipped mods as its base,
+tracks vendored and forked mods in machine-readable manifests, and uses
+scripted checks that a human or AI can run from the same report:
+
+```sh
+node scripts/upstream.mjs check --json   # Herdr App baseline gaps and safe key adoption
+node scripts/deps.mjs check --json       # vendored mods and helper pins
+node scripts/forks.mjs check --json      # forked mods vs upstream
+node scripts/release.mjs check --json    # unified release checklist and audit report
+node scripts/release.mjs prepare --json  # local release report/PR body, no push/tag/commit
+```
+
+`prepare` is local-only: it never commits, pushes, tags, opens a PR or merges.
+Work the generated JSON work order or `docs/upstream-sync.md`, record evidence
+and reviewed dispositions/deferrals/waivers, and rerun checks. See
+[`docs/upstream-sync.md`](./docs/upstream-sync.md) for commands, modes, exit
+codes, conflict/resume workflow and the AI evidence rules.
+
 ## License
 
 Original work is MIT, see [`LICENSE`](./LICENSE). Forked and vendored mods, and the third-party parts of `goto`, `tui-goto` and `tui-spaces`, keep their upstream licenses: see [`NOTICE`](./NOTICE) and [`LICENSES/`](./LICENSES/).

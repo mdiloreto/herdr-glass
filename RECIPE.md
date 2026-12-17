@@ -64,6 +64,28 @@ HERDR_LAYOUT_ROOT=~/vscode/herdr-glass dotfiles-plugins sync --only herdr-glass
 3. Merge the sections from `keys.fragment.json` into `~/.config/herdr-app/keys.json`. Add the keys into a section that already exists (such as `terminal`) instead of replacing it, so its other bindings survive.
 4. Select `glass-insights` via `layout.switch` in Herdr App.
 
+## Upstream sync and release workflow
+
+Maintaining `glass-insights` follows [`docs/upstream-sync.md`](./docs/upstream-sync.md):
+
+- `node scripts/upstream.mjs check|plan|apply|snapshot|dispose` compares the
+  checked-in Herdr App baseline with the layout/keys, emits an AI work order,
+  applies only safe add-only key updates, and records reviewed dispositions.
+- `node scripts/deps.mjs check|update|defer` validates provenance/licenses,
+  discovers newer vendored/helper pins, applies validated updates and records
+  reviewed deferrals.
+- `node scripts/forks.mjs check|sync|resume|verify|defer` discovers upstream
+  fork commits (including moved paths), performs resumable three-way merges
+  without rewriting history, verifies tests and `herdr-app check`, and bumps
+  versions per convention.
+- `node scripts/release.mjs check|prepare|waive` runs the unified release
+  checklist and audit report, records explicit waivers for unverified/blocked
+  items, and prepares local release artifacts/version bumps. `prepare` never
+  commits, pushes, tags, opens a PR or merges.
+
+Work-order items require recorded files/commands/evidence before being marked
+resolved. See [`AGENTS.md`](./AGENTS.md) for the concise AI loop.
+
 ## Prerequisites
 
 [`requirements.json`](./requirements.json) lists every program the mods run, which mods need it, and how to install it. `scripts/install.sh` reports the missing ones.

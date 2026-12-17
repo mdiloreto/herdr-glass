@@ -6,6 +6,23 @@ Licenses and attribution: [`LICENSE`](./LICENSE), [`NOTICE`](./NOTICE), [`LICENS
 
 Parts of `goto`, `tui-goto`, `tui-prefix` and `tui-spaces` come from third parties and keep their license: see [Third-party code in these mods](#third-party-code-in-these-mods).
 
+<!-- generated:originals begin -->
+| Mod | Origin |
+| --- | --- |
+| `agent-resume` | Original (MIT) |
+| `fleet-resources` | Original (MIT) |
+| `goto` | Original (MIT) |
+| `lanes-board` | Original (MIT) |
+| `quota-resume` | Original (MIT) |
+| `tui-goto` | Original (MIT) |
+| `tui-prefix` | Original (MIT) |
+| `tui-spaces` | Original (MIT) |
+| `web-browser` | Original (MIT) |
+| `where` | Original (MIT) |
+<!-- generated:originals end -->
+
+What each original mod does:
+
 | Mod | What it does |
 | --- | --- |
 | `agent-resume` | Runtime `${HERDR_CLAUDE_BIN:-claude}` resume daemon (portable, no templates). Resumes lost sessions a few seconds apart. |
@@ -64,33 +81,49 @@ All Apache-2.0. Line ranges are those of this repository's files and of the upst
 
 Unless noted, the base commit is the closest match found, not a recorded fork point.
 
+<!-- generated:forks begin -->
 | Mod | Upstream (repo:path) | Base commit | License | What we changed |
 | --- | --- | --- | --- | --- |
-| `back-and-forward` | `stefanoginella/herdr-powertools:packages/back-and-forward/mods/back-and-forward` | `07e740b266ac55e13d1ef60f1a5fb3d9df64bcad` (exact fork point) | MIT ([PostHog license](./mods/back-and-forward/LICENSE)); the upstream repository is [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt) | Removed the side-mouse history handler and listeners for Herdr compatibility. Moved and adapted the mod's history tests in `tests/back-and-forward.test.cjs`, including the needed part of the upstream Apache-2.0 test helper `docs/tests/mod-view.mjs`. |
+| `back-and-forward` | `stefanoginella/herdr-powertools:packages/back-and-forward/mods/back-and-forward` | `07e740b266ac55e13d1ef60f1a5fb3d9df64bcad` (exact fork point) | MIT — PostHog license in [mods/back-and-forward/LICENSE](./mods/back-and-forward/LICENSE); upstream repository is [Apache-2.0](./LICENSES/stefanoginella-herdr-powertools.txt) | Removed the side-mouse history handler and listeners for Herdr compatibility. Moved and adapted the mod's history tests in `tests/back-and-forward.test.cjs`, including the needed part of the upstream Apache-2.0 test helper `docs/tests/mod-view.mjs`. |
 | `better-changes` | `munza/herdr-mods:better-changes/mods/better-changes` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Apache-2.0 | Virtualized the Changes and Commit detail file lists with `v_virtual_list`, cached flattened list items across renders, and avoided per-row host calls so large repositories stay within QuickJS's render budget. |
 | `better-files` | `munza/herdr-mods:better-files/mods/better-files` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Apache-2.0 | Added cross-platform desktop actions and editor discovery, Windows folder listing, Claude Code worktree following, and bounded large-text previews. |
-| `better-tabs` | `munza/herdr-mods:better-tabs/mods/better-tabs` | `00fedb71cfb0151a790febbafe7ebbafd90b1dd5` | Apache-2.0 | Added a `mod-tab` toolbar action, width-aware toolbar overflow, and publishing of tab drags so the spaces sidebar can take a drop. Tabs stay on one line that scrolls sideways, so the bar never resizes the terminals under it. |
-| `branch-pr` | `munza/herdr-mods:branch-pr/mods/branch-pr` | `02b4a5cc4aef67bd5340d1e92eef934a18f10b5a` | Apache-2.0 (`main.js` only; its Go helper is built from `munza/herdr-mods` `9bd1f7e9a55a264563bfd82d2552502fda1cca6d`) | Resolves the focused terminal checkout, including Claude Code and Antigravity agent CWD labels, and scopes PR/worktree reads to that checkout. |
-| `ci-dash` | `dougcunha/herdr-mods:ci-dash-app/mods/ci-dash` | `9e0b6e7126a7db608471acb9497159c7bd2fae53` | MIT ([notice](./LICENSES/dougcunha-herdr-mods.txt)); bundles ISC `yaml` ([notice](./mods/ci-dash/yaml.LICENSE)) | Scoped folder memory by machine and space, followed Claude Code worktree labels, refreshed the artifact destination on checkout changes, and cleared stale branch state. |
 | `better-sidebar-rail` | `munza/herdr-mods:better-sidebar/mods/better-sidebar` | `aa4e6115c70f08b17848d37647ccd4752abe1257` | Apache-2.0 | Added `bot`/`home` icons, fixed agent-to-pane title matching, publishes the agent order, restyled space avatars. |
-| `rail-next` | `munza/herdr-mods:better-sidebar/mods/better-sidebar` | `aa4e6115c70f08b17848d37647ccd4752abe1257` | Apache-2.0 | Same base as `better-sidebar-rail` with further agent-view and avatar changes and a `ring-gap` icon. |
-| `over9k-prompts` | `herunan/herdr-over9k:over9k-timeline/mods/over9k-prompts` | `6c595d3e16d9706026b3bc42c854f83755d8d7e2` | MIT | Panel placement changed to `none`; local transcript/session support for Claude Code, OpenCode, oh-my-pi, and Codex. |
+| `better-tabs` | `munza/herdr-mods:better-tabs/mods/better-tabs` | `00fedb71cfb0151a790febbafe7ebbafd90b1dd5` | Apache-2.0 | Added a `mod-tab` toolbar action, width-aware toolbar overflow, and publishing of tab drags so the spaces sidebar can take a drop. Tabs stay on one line that scrolls sideways, so the bar never resizes the terminals under it. |
+| `branch-pr` | `munza/herdr-mods:branch-pr/mods/branch-pr` | `02b4a5cc4aef67bd5340d1e92eef934a18f10b5a` | Apache-2.0 — `main.js` only; its Go helper is built from `munza/herdr-mods` `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | Resolves the focused terminal checkout, including Claude Code and Antigravity agent CWD labels, and scopes PR/worktree reads to that checkout. |
+| `ci-dash` | `dougcunha/herdr-mods:ci-dash-app/mods/ci-dash` | `9e0b6e7126a7db608471acb9497159c7bd2fae53` | MIT — [notice](./LICENSES/dougcunha-herdr-mods.txt); bundles ISC `yaml` ([notice](./mods/ci-dash/yaml.LICENSE)) | Scoped folder memory by machine and space, followed Claude Code worktree labels, refreshed the artifact destination on checkout changes, and cleared stale branch state. |
 | `markdown-browser` | `ohneda/herdr-markdown-browser:mods/markdown-browser` | `bb1f3c76882266837662b2f253a241c3ee94463a` | MIT | Added terminal-mention discovery (`mentions.js`), a quick-picker overlay, opening files in `preview-plus`, and a Cmd-click link handler (`link.js`) that opens `.md` links in `preview-plus` on this computer and on remote machines. |
-| `preview-plus` | `linziyanleo/herdr-mods:preview-plus/mods/preview-plus` | `9d8e0172da18902b18650951fe3f187e19964334` | MIT; bundles Apache-2.0, EPL-2.0 and BSD-2-Clause components (see `mods/preview-plus/THIRD_PARTY.md`) | The 10 s poll of a remote file reloads it only when its content changed, its read failed or the view shows an error, so the reader keeps their place. |
+| `over9k-prompts` | `herunan/herdr-over9k:over9k-timeline/mods/over9k-prompts` | `6c595d3e16d9706026b3bc42c854f83755d8d7e2` | MIT | Panel placement changed to `none`; local transcript/session support for Claude Code, OpenCode, oh-my-pi, and Codex. |
+| `preview-plus` | `linziyanleo/herdr-mods:preview-plus/mods/preview-plus` | `9d8e0172da18902b18650951fe3f187e19964334` | MIT — bundles Apache-2.0, EPL-2.0 and BSD-2-Clause components (see [mods/preview-plus/THIRD_PARTY.md](./mods/preview-plus/THIRD_PARTY.md)) | The 10 s poll of a remote file reloads it only when its content changed, its read failed or the view shows an error, so the reader keeps their place. |
+| `rail-next` | `munza/herdr-mods:better-sidebar/mods/better-sidebar` | `aa4e6115c70f08b17848d37647ccd4752abe1257` | Apache-2.0 | Same base as `better-sidebar-rail` with further agent-view and avatar changes and a `ring-gap` icon. |
 | `space-folders-next` | `herdrdev/herdr-app:defaults/mods/spaces` | `8672b99da5b8e33c0f69a35e7a3e500777f1b8aa` | Apache-2.0 | Added space folders with drag-and-drop, rule-based collection and per-machine storage, new avatar tints, follow-the-front-space folding, `goto` move requests and tab-drag drops. |
+<!-- generated:forks end -->
 
 ## Third-party mods shipped unchanged
 
 `scripts/vendor.mjs` copies these from upstream, unmodified, at the commits and paths recorded in [`vendor.json`](./vendor.json). Do not edit them here; change `vendor.json` and rerun the script. Mods marked `*` are referenced by `layouts/glass-insights.json`.
 
-| Repo | License | Mods |
-| --- | --- | --- |
-| `munza/herdr-mods` | Apache-2.0 | `better-alerts`* |
-| `mrolafsson/herdr-recap` | MIT | `recap` |
-| `JinJieBeWater/herdr-t3` | Apache-2.0 | `t3-inbox`*, `t3-new-menu`*, `t3-picker`* |
-| `mdiloreto/usage-insights` (fork of `harshcurious/usage-insights`) | MIT | `insights`*, `usage-limits-fleet-canary`* (derived from `nozikov/herdr-usage-limits`, MIT; see its `LICENSE-THIRD-PARTY.md`) |
-| `l4ci/herdr-mods` | Apache-2.0; its panel design and macOS parsers come from `ozcberkay/herdr-coban` (Apache-2.0), see `mods/vitals/NOTICE` | `vitals`* |
-| `mdiloreto/herdr-agent-names` | MIT | `agent-names`* (tab and pane-header names, empty-shell tab cleanup; settings in its `mod.json`) |
+<!-- generated:vendored begin -->
+| Repo | Commit | License | Mods |
+| --- | --- | --- | --- |
+| `JinJieBeWater/herdr-t3` | `17bbad1f7206ce4c5fb165059976887fde6a0fbc` | Apache-2.0 | `t3-inbox`*, `t3-new-menu`, `t3-picker` |
+| `l4ci/herdr-mods` | `d59be47112ddb69d656fab441fc6892ec2091c1a` | Apache-2.0 | `vitals`* |
+| `mdiloreto/herdr-agent-names` | `8aa44784b8908c5d0dce8f68f2b5f2ddaef5919c` | MIT | `agent-names`* |
+| `mdiloreto/usage-insights` | `fc9ea5e36917721f0eee9ebf6d83f86c6782c255` | MIT | `insights`*, `usage-limits-fleet-canary`* |
+| `mrolafsson/herdr-recap` | `b2e25a779ad1b0260e3dcce3e39ee1974ad01382` | MIT | `recap` |
+| `munza/herdr-mods` | `1abf4870adb4c3f7a71739db1e0c29493f5e3f95` | Apache-2.0 | `better-alerts`* |
+<!-- generated:vendored end -->
+
+Upstream notes: `mdiloreto/usage-insights` is a fork of `harshcurious/usage-insights`; its `usage-limits-fleet-canary` mod is derived from `nozikov/herdr-usage-limits` (MIT; see its `LICENSE-THIRD-PARTY.md`). `l4ci/herdr-mods`'s panel design and macOS parsers come from `ozcberkay/herdr-coban` (Apache-2.0), see `mods/vitals/NOTICE`. `mdiloreto/herdr-agent-names` names tabs and pane headers, cleans empty-shell tabs, and keeps settings in its `mod.json`.
+
+## Helper source builds
+
+`scripts/install.mjs` builds helpers from source at the commits recorded in [`requirements.json`](./requirements.json).
+
+<!-- generated:helpers begin -->
+| Helper | Mod | Repo | Commit | Package | Binary | Stamp | Needs |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `branch-pr` | `branch-pr` | `munza/herdr-mods` | `9bd1f7e9a55a264563bfd82d2552502fda1cca6d` | `branch-pr/helper` | `bin/herdr-pr` | `bin/.herdr-pr.rev` | `git`, `go` |
+<!-- generated:helpers end -->
 
 ## Layouts
 

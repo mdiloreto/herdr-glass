@@ -11,6 +11,8 @@
 // a reload before then retries it. Every lost session is resumed, a few
 // seconds apart, after checking again that the terminal is still that shell.
 // Only this machine's terminals. Runs as a zero-size block in the layout.
+// opencode sessions come back through herdr-core's own resume protocol,
+// reported by the plugin in opencode/, so this daemon handles Claude only.
 import { View, div } from "gpui-kit";
 import { terminals, shared, setShared, hc, notify, checking } from "herdr";
 

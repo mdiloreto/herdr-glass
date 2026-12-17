@@ -1,53 +1,65 @@
 [
   {
-    "repo": "munza/herdr-mods",
     "commit": "1abf4870adb4c3f7a71739db1e0c29493f5e3f95",
+    "deferral": {
+      "rationale": "Deferred for v0.1.36, a feature release that only adds the opencode resume plugin to agent-resume; these upstream changes were not reviewed in this release.",
+      "reviewedAt": "2026-12-17",
+      "reviewedCommit": "35425e69d48523e8d90cfb7611524b0af8827e24",
+      "reviewer": "mateo-di"
+    },
     "license": "Apache-2.0",
     "paths": {
       "mods/better-alerts": "better-alerts/mods/better-alerts"
-    }
+    },
+    "repo": "munza/herdr-mods"
   },
   {
-    "repo": "mrolafsson/herdr-recap",
     "commit": "b2e25a779ad1b0260e3dcce3e39ee1974ad01382",
     "license": "MIT",
     "paths": {
       "mods/recap": "app/mods/recap"
-    }
+    },
+    "repo": "mrolafsson/herdr-recap"
   },
   {
-    "repo": "JinJieBeWater/herdr-t3",
     "commit": "17bbad1f7206ce4c5fb165059976887fde6a0fbc",
+    "deferral": {
+      "rationale": "Deferred for v0.1.36, a feature release that only adds the opencode resume plugin to agent-resume; these upstream changes were not reviewed in this release.",
+      "reviewedAt": "2026-12-17",
+      "reviewedCommit": "c329f3aea8d8c501a9ac93b65fc1d84763ff0f43",
+      "reviewer": "mateo-di"
+    },
     "license": "Apache-2.0",
     "paths": {
       "mods/t3-inbox": "mods/t3-inbox",
       "mods/t3-new-menu": "mods/t3-new-menu",
       "mods/t3-picker": "mods/t3-picker"
-    }
+    },
+    "repo": "JinJieBeWater/herdr-t3"
   },
   {
-    "repo": "mdiloreto/usage-insights",
     "commit": "fc9ea5e36917721f0eee9ebf6d83f86c6782c255",
     "license": "MIT",
     "paths": {
       "mods/insights": "mods/insights",
       "mods/usage-limits-fleet-canary": "mods/usage-limits-fleet-canary"
-    }
+    },
+    "repo": "mdiloreto/usage-insights"
   },
   {
-    "repo": "l4ci/herdr-mods",
     "commit": "d59be47112ddb69d656fab441fc6892ec2091c1a",
     "license": "Apache-2.0",
     "paths": {
       "mods/vitals": "vitals/mods/vitals"
-    }
+    },
+    "repo": "l4ci/herdr-mods"
   },
   {
-    "repo": "mdiloreto/herdr-agent-names",
     "commit": "8aa44784b8908c5d0dce8f68f2b5f2ddaef5919c",
     "license": "MIT",
     "paths": {
       "mods/agent-names": "mods/agent-names"
-    }
+    },
+    "repo": "mdiloreto/herdr-agent-names"
   }
 ]

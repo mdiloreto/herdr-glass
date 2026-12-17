@@ -480,8 +480,8 @@ export class Agents {
       this.seenShown = view.shown;
       this.seenCollapsed = view.collapsed;
       this.reveal = Date.now() + 3000;
+      if (!view.collapsed) this.unfoldFront(view);
     }
-    if (this.reveal && !view.collapsed) this.unfoldFront(view);
     this.activeEl = null;
     const rows = view.collapsed
       ? view.list.flatMap((a, i) => this.agentWithSubs(a, i, view, t))

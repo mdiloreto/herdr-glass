@@ -538,3 +538,50 @@ test("a front agent in a folded group opens its group and is revealed", async ()
   assert.ok(!m.view.folded.has(group.id));
   assert.deepEqual(m.scrollCalls, [rowIndex(tree, "t4")]);
 });
+
+test("a group folded by hand after the reveal was armed stays folded", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 268, ...fx });
+  m.view.render();
+  // focused() names t4 before agents() marks it focused: no row is found, so the window stays armed.
+  m.setFront("t4");
+  for (const a of fx.agentList) a.focused = false;
+  m.view.render();
+  const group = m.view.readView().groups.find((g) => g.members.some((a) => a.address === "t4"));
+  m.view.folded.add(group.id);
+  m.view.render();
+  assert.ok(m.view.folded.has(group.id));
+});
+
+test("a sub-agent in front under an expanded tree is scrolled to in the full sidebar", async () => {
+  const m = await mountAgents({ sidebarWidth: 268, ...fixtureAgents() });
+  m.view.render();
+  m.scrollCalls.length = 0;
+  m.setFront("t3");
+  const kids = findNodeById(m.view.render(), "ag-list").kids;
+  const at = kids.findIndex((k) => k.idVal === "sub-t3");
+  assert.ok(at > 0);
+  assert.deepEqual(m.scrollCalls, [at]);
+});
+
+test("a sub-agent in front under a folded tree scrolls to its parent's row", async () => {
+  const m = await mountAgents({ sidebarWidth: 268, ...fixtureAgents() });
+  m.view.toggleFold("t1", m.cx);
+  m.view.render();
+  m.scrollCalls.length = 0;
+  m.setFront("t3");
+  const tree = m.view.render();
+  assert.ok(!collectIds(tree).includes("sub-t3"));
+  assert.deepEqual(m.scrollCalls, [rowIndex(tree, "t1")]);
+});
+
+test("a sub-agent in front on the rail is scrolled to at its rail row", async () => {
+  const m = await mountAgents({ sidebarWidth: 47, ...fixtureAgents() });
+  m.view.render();
+  m.scrollCalls.length = 0;
+  m.setFront("t3");
+  const kids = findNodeById(m.view.render(), "ag-list").kids;
+  const at = kids.findIndex((k) => k.idVal === "rail-sub-t3");
+  assert.ok(at > 0);
+  assert.deepEqual(m.scrollCalls, [at]);
+});

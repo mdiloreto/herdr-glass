@@ -12,7 +12,7 @@ export const ROLE_GLYPHS = { coordinator: "◈", driver: "↳", unit: "·" };
 const FREE_MODELS_TRIED = 2;
 const MODEL_FAILED_MS = 60 * 60 * 1000;
 const FIELD_MAX = 200;
-const AGY_MODEL = "gemini-3.8-flash-low";
+const AGY_MODEL = "gemini-4-hydrogen-low";
 // agy switches from OS keyring to file-based token storage when it sees SSH_*
 // in the environment, which breaks auth if Herdr App inherited SSH vars.
 const AGY_ENV = ["-u", "SSH_CLIENT", "-u", "SSH_CONNECTION", "-u", "SSH_TTY"];
@@ -155,17 +155,80 @@ function referenceParts(ref) {
   };
 }
 
-function resolveTerminalReference(ref, owner, allTerminals) {
+// One index per terminal list, keyed by the array: every call in a pass shares the array from one
+// terminals() call, and nothing edits it afterwards. Edit an array after passing it here and its
+// stale index comes back.
+const indexCache = new WeakMap();
+const EMPTY_INDEX = { byMachineAddr: new Map(), byRawAddress: new Map(), childrenByParent: new Map() };
+
+function termIdentity(term) {
+  const machine = machineOf(term);
+  return `${machine}\0${addressPart(term?.address, machine)}`;
+}
+
+function resolveFromIndex(parts, machine, idx) {
+  const candidates = idx.byMachineAddr.get(`${machine}\0${parts.address}`) ?? [];
+  if (candidates.length === 1) return candidates[0];
+  if (candidates.length > 1 || parts.machine || machine) return null;
+  const exact = idx.byRawAddress.get(parts.address) ?? [];
+  return exact.length === 1 ? exact[0] : null;
+}
+
+function resolveRefWithIndex(ref, owner, idx) {
   const parts = referenceParts(ref);
   if (!parts.address) return null;
   const machine = parts.machine || machineOf(owner);
-  const candidates = allTerminals.filter((candidate) =>
-    machineOf(candidate) === machine &&
-    addressPart(candidate.address, machineOf(candidate)) === parts.address);
-  if (candidates.length === 1) return candidates[0];
-  if (candidates.length > 1 || parts.machine || machine) return null;
-  const exact = allTerminals.filter((candidate) => candidate.address === parts.address);
-  return exact.length === 1 ? exact[0] : null;
+  return resolveFromIndex(parts, machine, idx);
+}
+
+function buildIndex(allTerminals) {
+  const byMachineAddr = new Map();
+  const byRawAddress = new Map();
+  for (const t of allTerminals) {
+    const machine = machineOf(t);
+    const addr = addressPart(t?.address, machine);
+    const k = `${machine}\0${addr}`;
+    let list = byMachineAddr.get(k);
+    if (!list) { list = []; byMachineAddr.set(k, list); }
+    list.push(t);
+
+    const raw = t?.address;
+    if (typeof raw === "string") {
+      let rlist = byRawAddress.get(raw);
+      if (!rlist) { rlist = []; byRawAddress.set(raw, rlist); }
+      rlist.push(t);
+    }
+  }
+
+  const childrenByParent = new Map();
+  for (const other of allTerminals) {
+    const ref = other.labels?.lane_of || other.parent;
+    if (!ref) continue;
+    const parts = referenceParts(ref);
+    if (!parts.address) continue;
+    const machine = parts.machine || machineOf(other);
+    const parentTerm = resolveFromIndex(parts, machine, { byMachineAddr, byRawAddress });
+    if (parentTerm == null) continue;
+    const pk = termIdentity(parentTerm);
+    let list = childrenByParent.get(pk);
+    if (!list) { list = []; childrenByParent.set(pk, list); }
+    list.push(other);
+  }
+  return { byMachineAddr, byRawAddress, childrenByParent };
+}
+
+function getIndex(allTerminals) {
+  if (!Array.isArray(allTerminals) || allTerminals.length === 0) return EMPTY_INDEX;
+  let idx = indexCache.get(allTerminals);
+  if (!idx) {
+    idx = buildIndex(allTerminals);
+    indexCache.set(allTerminals, idx);
+  }
+  return idx;
+}
+
+function resolveTerminalReference(ref, owner, allTerminals) {
+  return resolveRefWithIndex(ref, owner, getIndex(allTerminals));
 }
 
 function sameTerminal(a, b) {
@@ -207,13 +270,9 @@ export function detectTerminalRole(term, allTerminals) {
   const labels = term.labels ?? {};
   const laneOf = labels.lane_of || null;
   const parent = term.parent || null;
-  const coordinatorTerm = resolveTerminalReference(laneOf ?? parent, term, allTerminals);
-  const children = allTerminals.filter((other) => {
-    if (sameTerminal(other, term)) return false;
-    const ref = other.labels?.lane_of || other.parent;
-    const parentTerm = resolveTerminalReference(ref, other, allTerminals);
-    return parentTerm != null && sameTerminal(parentTerm, term);
-  });
+  const idx = getIndex(allTerminals);
+  const coordinatorTerm = resolveRefWithIndex(laneOf ?? parent, term, idx);
+  const children = (idx.childrenByParent.get(termIdentity(term)) ?? []).filter((other) => !sameTerminal(other, term));
   const result = { role: null, coordinator: coordinatorTerm ? qualifiedAddress(coordinatorTerm) : null, childCount: 0, laneName: labels.lane_name ?? null,
     laneState: labels.lane_state ?? null, laneNote: labels.lane_note ?? null };
   if (labels.lane_mode === "unit") result.role = "unit";

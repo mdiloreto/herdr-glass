@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
     rename_window: "10m",
     namers: ["agy", "opencode", "claude"],
     claude_model: "haiku",
-    agy_model: "gemini-3.8-flash-low",
+    agy_model: "gemini-4-hydrogen-low",
     opencode_models: [],
     opencode_free_models_file: ".local/state/hierarchical-implementation/free-models.json",
   },

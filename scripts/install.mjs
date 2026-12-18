@@ -651,6 +651,90 @@ function syncRuntime(req, o, usable) {
   if (apply) atomicWrite(file, want);
 }
 
+// ---- 6b. systemd resume units ---------------------------------------------
+
+const sdQuote = (s) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+
+function syncResumeUnits(o, usable) {
+  if (process.platform !== "linux" || !usable.has("agent-resume")) return;
+  head("Systemd");
+  const unitDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "systemd", "user");
+  const script = path.join(o.appHome, "mods", "agent-resume", "headless", "agent-resume.sh");
+  const hcDir = onPath("hc") ? path.dirname(onPath("hc")) : null;
+  const pathDirs = [...new Set([hcDir, "%h/.local/bin", "/usr/local/bin", "/usr/bin", "/bin"].filter(Boolean))];
+  const units = [
+    {
+      name: "herdr-glass-agent-resume.service",
+      text: [
+        "[Unit]",
+        "Description=Resume Claude sessions in herdr-core terminals that came back as bare shells after a restart",
+        `ConditionPathExists=${sdQuote(script)}`,
+        "",
+        "[Service]",
+        "Type=oneshot",
+        `Environment="PATH=${pathDirs.join(":")}"`,
+        `ExecStart=${sdQuote(script)}`,
+        "NoNewPrivileges=true",
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+        "",
+      ].join("\n"),
+    },
+    {
+      name: "herdr-glass-agent-resume.path",
+      text: [
+        "[Unit]",
+        "Description=Resume Claude sessions after each herdr-core start",
+        "",
+        "[Path]",
+        "PathModified=%h/.local/state/herdr-core/default/core.lock",
+        "Unit=herdr-glass-agent-resume.service",
+        "",
+        "[Install]",
+        "WantedBy=default.target",
+        "",
+      ].join("\n"),
+    },
+  ];
+  const changed = [];
+  for (const u of units) {
+    const file = path.join(unitDir, u.name);
+    const have = readText(file);
+    if (have === u.text) {
+      say("ok", `systemd/user/${u.name}`);
+      continue;
+    }
+    say(have === null ? "install" : "update", `systemd/user/${u.name}`);
+    changed.push({ ...u, file });
+  }
+  if (!apply || !changed.length) return;
+  let wrote = true;
+  for (const u of changed) {
+    try {
+      atomicWrite(u.file, u.text, 0o644);
+    } catch (e) {
+      say("failed", `systemd/user/${u.name}: ${e.message}`);
+      wrote = false;
+    }
+  }
+  if (!wrote) return;
+  const sc = onPath("systemctl");
+  if (!sc) {
+    say("warn", "systemctl not found on PATH: herdr-glass-agent-resume.path not enabled");
+    return;
+  }
+  let ok = true;
+  for (const args of [["--user", "daemon-reload"], ["--user", "enable", "--now", "herdr-glass-agent-resume.path"]]) {
+    const r = spawnSync(sc, args, { encoding: "utf8" });
+    if (r.status !== 0) {
+      say("failed", `systemctl ${args.join(" ")}: ${(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim()}`);
+      ok = false;
+    }
+  }
+  if (ok) say("ok", "herdr-glass-agent-resume.path enabled");
+}
+
 // ---- 7. herdr-app check ----------------------------------------------------
 
 function checkMods(app, o, touched) {
@@ -743,6 +827,7 @@ function run(o, req) {
   if (o.keys) syncKeys(o);
   syncHelpers(req, o, usable);
   syncRuntime(req, o, usable);
+  syncResumeUnits(o, usable);
   checkMods(app, o, touched);
   layoutRefs(o, shipped);
   if (apply && !isDeepStrictEqual(old, manifest)) atomicWrite(manFile, `${JSON.stringify(manifest, null, 2)}\n`);

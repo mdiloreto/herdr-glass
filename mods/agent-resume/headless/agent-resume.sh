@@ -1,0 +1,94 @@
+#!/bin/bash
+# Shipped in the herdr-glass pack at mods/agent-resume/headless/agent-resume.sh
+# and installed with the mod; Linux's herdr-glass-agent-resume.path unit runs it.
+# Resumes Claude sessions in herdr-core terminals that came back from a reboot as a bare shell.
+# herdr-core keeps a terminal across a reboot but restarts it as a fresh shell, and the Claude
+# statusline's claude.* labels survive only when the session died from a signal (see
+# hc-session-end.sh), so a labelled shell is a session to resume. This does what the herdr-glass
+# agent-resume mod does, without needing an app window, so it can run at login.
+# Rules shared with the mod: the id must be a UUID, a session already running in another
+# terminal is never resumed, and the resume line is typed into the terminal's own shell.
+set -euo pipefail
+
+wait_s="${HERDR_RESUME_WAIT_S:-60}"
+gap_s="${HERDR_RESUME_GAP_S:-3}"
+dry_run=0
+for arg in "$@"; do
+  case $arg in
+    --dry-run) dry_run=1 ;;
+    *) printf 'usage: %s [--dry-run]\n' "$0" >&2; exit 2 ;;
+  esac
+done
+
+command -v hc >/dev/null 2>&1 || exit 0
+
+log() { printf '%s\n' "$*"; }
+
+# `hc ls --json` only summarises; the foreground and labels come from `hc get`.
+# Remote machines' terminals ("machine/t7") belong to their own core.
+local_addresses() { hc ls --json | jq -r '.terminals[].address | select(contains("/") | not)'; }
+
+snapshot() {
+  local addr
+  while IFS= read -r addr; do hc get "$addr" --json; done < <(local_addresses) | jq -s '.'
+}
+
+hc server status >/dev/null 2>&1 || hc server start >/dev/null
+
+# Right after the core starts, terminals may not have reported a foreground yet.
+terminals=$(snapshot)
+for ((waited = 0; waited < wait_s; waited++)); do
+  jq -e 'all(.[]; .foreground != null)' <<<"$terminals" >/dev/null && break
+  sleep 1
+  terminals=$(snapshot)
+done
+
+# One tab-separated row per labelled terminal: address, verdict, session, dir.
+# A terminal needs resuming when its foreground is a shell; any other foreground carrying the
+# label, or the id in its argv, means the session is already alive somewhere.
+plan=$(jq -r '
+  def shell: (.foreground.name // "") | IN("zsh", "bash", "sh", "dash", "fish", "nu", "ksh", "tcsh");
+  def session: .labels["claude.session"] // "";
+  ([.[] | select(.foreground != null and (shell | not)) | session, .foreground.argv[]]) as $busy
+  | .[] | select(session != "" and .state == "live")
+  | session as $id
+  | [.address,
+     (if ($id | test("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$") | not) then "skip:invalid session id"
+      elif .foreground == null then "skip:no foreground yet"
+      elif (shell | not) then "skip:\(.foreground.name) is running"
+      elif $busy | index($id) then "skip:session already running elsewhere"
+      else "resume" end),
+     $id,
+     (.labels["claude.dir"] // "" | if test("[[:cntrl:]]") then "" else . end)]
+  | @tsv' <<<"$terminals")
+
+quote() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
+
+declare -A seen=()
+first=1
+while IFS=$'\t' read -r addr verdict session dir; do
+  [[ -n $addr ]] || continue
+  if [[ $verdict == skip:* ]]; then
+    log "skip $addr: ${verdict#skip:}"
+    continue
+  fi
+  if [[ -n ${seen[$session]:-} ]]; then
+    log "skip $addr: session $session already resumed in ${seen[$session]}"
+    continue
+  fi
+  seen[$session]=$addr
+  # The braces stay literal: the terminal's shell expands HERDR_CLAUDE_BIN, not this script.
+  line="\${HERDR_CLAUDE_BIN:-claude} --resume $session"
+  [[ -n $dir && -d $dir ]] && line="cd $(quote "$dir") && $line"
+  if ((dry_run)); then
+    log "would resume $addr: $line"
+    continue
+  fi
+  ((first)) || sleep "$gap_s"
+  first=0
+  if hc send "$addr" "$line" >/dev/null; then
+    log "resumed $addr: $line"
+  else
+    log "failed to resume $addr"
+  fi
+done <<<"$plan"

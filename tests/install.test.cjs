@@ -148,6 +148,15 @@ const stampHelper = (f) => {
   write(path.join(f.app, "mods", "branch-pr", "bin", "herdr-pr"), "#!/bin/sh\n", 0o755);
   write(path.join(f.app, "mods", "branch-pr", "bin", ".herdr-pr.rev"), `${COMMIT}\n`);
 };
+const addAgentResume = (f) => {
+  write(path.join(f.pack, "mods", "agent-resume", "mod.json"), JSON.stringify({ place: "none", title: "Agent resume" }));
+  write(path.join(f.pack, "mods", "agent-resume", "main.js"), "// agent-resume\n");
+  write(
+    path.join(f.pack, "mods", "agent-resume", "headless", "agent-resume.sh"),
+    "#!/bin/bash\n# fixture resume script\nexit 0\n",
+    0o755,
+  );
+};
 
 // ---- overlays --------------------------------------------------------------
 
@@ -217,6 +226,72 @@ test("apply installs everything; a second apply changes nothing", (t) => {
   assert.equal(second.status, 0, second.out);
   assert.deepEqual(dump(f.app), before);
   assert.equal(read(f.log).trim().split("\n").length, 3);
+});
+
+test("agent-resume headless systemd units: check reports, apply installs and enables, repeat is ok", (t) => {
+  if (process.platform !== "linux") return t.skip("systemd user units are Linux only");
+  const f = build(t);
+  addAgentResume(f);
+  const scLog = path.join(f.tmp, "systemctl.log");
+  write(path.join(f.bin, "systemctl"), `#!/bin/sh\necho "$*" >> "${scLog}"\n`, 0o755);
+  const unitDir = path.join(f.tmp, ".config", "systemd", "user");
+  const service = path.join(unitDir, "herdr-glass-agent-resume.service");
+  const pathUnit = path.join(unitDir, "herdr-glass-agent-resume.path");
+  const script = path.join(f.app, "mods", "agent-resume", "headless", "agent-resume.sh");
+
+  const check = run(f, []);
+  assert.equal(check.status, 1);
+  assert.match(check.out, /install\s+systemd\/user\/herdr-glass-agent-resume\.service/);
+  assert.match(check.out, /install\s+systemd\/user\/herdr-glass-agent-resume\.path/);
+  assert.equal(fs.existsSync(unitDir), false);
+  assert.equal(fs.existsSync(scLog), false);
+
+  const applied = run(f, ["--apply"]);
+  assert.match(applied.out, /install\s+systemd\/user\/herdr-glass-agent-resume\.service/);
+  assert.match(applied.out, /install\s+systemd\/user\/herdr-glass-agent-resume\.path/);
+  assert.equal(fs.statSync(service).mode & 0o777, 0o644);
+  assert.equal(fs.statSync(pathUnit).mode & 0o777, 0o644);
+  assert.equal(fs.statSync(script).mode & 0o777, 0o755);
+  const svc = read(service);
+  assert.match(svc, /^\[Unit\]\nDescription=Resume Claude sessions/m);
+  assert.ok(svc.includes(`ConditionPathExists="${script}"`));
+  assert.match(svc, /^Type=oneshot$/m);
+  assert.match(svc, /^Environment="PATH=%h\/\.local\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"$/m);
+  assert.ok(svc.includes(`ExecStart="${script}"`));
+  assert.match(svc, /^NoNewPrivileges=true$/m);
+  const pathText = read(pathUnit);
+  assert.match(pathText, /^PathModified=%h\/\.local\/state\/herdr-core\/default\/core\.lock$/m);
+  assert.match(pathText, /^Unit=herdr-glass-agent-resume\.service$/m);
+  assert.match(pathText, /^WantedBy=default\.target$/m);
+  assert.deepEqual(read(scLog).trim().split("\n"), [
+    "--user daemon-reload",
+    "--user enable --now herdr-glass-agent-resume.path",
+  ]);
+  assert.doesNotMatch(applied.out, /failed\s+systemd\//);
+
+  stampHelper(f);
+  const beforeConfig = dump(path.join(f.tmp, ".config"));
+  const beforeApp = dump(f.app);
+  const second = run(f, ["--apply"]);
+  assert.equal(second.status, 0, second.out);
+  assert.match(second.out, /ok\s+systemd\/user\/herdr-glass-agent-resume\.service/);
+  assert.match(second.out, /ok\s+systemd\/user\/herdr-glass-agent-resume\.path/);
+  assert.doesNotMatch(second.out, /^ +(install|update) /m);
+  assert.deepEqual(dump(path.join(f.tmp, ".config")), beforeConfig);
+  assert.deepEqual(dump(f.app), beforeApp);
+  assert.equal(read(scLog).trim().split("\n").length, 2);
+});
+
+test("agent-resume headless units warn without systemctl and still install files", (t) => {
+  if (process.platform !== "linux") return t.skip("systemd user units are Linux only");
+  const f = build(t);
+  addAgentResume(f);
+  const unitDir = path.join(f.tmp, ".config", "systemd", "user");
+  const r = run(f, ["--apply"]);
+  assert.match(r.out, /warn\s+systemctl not found on PATH/);
+  assert.equal(fs.existsSync(path.join(unitDir, "herdr-glass-agent-resume.service")), true);
+  assert.equal(fs.existsSync(path.join(unitDir, "herdr-glass-agent-resume.path")), true);
+  assert.doesNotMatch(r.out, /failed\s+systemd\//);
 });
 
 test("local edit survives a pack update and is reported", (t) => {

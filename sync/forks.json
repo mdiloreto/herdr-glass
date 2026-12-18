@@ -102,9 +102,9 @@
     {
       "baseCommit": "9e0b6e7126a7db608471acb9497159c7bd2fae53",
       "deferral": {
-        "rationale": "Deferred for v0.1.36, a feature release that only adds the opencode resume plugin to agent-resume; these upstream changes were not reviewed in this release.",
-        "reviewedAt": "2026-12-17",
-        "reviewedCommit": "8a34f309e7383cfa04ffc0b78d8e34d636871688",
+        "rationale": "Deferred for v0.1.38, a release that only changes rail-next agent states; these upstream changes were not reviewed in this release.",
+        "reviewedAt": "2026-12-18",
+        "reviewedCommit": "63ad5eb2540637b51cda8687f48a7098de8db266",
         "reviewer": "mateo-di"
       },
       "id": "ci-dash",

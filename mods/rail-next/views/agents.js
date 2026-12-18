@@ -156,6 +156,23 @@ function icon(p, size, color) {
     : image(p.icon).w(size).h(size).flex_none();
 }
 
+// The corner badge of an agent with a draft waiting.
+function pencilBadge(t, size, radius, glyph, offset) {
+  return div()
+    .absolute()
+    .right(offset)
+    .top(offset)
+    .size(size)
+    .rounded(radius)
+    .bg(t.raised)
+    .border(1)
+    .border_color(t.border)
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(Icon("pencil", glyph).text_color(t.muted));
+}
+
 // What a row calls an agent: its tab's title, or failing that its own.
 function agentLabel(all = panes()) {
   const tabs = spaces().flatMap((s) => s.tabs);
@@ -326,9 +343,7 @@ export class Agents {
   }
 
   rank(a) {
-    return this.draftAddresses.has(a.address)
-      ? RANK.draft
-      : (RANK[this.shownStatus(a)] ?? 0);
+    return this.draftAddresses.has(a.address) ? RANK.draft : (RANK[this.shownStatus(a)] ?? 0);
   }
 
   sortOptions() {
@@ -850,23 +865,7 @@ export class Agents {
                 el.child(Icon("ring-gap", 18).absolute().left(-1.5).top(-1.5).text_color(t.working).spin(1100)),
               ),
           )
-          .when(this.showDrafts && draft, (el) =>
-            el.child(
-              div()
-                .absolute()
-                .right(0)
-                .top(0)
-                .size(10)
-                .rounded(5)
-                .bg(t.raised)
-                .border(1)
-                .border_color(t.border)
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(Icon("pencil", 7).text_color(t.muted)),
-            ),
-          ),
+          .when(this.showDrafts && draft, (el) => el.child(pencilBadge(t, 10, 5, 7, 0))),
       );
   }
 
@@ -935,23 +934,7 @@ export class Agents {
       .when(st === "working", (el) =>
         el.child(Icon("ring-gap", 28).absolute().left(0).top(0).text_color(t.working).spin(1100)),
       )
-      .when(this.showDrafts && draft, (el) =>
-        el.child(
-          div()
-            .absolute()
-            .right(-4)
-            .top(-4)
-            .size(13)
-            .rounded(7)
-            .bg(t.raised)
-            .border(1)
-            .border_color(t.border)
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(Icon("pencil", 8).text_color(t.muted)),
-        ),
-      )
+      .when(this.showDrafts && draft, (el) => el.child(pencilBadge(t, 13, 7, 8, -4)))
       .child(
         div()
           .absolute()

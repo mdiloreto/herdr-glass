@@ -121,7 +121,8 @@ export function hasDraft(app, result) {
   }
   if (screen?.how !== "screen" || screen.complete !== true || typeof screen.text !== "string") return false;
   const rows = screen.text.split(/\r?\n/);
-  if (app === "opencode") return opencodeDraft(rows.slice(0, rows.findLastIndex((line) => line.trim()) + 1).slice(-60));
+  // OpenCode keeps blank rows: they set a sent message apart from the composer.
+  if (app === "opencode") return opencodeDraft(rows.slice(0, rows.findLastIndex((r) => r.trim()) + 1).slice(-60));
   const lines = rows.filter((line) => line.trim()).slice(-45);
   if (app === "claude") return claudeDraft(lines);
   if (app === "codex") return codexDraft(lines);

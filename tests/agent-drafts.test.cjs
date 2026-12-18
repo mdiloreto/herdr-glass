@@ -20,6 +20,7 @@ const namedClaude = (...lines) => screen("────────────�
   "  Opus 5.5 v2.1.308 /tmp/probe $0.00",
   "  ⏵⏵ auto mode on (shift+tab to cycle) · ← 2 agents",
 );
+const ompStatus = " π > ⬢ no-model > 📁 …/probe > ◫ 26K/? ⟲ ▶────";
 const agent = (address, o = {}) => ({ address, pane: address, status: "idle", seq: 1, app: "codex", ...o });
 
 test("recognizes live multiline Codex and Claude Code drafts and skips empty composers", async () => {
@@ -91,7 +92,6 @@ test("recognizes named Claude sessions and OpenCode and oh-my-pi composers", asy
   );
   assert.equal(hasDraft("opencode", ocHomeDraftMultiline), true);
 
-  const ompStatus = " π > ⬢ no-model > 📁 …/probe > ◫ 26K/? ⟲ ▶────";
   const ompEmpty = screen(
     "old output",
     ompStatus,
@@ -136,7 +136,6 @@ test("rejects composer-like transcript text and non-bottom composers", async () 
   );
   assert.equal(hasDraft("opencode", ocPlaceholder), false);
 
-  const ompStatus = " π > ⬢ no-model > 📁 …/probe > ◫ 26K/? ⟲ ▶────";
   assert.equal(hasDraft("omp", screen(
     "old output",
     ompStatus,
@@ -170,7 +169,6 @@ test("an OpenCode composer is only the border column directly above its bar", as
 
 test("real OpenCode home-view captures keep their blank rows and still read as draft or empty", async () => {
   const { hasDraft } = await helpers;
-  const raw = (lines) => ({ code: 0, stdout: JSON.stringify({ complete: true, how: "screen", text: lines.join("\n") }) });
   const empty = [
     "                                                                     ▄",
     "                                    █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█",
@@ -258,9 +256,9 @@ test("real OpenCode home-view captures keep their blank rows and still read as d
     "",
     ""
   ];
-  assert.equal(hasDraft("opencode", raw(empty)), false);
-  assert.equal(hasDraft("opencode", raw(draft)), true);
-  assert.equal(hasDraft("opencode", raw(multiline)), true);
+  assert.equal(hasDraft("opencode", screen(...empty)), false);
+  assert.equal(hasDraft("opencode", screen(...draft)), true);
+  assert.equal(hasDraft("opencode", screen(...multiline)), true);
 });
 
 test("reads only eligible idle agents, clears stale detections, and keeps agent status", async () => {
@@ -327,7 +325,6 @@ test("polls OpenCode and oh-my-pi agents and skips unsupported apps", async () =
   const omp = agent("omp", { app: "omp" });
   const ohmy = agent("ohmy", { app: "oh-my-pi" });
   const gem = agent("gem", { app: "gemini" });
-  const ompStatus = " π > ⬢ no-model > 📁 …/probe > ◫ 26K/? ⟲ ▶────";
   const results = {
     oc: screen(
       "┃  glass draft probes",

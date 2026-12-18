@@ -10,7 +10,7 @@ const agentsSource = readFileSync(agentsPath, "utf8")
   .replace("export function namePrefix", "function namePrefix")
   .replace("export class Agents", "class Agents");
 
-// The stub theme, matching the host theme plus the ansi2 idle green.
+// The stub theme, matching the host theme.
 const THEME = {
   chrome: "#111", border: "#222", foreground: "#eee", muted: "#999", dim: "#666",
   hover: "#333", raised: "#444", selected: "#555", surface: "#000", accent: "#0af",
@@ -109,7 +109,19 @@ function noOpacity(node) {
   return n.opacityVal === undefined && (n.kids ?? []).every(noOpacity);
 }
 
-async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set(), checking = true, layoutOptions = () => ({}), stored = {} }) {
+// Collects rendered icon and svg nodes with their names/paths.
+function collectIconNodes(node, out = []) {
+  if (!node || typeof node !== "object") return out;
+  const n = rawOf(node) ?? node;
+  if (n.iconName || n.svgPath) out.push(n);
+  for (const child of n.kids ?? []) collectIconNodes(child, out);
+  return out;
+}
+
+const hasPencil = (node) =>
+  collectIconNodes(node).some((n) => n.iconName === "pencil" || /pencil\.svg$/.test(n.svgPath ?? ""));
+
+async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalList, spaceList, showDrafts = false, drafts = new Set(), checking = true, layoutOptions = () => ({}), stored = {}, theme = THEME }) {
   let panesCalls = 0;
   let front = agentList[0]?.address ?? null;
   const scrollCalls = [];
@@ -120,7 +132,11 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     fs: { readdir: async () => [] },
     div: () => makeEl("div"),
     image: () => makeEl("image"),
-    svg: () => makeEl("svg"),
+    svg: (path) => {
+      const el = makeEl("svg");
+      rawOf(el).svgPath = path;
+      return el;
+    },
     v_flex: () => makeEl("v_flex"),
     h_flex: () => makeEl("h_flex"),
     agents: () => agentList,
@@ -137,7 +153,7 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     ScrollHandle: { new: () => ({ scroll_to_item: (i) => scrollCalls.push(i) }) },
     spaces: () => spaceList,
     run: () => null,
-    theme: () => ({ ...THEME }),
+    theme: () => ({ ...theme }),
     shared: (k) => sharedState.get(k),
     setShared: (k, v) => { sharedState.set(k, v); return null; },
     setAgentOrder: () => null,
@@ -147,7 +163,11 @@ async function mountAgents({ sidebarWidth = 268, agentList, paneList, terminalLi
     readTextFile: async () => null,
     findNode,
     TEXT: { badge: 10, avatar: 10.5, caption: 11, label: 11.5, small: 12, menu: 12.8, body: 13 },
-    Icon: () => makeEl("icon"),
+    Icon: (name) => {
+      const el = makeEl("icon");
+      rawOf(el).iconName = name;
+      return el;
+    },
     IconButton: () => makeEl("icon-btn"),
     GroupHeader: ({ id }) => makeEl("group").id(id),
     Menu: () => makeEl("menu"),
@@ -302,7 +322,7 @@ test("kept done sub-agent keeps its done status on the rail: ring is theme.done 
     "the t2 tile circle must not be dimmed");
 });
 
-test("paneless done sub-agent keeps the old mapping: its rail ring is the idle green", async () => {
+test("paneless done sub-agent keeps the old mapping: its rail ring is the idle color", async () => {
   const fx = fixtureAgents();
   // t5 is a sub of t1 (terminal only) but not in agents(): done maps to idle.
   const prog = fx.terminalList[0].program;
@@ -312,8 +332,9 @@ test("paneless done sub-agent keeps the old mapping: its rail ring is the idle g
   const row = findNodeById(tree, "rail-sub-t5");
   assert.ok(row, "rail sub row for t5 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.borderColor === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t5 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(borders.some((n) => n.borderColor === THEME.idle),
+    `expected a node with border ${THEME.idle} in the t5 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(borders.every((n) => n.borderColor !== THEME.ansi2), "ansi2 is used nowhere");
 });
 
 test("idle top-level tile and idle sub-agent have the idle ring and no opacity", async () => {
@@ -325,34 +346,231 @@ test("idle top-level tile and idle sub-agent have the idle ring and no opacity",
   const row = findNodeById(tree, "ag-t4");
   assert.ok(row, "rail row for t4 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.borderColor === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t4 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(borders.some((n) => n.borderColor === THEME.idle),
+    `expected a node with border ${THEME.idle} in the t4 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(borders.every((n) => n.borderColor !== THEME.ansi2), "ansi2 is used nowhere");
   assert.ok(noOpacity(row),
     "idle top-level tiles must not be dimmed");
   const subRow = findNodeById(tree, "rail-sub-t3");
   assert.ok(subRow, "rail sub row for t3 exists");
   const subBorders = collectBorderNodes(subRow);
-  assert.ok(subBorders.some((n) => n.borderColor === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t3 row, got ${subBorders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(subBorders.some((n) => n.borderColor === THEME.idle),
+    `expected a node with border ${THEME.idle} in the t3 row, got ${subBorders.map((n) => n.borderColor).join(",")}`);
   assert.ok(noOpacity(subRow),
     "idle sub tiles must not be dimmed");
 });
 
-test("a draft tile rings muted and is not dimmed, and the draft ranks above idle agents in readView().list", async () => {
+test("a draft tile rings muted, carries a pencil badge, and ranks above idle agents", async () => {
   const fx = draftFixture();
-  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: true, drafts: new Set(["d1"]) });
+  for (const sidebarWidth of [47, 268]) {
+    const m = await mountAgents({ sidebarWidth, ...fx, showDrafts: true, drafts: new Set(["d1"]) });
+    const tree = m.view.render();
+    const row = findNodeById(tree, "ag-d1");
+    assert.ok(row, `row for d1 exists at width ${sidebarWidth}`);
+    const borders = collectBorderNodes(row);
+    assert.ok(borders.some((n) => n.borderColor === THEME.muted),
+      `expected a node with border ${THEME.muted} at width ${sidebarWidth}, got ${borders.map((n) => n.borderColor).join(",")}`);
+    assert.ok(noOpacity(row),
+      "a draft tile must not be dimmed");
+    const pencil = collectIconNodes(row).find((n) => n.iconName === "pencil");
+    assert.ok(pencil, `draft tile at width ${sidebarWidth} has a pencil badge`);
+    assert.equal(pencil.textColor, THEME.muted);
+    if (sidebarWidth === 47) {
+      const view = m.view.readView();
+      // Spread copies the vm context's array into this realm, so deepEqual compares contents only.
+      assert.deepEqual([...view.list.map((a) => a.address)], ["d1", "d2"],
+        "the draft must rank above the plain idle agent");
+    }
+  }
+});
+
+test("a draft sub-agent row uses the pencil as its status mark", async () => {
+  const fx = fixtureAgents();
+  // t3 is an idle kept sub of t1 with an unsent draft.
+  const m = await mountAgents({ sidebarWidth: 268, ...fx, showDrafts: true, drafts: new Set(["t3"]) });
   const tree = m.view.render();
-  const row = findNodeById(tree, "ag-d1");
-  assert.ok(row, "rail row for d1 exists");
+  const subRow = findNodeById(tree, "sub-t3");
+  assert.ok(subRow, "sub row for t3 exists");
+  const pencil = collectIconNodes(subRow).find((n) => n.iconName === "pencil");
+  assert.ok(pencil, "draft sub-agent row shows the pencil mark");
+  assert.equal(pencil.textColor, THEME.muted);
+});
+
+test("a focused done agent stays Done while focused and shows idle after focus leaves", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("t4");
+  let tree = m.view.render();
+  assert.equal(m.view.listed.get("t4"), "done");
+  fx.agentList[3].status = "idle";
+  fx.terminalList[3].status = "idle";
+  tree = m.view.render();
+  let view = m.view.readView();
+  let group = view.groups.find((g) => g.members.includes(fx.agentList[3]));
+  assert.equal(group.label, "Done", "focused agent stays in Done");
+  let row = findNodeById(tree, "ag-t4");
+  assert.ok(collectBorderNodes(row).some((n) => n.borderColor === THEME.done),
+    "focused agent keeps the done ring");
+  m.setFront("pane-x");
+  tree = m.view.render();
+  view = m.view.readView();
+  group = view.groups.find((g) => g.members.includes(fx.agentList[3]));
+  assert.equal(group.label, "Idle", "leaving applies the live idle status");
+  row = findNodeById(tree, "ag-t4");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.borderColor === THEME.muted),
-    `expected a node with border ${THEME.muted} in the d1 row, got ${borders.map((n) => n.borderColor).join(",")}`);
-  assert.ok(noOpacity(row),
-    "a draft tile must not be dimmed");
+  assert.ok(borders.some((n) => n.borderColor === THEME.idle), "idle ring after leaving");
+  assert.ok(borders.every((n) => n.borderColor !== THEME.done), "no stale done ring after leaving");
+});
+
+test("a done agent that turns idle in the render focus arrives still shows Done", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("pane-x");
+  m.view.render();
+  m.setFront("t4");
+  fx.agentList[3].status = "idle";
+  fx.terminalList[3].status = "idle";
+  const tree = m.view.render();
+  const group = m.view.readView().groups.find((g) => g.members.includes(fx.agentList[3]));
+  assert.equal(group.label, "Done", "the status shown before focus arrived is the one kept");
+  assert.ok(collectBorderNodes(findNodeById(tree, "ag-t4")).some((n) => n.borderColor === THEME.done));
+});
+
+test("moving focus from one agent to another releases the first and freezes the second at its listed status", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("t3");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "done");
+  fx.agentList[2].status = "working";
+  fx.agentList[3].status = "idle";
+  fx.terminalList[3].status = "idle";
+  m.setFront("t4");
+  m.view.render();
+  assert.equal(m.view.listed.get("t3"), "working", "the agent focus left shows its live status at once");
+  assert.equal(m.view.listed.get("t4"), "done", "the agent focus arrived at keeps what the list showed");
+});
+
+test("an agent that leaves the list and returns focused is frozen from the status it shows on return", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("t4");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "done");
+  const [gone] = fx.agentList.splice(3, 1);
+  m.view.render();
+  assert.equal(m.view.listed.has("t4"), false);
+  gone.status = "idle";
+  fx.agentList.push(gone);
+  m.setFront("t4");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "idle", "no stale done from before it left");
+  gone.status = "working";
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "idle", "frozen from the status shown on return");
+  m.setFront("pane-x");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "working");
+});
+
+test("a pinned focused agent freezes like any other", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.view.setPins(["t4"]);
+  m.setFront("t4");
+  m.view.render();
+  fx.agentList[3].status = "idle";
+  fx.terminalList[3].status = "idle";
+  const tree = m.view.render();
   const view = m.view.readView();
-  // Spread copies the vm context's array into this realm, so deepEqual compares contents only.
-  assert.deepEqual([...view.list.map((a) => a.address)], ["d1", "d2"],
-    "the draft must rank above the plain idle agent");
+  assert.equal(m.view.listed.get("t4"), "done");
+  assert.ok(view.groups.find((g) => g.id === "pinned").members.includes(fx.agentList[3]));
+  assert.ok(collectBorderNodes(findNodeById(tree, "ag-t4")).some((n) => n.borderColor === THEME.done));
+  m.setFront("pane-x");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "idle");
+});
+
+test("a focused blocked agent keeps Needs you, and a kept sub-agent shows frozen under its parent", async () => {
+  const fx = fixtureAgents();
+  fx.agentList[3].status = "blocked";
+  fx.agentList[1].status = "blocked";
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("t4");
+  m.view.render();
+  fx.agentList[3].status = "working";
+  fx.agentList[1].status = "working";
+  m.view.render();
+  let view = m.view.readView();
+  assert.equal(m.view.listed.get("t4"), "blocked");
+  assert.equal(m.view.listed.get("t2"), "working", "unfocused kept sub uses live status");
+  let group = view.groups.find((g) => g.members.includes(fx.agentList[3]));
+  assert.equal(group.label, "Needs you", "focused blocked agent stays Needs you");
+  const headingTexts = collectTexts(m.view.heading(view.sort, THEME));
+  assert.ok(headingTexts.includes("1 needs you"), `focused blocked agent counts as needing you: ${headingTexts.join("|")}`);
+
+  fx.agentList[1].status = "blocked";
+  const expanded = await mountAgents({ sidebarWidth: 268, ...fx });
+  expanded.setFront("t2");
+  expanded.view.render();
+  fx.agentList[1].status = "working";
+  expanded.view.render();
+  assert.equal(expanded.view.listed.get("t2"), "blocked",
+    "focused kept sub-agent keeps its frozen status under its parent");
+  expanded.setFront("pane-x");
+  const tree = expanded.view.render();
+  assert.equal(expanded.view.listed.get("t2"), "working",
+    "leaving releases the kept sub-agent to its live status");
+  const subRow = findNodeById(tree, "sub-t2");
+  assert.ok(collectIconNodes(subRow).some((n) => n.iconName === "spinner"),
+    "working sub-agent shows its spinner after focus leaves");
+});
+
+test("an idle agent that gains a draft while focused waits until focus leaves", async () => {
+  const fx = draftFixture();
+  const drafts = new Set();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: true, drafts });
+  m.setFront("d1");
+  m.view.render();
+  const before = [...m.view.readView().list.map((a) => a.address)];
+  drafts.add("d1");
+  let tree = m.view.render();
+  let row = findNodeById(tree, "ag-d1");
+  let borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.borderColor === THEME.idle), "focused agent keeps the idle ring");
+  assert.ok(borders.every((n) => n.borderColor !== THEME.muted), "no draft ring while focused");
+  assert.ok(!hasPencil(row), "no pencil badge while focused");
+  assert.deepEqual([...m.view.readView().list.map((a) => a.address)], before,
+    "the draft does not move the focused agent to Drafts yet");
+
+  m.setFront("pane-x");
+  tree = m.view.render();
+  row = findNodeById(tree, "ag-d1");
+  borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.borderColor === THEME.muted), "draft ring after leaving");
+  assert.ok(hasPencil(row), "pencil badge after leaving");
+  assert.deepEqual([...m.view.readView().list.map((a) => a.address)], ["d1", "d2"],
+    "the draft ranks ahead of idle after leaving");
+});
+
+test("a focused draft keeps its draft flag when the text clears", async () => {
+  const fx = draftFixture();
+  const drafts = new Set(["d1"]);
+  const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: true, drafts });
+  m.setFront("d1");
+  m.view.render();
+  drafts.delete("d1");
+  let tree = m.view.render();
+  let row = findNodeById(tree, "ag-d1");
+  assert.ok(collectBorderNodes(row).some((n) => n.borderColor === THEME.muted),
+    "draft ring stays while focused");
+  assert.ok(hasPencil(row), "pencil badge stays while focused");
+  m.setFront("pane-x");
+  tree = m.view.render();
+  row = findNodeById(tree, "ag-d1");
+  assert.ok(collectBorderNodes(row).some((n) => n.borderColor === THEME.idle),
+    "idle ring after leaving");
+  assert.ok(!hasPencil(row), "pencil badge clears after leaving");
 });
 
 test("a sub-agent's done does not raise its parent's rank: the parent stays in the Idle group", async () => {
@@ -374,7 +592,7 @@ test("a sub-agent's done does not raise its parent's rank: the parent stays in t
     `expected a node with border ${THEME.done} in the t2 row, got ${borders.map((n) => n.borderColor).join(",")}`);
 });
 
-test("the idle status ring in the expanded list uses the idle green", async () => {
+test("the idle status ring in the expanded list uses the idle color", async () => {
   const fx = fixtureAgents();
   const m = await mountAgents({ sidebarWidth: 268, ...fx });
   const tree = m.view.render();
@@ -382,11 +600,26 @@ test("the idle status ring in the expanded list uses the idle green", async () =
   const subRow = findNodeById(tree, "sub-t3");
   assert.ok(subRow, "sub row for t3 exists");
   const subBorders = collectBorderNodes(subRow);
-  assert.ok(subBorders.some((n) => n.borderColor === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the t3 sub row, got ${subBorders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(subBorders.some((n) => n.borderColor === THEME.idle),
+    `expected a node with border ${THEME.idle} in the t3 sub row, got ${subBorders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(subBorders.every((n) => n.borderColor !== THEME.ansi2), "ansi2 is used nowhere");
 });
 
-test("a folded parent whose only sub-agents are idle has the fold button in the idle green", async () => {
+test("an idle ring falls back to dim when the theme has no idle color", async () => {
+  const fx = fixtureAgents();
+  fx.agentList[3].status = "idle";
+  const dimTheme = { ...THEME };
+  delete dimTheme.idle;
+  const m = await mountAgents({ sidebarWidth: 47, ...fx, theme: dimTheme });
+  const tree = m.view.render();
+  const row = findNodeById(tree, "ag-t4");
+  assert.ok(row, "rail row for t4 exists");
+  const borders = collectBorderNodes(row);
+  assert.ok(borders.some((n) => n.borderColor === THEME.dim),
+    `expected a node with border ${THEME.dim} in the t4 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+});
+
+test("a folded parent whose only sub-agents are idle has the fold button in the idle color", async () => {
   const fx = fixtureAgents();
   // t2 also idle: the parent's only sub-agents are idle.
   fx.agentList[1].status = "idle";
@@ -395,10 +628,10 @@ test("a folded parent whose only sub-agents are idle has the fold button in the 
   const tree = m.view.render();
   const foldNode = findNodeById(tree, "fold-t1");
   assert.ok(foldNode, "fold button node exists");
-  assert.equal(foldNode.textColor, THEME.ansi2);
+  assert.equal(foldNode.textColor, THEME.idle);
 });
 
-test("with showDrafts off a draft tile keeps the idle green ring and no draft rank", async () => {
+test("with showDrafts off a draft tile keeps the idle ring, no pencil and no draft rank", async () => {
   const fx = draftFixture();
   // checking off runs init()'s real guard: with showDrafts off it must start no draft monitor.
   const m = await mountAgents({ sidebarWidth: 47, ...fx, showDrafts: false, checking: false });
@@ -407,11 +640,16 @@ test("with showDrafts off a draft tile keeps the idle green ring and no draft ra
   const row = findNodeById(tree, "ag-d1");
   assert.ok(row, "rail row for d1 exists");
   const borders = collectBorderNodes(row);
-  assert.ok(borders.some((n) => n.borderColor === THEME.ansi2),
-    `expected a node with border ${THEME.ansi2} in the d1 row, got ${borders.map((n) => n.borderColor).join(",")}`);
+  assert.ok(borders.some((n) => n.borderColor === THEME.idle),
+    `expected a node with border ${THEME.idle} in the d1 row, got ${borders.map((n) => n.borderColor).join(",")}`);
   assert.ok(borders.every((n) => n.borderColor !== THEME.muted), "no muted draft ring");
+  assert.ok(!hasPencil(row), "no pencil badge with showDrafts off");
   // Plain idle agents tie on rank; the priority sort puts d2 first (d1 is not promoted).
   assert.deepEqual([...m.view.readView().list.map((a) => a.address)], ["d2", "d1"]);
+});
+
+test("agents.js never uses ansi2", async () => {
+  assert.ok(!agentsSource.includes("ansi2"));
 });
 
 test("helpers option folds by default and explicit choices persist in localStorage", async () => {
@@ -482,6 +720,7 @@ test("Agents heading shows the total count and needs-you count", async () => {
   assert.ok(texts.includes("Agents"));
   assert.ok(texts.includes("4"), "heading shows total agent count");
   assert.ok(!texts.some((text) => String(text).includes("you")));
+  m.setFront("pane-x");
 
   fx.agentList[0].status = "blocked";
   texts = collectTexts(m.view.render());

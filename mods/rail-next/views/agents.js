@@ -1,6 +1,6 @@
 // Adapted from Herdr's shipped agents mod, with grouping by main space and by
 // name prefix. Agents in grouped or priority views; parents take their most urgent sub-agent's place.
-// A viewed done agent stays in Done until left.
+// A focused agent keeps the status, rank, section and draft flag it had until focus leaves it.
 
 import * as fs from "fs/promises";
 import { div, image, svg } from "gpui-kit";
@@ -156,6 +156,23 @@ function icon(p, size, color) {
     : image(p.icon).w(size).h(size).flex_none();
 }
 
+// The corner badge of an agent with a draft waiting.
+function pencilBadge(t, size, radius, glyph, offset) {
+  return div()
+    .absolute()
+    .right(offset)
+    .top(offset)
+    .size(size)
+    .rounded(radius)
+    .bg(t.raised)
+    .border(1)
+    .border_color(t.border)
+    .flex()
+    .items_center()
+    .justify_center()
+    .child(Icon("pencil", glyph).text_color(t.muted));
+}
+
 // What a row calls an agent: its tab's title, or failing that its own.
 function agentLabel(all = panes()) {
   const tabs = spaces().flatMap((s) => s.tabs);
@@ -187,7 +204,7 @@ function agentDetails(list, label) {
 }
 
 // Same group next to each other, so the list reads, and next-agent keys move, in order.
-function gatherGroups(list, groupOf, sortId, drafts) {
+function gatherGroups(list, groupOf, sortId, drafts, statusOf) {
   const gathered = new Map();
   for (const a of list) {
     const { id } = groupOf(a);
@@ -196,7 +213,7 @@ function gatherGroups(list, groupOf, sortId, drafts) {
   const ids = [...gathered.keys()];
   if (sortId === "prefix")
     ids.sort((x, y) => (x === "prefix-none") - (y === "prefix-none") || x.localeCompare(y));
-  return ids.flatMap((id) => promoteDrafts(gathered.get(id), drafts));
+  return ids.flatMap((id) => promoteDrafts(gathered.get(id), drafts, statusOf));
 }
 
 export class Agents {
@@ -211,6 +228,7 @@ export class Agents {
     this.seenShown = undefined;
     this.seenCollapsed = undefined;
     this.unfoldFor = null;
+    this.frozen = null;
     // Each agent's last state and when it changed (ms), kept across restarts.
     this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}");
     this.pins = JSON.parse(localStorage.getItem("pins") ?? "[]");
@@ -296,21 +314,36 @@ export class Agents {
     return this.changed[a.address]?.at ?? 0;
   }
 
-  // Looking at a done agent makes it idle; it stays with Done until you leave
-  // it rather than drop away under you. Any other change moves it at once.
-  hold(list) {
+  // While an agent is focused, its status and draft flag stay as they were when
+  // focus arrived; moving focus anywhere else releases them to their live values.
+  // The "need you" count, sections and group headers use the shown status on purpose,
+  // so a focused agent that turns blocked is counted once focus leaves.
+  freeze(list, liveDrafts) {
     const cur = list.find((a) => a.focused);
-    const same = cur && cur.address === this.held?.address;
-    // Arriving, or any change but done turning idle, sets what it was.
-    if (!same || cur.status !== "idle")
-      this.held = cur ? { address: cur.address, rank: RANK[cur.status] ?? 0 } : null;
+    if (!cur) {
+      this.frozen = null;
+      return;
+    }
+    if (this.frozen?.address === cur.address) return;
+    // Freeze what the list showed before focus arrived: looking can turn done into
+    // idle before this render sees the focus.
+    this.frozen = {
+      address: cur.address,
+      status: this.listed?.get(cur.address) ?? cur.status,
+      draft: this.draftAddresses?.has(cur.address) ?? liveDrafts.has(cur.address),
+    };
+  }
+
+  shownStatus(a) {
+    return this.frozen?.address === a.address ? this.frozen.status : a.status;
+  }
+
+  shownDraft(a, liveDrafts) {
+    return this.frozen?.address === a.address ? this.frozen.draft : liveDrafts.has(a.address);
   }
 
   rank(a) {
-    const sawDone =
-      a.address === this.held?.address && this.held.rank === RANK.done && a.status === "idle";
-    if (sawDone) return RANK.done;
-    return this.draftAddresses.has(a.address) ? RANK.draft : (RANK[a.status] ?? 0);
+    return this.draftAddresses.has(a.address) ? RANK.draft : (RANK[this.shownStatus(a)] ?? 0);
   }
 
   sortOptions() {
@@ -418,10 +451,11 @@ export class Agents {
 
   // compact: a ! for blocked where a header already says "Needs you".
   status(t, a, compact = false) {
-    const color = t[a.status] ?? t.dim;
-    if (a.status === "working")
+    const st = a.address !== undefined ? this.shownStatus(a) : a.status;
+    const color = t[st] ?? t.dim;
+    if (st === "working")
       return Icon("spinner").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    if (a.status === "blocked" && compact)
+    if (st === "blocked" && compact)
       return div()
         .size(14)
         .flex_none()
@@ -434,7 +468,7 @@ export class Agents {
         .items_center()
         .justify_center()
         .child("!");
-    if (a.status === "blocked")
+    if (st === "blocked")
       return div()
         .flex_none()
         .px(6)
@@ -447,21 +481,24 @@ export class Agents {
         .flex()
         .items_center()
         .child("Needs you");
-    // Idle: a ring; done: a dot.
-    if (a.status === "idle")
+    // Idle: a ring, or a pencil while a draft waits; done: a dot.
+    if (st === "idle") {
+      if (this.showDrafts && this.draftAddresses.has(a.address))
+        return Icon("pencil", 12).size(12).mx(1).flex_none().text_color(t.muted);
       return div()
         .size(7)
         .mx(3)
         .flex_none()
         .rounded(4)
         .border(1.5)
-        .border_color(idleRingColor(t, this.showDrafts, this.draftAddresses.has(a.address)));
+        .border_color(idleColor(t));
+    }
     return div()
       .size(7)
       .mx(3)
       .flex_none()
       .rounded(4)
-      .bg(a.status === "done" ? color : t.dim + "00");
+      .bg(st === "done" ? color : t.dim + "00");
   }
 
   render() {
@@ -526,10 +563,13 @@ export class Agents {
     const all = terminals();
     const now = Date.now();
     const unordered = agents();
-    this.draftAddresses = new Set(unordered.filter((a) => this.drafts?.has(a)).map((a) => a.address));
-    this.listed = new Map(unordered.map((a) => [a.address, a.status]));
+    const liveDrafts = new Set(unordered.filter((a) => this.drafts?.has(a)).map((a) => a.address));
+    this.freeze(unordered, liveDrafts);
+    this.draftAddresses = new Set(
+      unordered.filter((a) => this.shownDraft(a, liveDrafts)).map((a) => a.address),
+    );
+    this.listed = new Map(unordered.map((a) => [a.address, this.shownStatus(a)]));
     this.track(unordered, now);
-    this.hold(unordered);
     this.prunePins(all);
     // A kept sub-agent is in agents() too: under its parent's tree it gets no row of its own, unless pinned.
     const nested = new Set(unordered.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
@@ -545,7 +585,9 @@ export class Agents {
     const paneBranches = new Map(allPanes.map((p) => [p.pane, p.branch]));
     const label = agentLabel(allPanes);
     const groupOf = grouping(sort.id, label);
-    const rest = groupOf ? gatherGroups(unpinned, groupOf, sort.id, this.draftAddresses) : unpinned;
+    const rest = groupOf
+      ? gatherGroups(unpinned, groupOf, sort.id, this.draftAddresses, (a) => this.shownStatus(a))
+      : unpinned;
     const list = [...pinned, ...rest];
     return {
       sort,
@@ -624,7 +666,7 @@ export class Agents {
 
   heading(sort, t) {
     const list = agents();
-    const needs = list.filter((a) => a.status === "blocked").length;
+    const needs = list.filter((a) => this.shownStatus(a) === "blocked").length;
     const title = h_flex()
       .gap(6)
       .items_center()
@@ -730,7 +772,10 @@ export class Agents {
   groupHeader(group, index, view, t) {
     const folded = this.folded.has(group.id);
     const top = group.members.reduce(
-      (most, a) => ((RANK[a.status] ?? 0) > (RANK[most] ?? 0) ? a.status : most),
+      (most, a) => {
+        const st = this.shownStatus(a);
+        return (RANK[st] ?? 0) > (RANK[most] ?? 0) ? st : most;
+      },
       null,
     );
     const showTop = folded && !view.byPriority && top && top !== "idle";
@@ -819,7 +864,8 @@ export class Agents {
               .when(st === "working", (el) =>
                 el.child(Icon("ring-gap", 18).absolute().left(-1.5).top(-1.5).text_color(t.working).spin(1100)),
               ),
-          ),
+          )
+          .when(this.showDrafts && draft, (el) => el.child(pencilBadge(t, 10, 5, 7, 0))),
       );
   }
 
@@ -853,16 +899,18 @@ export class Agents {
   // The agent's icon on a round tile whose ring is its status, and its number
   // as a badge on the tile's corner.
   tile(a, i, t) {
-    const ring = a.status === "idle"
-      ? idleRingColor(t, this.showDrafts, this.draftAddresses.has(a.address))
-      : ({ working: t.working + "40", blocked: t.blocked, done: t.done }[a.status] ?? t.border);
+    const st = this.shownStatus(a);
+    const draft = this.draftAddresses.has(a.address);
+    const ring = st === "idle"
+      ? idleRingColor(t, this.showDrafts, draft)
+      : ({ working: t.working + "40", blocked: t.blocked, done: t.done }[st] ?? t.border);
     const p = a.program;
     const mark = icon(p, 14, p?.color ?? t.foreground);
     return div()
       .relative()
       .size(28)
       .flex_none()
-      .when(a.status === "blocked", (el) =>
+      .when(st === "blocked", (el) =>
         el.child(div().absolute().left(-3).top(-3).size(34).rounded_full().bg(t.blocked + "26")),
       )
       .child(
@@ -883,9 +931,10 @@ export class Agents {
                 .child((p?.name ?? "?").slice(0, 1).toUpperCase()),
           ),
       )
-      .when(a.status === "working", (el) =>
+      .when(st === "working", (el) =>
         el.child(Icon("ring-gap", 28).absolute().left(0).top(0).text_color(t.working).spin(1100)),
       )
+      .when(this.showDrafts && draft, (el) => el.child(pencilBadge(t, 13, 7, 8, -4)))
       .child(
         div()
           .absolute()
@@ -922,7 +971,7 @@ export class Agents {
     const telling =
       own && own !== a.program?.name && !/^[~/]|^[A-Za-z]:\\/.test(bare) && !own.includes("@");
     const task = view.details.get(a.address) ?? (telling ? own : a.program?.name || view.label(a));
-    const idle = a.status === "idle" && !a.focused;
+    const idle = this.shownStatus(a) === "idle" && !a.focused;
     return h_flex()
       .id(`ag-${a.address}`)
       .px(8)

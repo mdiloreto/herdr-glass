@@ -98,6 +98,7 @@
         "hint": "Ships with Herdr App as herdr-core; reinstall or update Herdr App if hc is not on PATH."
       },
       "mods": [
+        "agent-resume",
         "usage-limits-fleet-canary",
         "over9k-prompts"
       ],
@@ -113,6 +114,22 @@
       ],
       "required": false,
       "why": "GitHub actions in the tui-prefix overlay (Herdr TUI with the herdr-github plugin)."
+    },
+    "jq": {
+      "install": {
+        "apt": "jq",
+        "dnf": "jq",
+        "hint": "https://jqlang.org/download/",
+        "pacman": "jq"
+      },
+      "mods": [
+        "agent-resume"
+      ],
+      "os": [
+        "linux"
+      ],
+      "required": false,
+      "why": "Headless Claude session resume reads hc JSON with jq on Linux."
     },
     "lsof": {
       "install": {

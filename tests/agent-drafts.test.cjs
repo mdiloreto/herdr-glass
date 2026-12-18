@@ -156,6 +156,113 @@ test("rejects composer-like transcript text and non-bottom composers", async () 
   )), false);
 });
 
+test("an OpenCode composer is only the border column directly above its bar", async () => {
+  const { hasDraft } = await helpers;
+  const bar = "╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀";
+  const footer = "tab agents   ctrl+p commands";
+  const sent = ["┃  earlier user prompt", "┃  Build · Gemini 4 Neon Vertex", ""];
+  assert.equal(hasDraft("opencode", screen(...sent, "┃", "┃  Build · Gemini 4 Neon Vertex", bar, footer)), false);
+  assert.equal(hasDraft("opencode", screen(...sent, "┃  glass draft probes", "┃  Build · Gemini 4 Neon Vertex", bar, footer)), true);
+  assert.equal(hasDraft("opencode", screen("┃  earlier user prompt", "", "┃  Build · Gemini 4 Neon Vertex", bar, footer)), false);
+  assert.equal(hasDraft("opencode", screen("  ┃  other column", "┃  Build · Gemini 4 Neon Vertex", bar, footer)), false);
+  assert.equal(hasDraft("opencode", screen("  ┃  glass draft", "  ┃  Build · Gemini 4 Neon Vertex", "  " + bar, footer, "", "")), true);
+});
+
+test("real OpenCode home-view captures keep their blank rows and still read as draft or empty", async () => {
+  const { hasDraft } = await helpers;
+  const raw = (lines) => ({ code: 0, stdout: JSON.stringify({ complete: true, how: "screen", text: lines.join("\n") }) });
+  const empty = [
+    "                                                                     ▄",
+    "                                    █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█",
+    "                                    █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀",
+    "                                    ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
+    "",
+    "",
+    "                  ┃",
+    "                  ┃  Ask anything… \"Fix a TODO in the codebase\"",
+    "                  ┃",
+    "                  ┃  Build · Gemini 4 Neon Vertex",
+    "                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+    "                  ~/probe  shift+tab agents  ctrl+p commands",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "  ⊙ 4 MCP /mcps                                                                                        2.6.4",
+    "",
+    ""
+  ];
+  const draft = [
+    "                                                                     ▄",
+    "                                    █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█",
+    "                                    █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀",
+    "                                    ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
+    "",
+    "",
+    "                  ┃",
+    "                  ┃  glass draft probe",
+    "                  ┃",
+    "                  ┃  Build · Gemini 4 Neon Vertex",
+    "                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+    "                  ~/probe  shift+tab agents  ctrl+p commands",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "  ⊙ 4 MCP /mcps                                                                                        2.6.4",
+    "",
+    ""
+  ];
+  const multiline = [
+    "                                                                     ▄",
+    "                                    █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█",
+    "                                    █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀",
+    "                                    ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀",
+    "",
+    "",
+    "                  ┃",
+    "                  ┃  glass draft probe",
+    "                  ┃  second line",
+    "                  ┃",
+    "                  ┃  Build · Gemini 4 Neon Vertex",
+    "                  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
+    "                  ~/probe  shift+tab agents  ctrl+p commands",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "  ⊙ 4 MCP /mcps                                                                                        2.6.4",
+    "",
+    ""
+  ];
+  assert.equal(hasDraft("opencode", raw(empty)), false);
+  assert.equal(hasDraft("opencode", raw(draft)), true);
+  assert.equal(hasDraft("opencode", raw(multiline)), true);
+});
+
 test("reads only eligible idle agents, clears stale detections, and keeps agent status", async () => {
   const { createDraftMonitor } = await helpers;
   const idle = agent("idle");

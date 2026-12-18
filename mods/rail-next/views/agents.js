@@ -299,6 +299,8 @@ export class Agents {
 
   // While an agent is focused, its status and draft flag stay as they were when
   // focus arrived; moving focus anywhere else releases them to their live values.
+  // The "need you" count, sections and group headers use the shown status on purpose,
+  // so a focused agent that turns blocked is counted once focus leaves.
   freeze(list, liveDrafts) {
     const cur = list.find((a) => a.focused);
     if (!cur) {

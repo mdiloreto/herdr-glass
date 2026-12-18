@@ -436,6 +436,61 @@ test("a done agent that turns idle in the render focus arrives still shows Done"
   assert.ok(collectBorderNodes(findNodeById(tree, "ag-t4")).some((n) => n.borderColor === THEME.done));
 });
 
+test("moving focus from one agent to another releases the first and freezes the second at its listed status", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("t3");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "done");
+  fx.agentList[2].status = "working";
+  fx.agentList[3].status = "idle";
+  fx.terminalList[3].status = "idle";
+  m.setFront("t4");
+  m.view.render();
+  assert.equal(m.view.listed.get("t3"), "working", "the agent focus left shows its live status at once");
+  assert.equal(m.view.listed.get("t4"), "done", "the agent focus arrived at keeps what the list showed");
+});
+
+test("an agent that leaves the list and returns focused is frozen from the status it shows on return", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.setFront("t4");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "done");
+  const [gone] = fx.agentList.splice(3, 1);
+  m.view.render();
+  assert.equal(m.view.listed.has("t4"), false);
+  gone.status = "idle";
+  fx.agentList.push(gone);
+  m.setFront("t4");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "idle", "no stale done from before it left");
+  gone.status = "working";
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "idle", "frozen from the status shown on return");
+  m.setFront("pane-x");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "working");
+});
+
+test("a pinned focused agent freezes like any other", async () => {
+  const fx = fixtureAgents();
+  const m = await mountAgents({ sidebarWidth: 47, ...fx });
+  m.view.setPins(["t4"]);
+  m.setFront("t4");
+  m.view.render();
+  fx.agentList[3].status = "idle";
+  fx.terminalList[3].status = "idle";
+  const tree = m.view.render();
+  const view = m.view.readView();
+  assert.equal(m.view.listed.get("t4"), "done");
+  assert.ok(view.groups.find((g) => g.id === "pinned").members.includes(fx.agentList[3]));
+  assert.ok(collectBorderNodes(findNodeById(tree, "ag-t4")).some((n) => n.borderColor === THEME.done));
+  m.setFront("pane-x");
+  m.view.render();
+  assert.equal(m.view.listed.get("t4"), "idle");
+});
+
 test("a focused blocked agent keeps Needs you, and a kept sub-agent shows frozen under its parent", async () => {
   const fx = fixtureAgents();
   fx.agentList[3].status = "blocked";

@@ -84,10 +84,15 @@ function codexDraft(lines) {
 
 function opencodeDraft(lines) {
   const bar = lines.findLastIndex((line) => /^\s*╹▀{2,}/.test(line));
-  if (bar < 0 || bar < lines.length - 3) return false;
-  if (!lines.slice(bar + 1).some((line) => /ctrl\+p\s+commands/i.test(line))) return false;
+  if (bar < 0) return false;
+  // Blank rows below the bar (the home view pads to the screen bottom) do not count.
+  const below = lines.slice(bar + 1).filter((line) => line.trim());
+  if (below.length > 3 || !below.some((line) => /ctrl\+p\s+commands/i.test(line))) return false;
+  // Only `┃` lines in the bar's own column belong to the composer; a sent message above it
+  // is drawn with the same border but is set apart by a blank line or another column.
+  const column = lines[bar].indexOf("╹");
   let start = bar - 1;
-  while (start >= 0 && /^\s*┃/.test(lines[start])) start -= 1;
+  while (start >= 0 && /^\s*┃/.test(lines[start]) && lines[start].indexOf("┃") === column) start -= 1;
   const block = lines.slice(start + 1, bar);
   if (block.length < 1 || !OPENCODE_MODEL_LINE.test(block.at(-1))) return false;
   return block
@@ -115,10 +120,11 @@ export function hasDraft(app, result) {
     return false;
   }
   if (screen?.how !== "screen" || screen.complete !== true || typeof screen.text !== "string") return false;
-  const lines = screen.text.split(/\r?\n/).filter((line) => line.trim()).slice(-45);
+  const rows = screen.text.split(/\r?\n/);
+  if (app === "opencode") return opencodeDraft(rows.slice(0, rows.findLastIndex((line) => line.trim()) + 1).slice(-60));
+  const lines = rows.filter((line) => line.trim()).slice(-45);
   if (app === "claude") return claudeDraft(lines);
   if (app === "codex") return codexDraft(lines);
-  if (app === "opencode") return opencodeDraft(lines);
   if (app === "omp") return ompDraft(lines);
   return false;
 }

@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Prompt improver",
+  "overlay": { "kind": "popup", "at": "top", "offset": 60, "width": 0.7, "height": 0.7 },
+  "settings": {
+    "model": "google-vertex/gemini-4-neon",
+    "opencode": "opencode",
+    "timeout_ms": 45000,
+    "max_draft_chars": 8000,
+    "agents_md_chars": 4000,
+    "vertex_project": "",
+    "vertex_location": ""
+  }
+}

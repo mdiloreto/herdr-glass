@@ -102,10 +102,10 @@
     {
       "baseCommit": "9e0b6e7126a7db608471acb9497159c7bd2fae53",
       "deferral": {
-        "rationale": "Deferred for v0.1.40, a release that vendors the prompt-improver mod (#86) and ships the agent-resume Linux fix (#85); these upstream changes were not reviewed in this release.",
-        "reviewedAt": "2026-12-20",
-        "reviewedCommit": "413c0c997b4db7d44bfef981b59375b67445958f",
-        "reviewer": "mateo-di"
+        "rationale": "Carry forward the ci-dash deferral for v0.1.43. The only upstream commit since 413c0c9 changes spec-board and documentation, leaving ci-dash-app/mods/ci-dash unchanged. This patch ships the macOS prompt-improver fix.",
+        "reviewedAt": "2026-12-21",
+        "reviewedCommit": "502c39c4cead7b05cb0a9ae4035c1a965c55e37d",
+        "reviewer": "GPT-6.3 Astra"
       },
       "id": "ci-dash",
       "license": "MIT",
@@ -183,10 +183,10 @@
     {
       "baseCommit": "8672b99da5b8e33c0f69a35e7a3e500777f1b8aa",
       "deferral": {
-        "rationale": "Deferred for v0.1.36, a feature release that only adds the opencode resume plugin to agent-resume; these upstream changes were not reviewed in this release.",
-        "reviewedAt": "2026-12-17",
-        "reviewedCommit": "11ca88ff7f968cf7bb6503b9707893ebb7b53bef",
-        "reviewer": "mateo-di"
+        "rationale": "Carry forward the space-folders-next deferral for v0.1.43. The only upstream change since 11ca88f is in src/sprites.rs; defaults/mods/spaces is unchanged. This release fixes Prompt Improver on macOS.",
+        "reviewedAt": "2026-12-21",
+        "reviewedCommit": "f68344d8d6aff2025486637ad90c8679fc85e2b6",
+        "reviewer": "GPT-6.3 Astra"
       },
       "id": "space-folders-next",
       "license": "Apache-2.0",

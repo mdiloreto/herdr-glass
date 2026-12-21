@@ -6,6 +6,7 @@
 // redacted message is visible in the process list while the run lasts.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
+import { platform } from "os";
 import {
   theme, exec, hc, run, appHome, home, checking, focused, agents, readTextFile, closeOverlay, props,
 } from "herdr";
@@ -14,7 +15,7 @@ import {
   parseOpencode, parseRewrite, rewriteWarnings, unknownPlaceholders, isPrivateTempDir, removableTempDir,
   staleTempDirsCommand, stripOneNewline, opencodeCommand, resolveOpencodeBin, stderrNote, validOpencodeSetting,
   vertexFromOpencodeConfig, parseBackendConfig, rewriteInstructions, codexCommand, parseCodex,
-  codexLoginStatusCommand, codexLoginStatusOk,
+  codexLoginStatusCommand, codexLoginStatusOk, tempDirArgs,
 } from "./improver.js";
 import { insertRewrite } from "./insert.js";
 
@@ -247,7 +248,7 @@ export default class PromptImprover extends View {
           });
         };
       }
-      const made = await exec("mktemp", ["-d", "-t", "prompt-improver.XXXXXXXXXX"], { timeout: 5000 });
+      const made = await exec("mktemp", tempDirArgs(platform()), { timeout: 5000 });
       // mktemp prints the path and one newline; anything else belongs to the name.
       const path = made.code === 0 ? made.stdout.replace(/\n$/, "") : "";
       if (!isPrivateTempDir(path)) {

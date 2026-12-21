@@ -6,7 +6,9 @@ import { clearKeys, hasPasteChip, pasteChips } from "./improver.js";
 
 const FOCUS_MS = 80;
 const POLL_MS = 100;
+const CLIP_MS = 80;
 const CLEAR_TRIES = 15;
+const CLIP_TRIES = 10;
 const PASTE_TRIES = 30;
 const HEAD_CHARS = 40;
 
@@ -88,12 +90,28 @@ export async function insertRewrite(deps, { terminal, kind, draft, prompt, hasSe
     await sleep(FOCUS_MS);
     const again = await composer();
     if (!isCleared(again, original)) return abandon("Could not clear the composer. Nothing was pasted.");
-    // No await from here to the paste: the focus checked is the focus pasted into.
     if (!focusOk()) return abandon("The terminal lost focus. Nothing was pasted.");
     if (aborted()) return abandon("Cancelled.");
     saved = readClipboard();
     touched = true;
     writeClipboard(prompt);
+    let synced = false;
+    for (let i = 0; i < CLIP_TRIES; i++) {
+      await sleep(CLIP_MS);
+      if (aborted()) return abandon("Cancelled.");
+      if (readClipboard() === prompt) {
+        synced = true;
+        break;
+      }
+    }
+    if (!synced) {
+      return hasSecrets
+        ? abandon("Could not update the clipboard. Nothing was pasted.")
+        : failure("Could not update the clipboard. Nothing was pasted.");
+    }
+    // No await from here to the paste: the focus checked is the focus pasted into.
+    if (!focusOk()) return abandon("The terminal lost focus. Nothing was pasted.");
+    if (aborted()) return abandon("Cancelled.");
     run("terminal.paste");
 
     const head = strip(prompt).slice(0, HEAD_CHARS);

@@ -330,16 +330,26 @@ export default class PromptImprover extends View {
       if (phase === "inserting") return div().text_color(t.muted).child(this.message);
       if (phase === "error") return div().text_color(t.foreground).child(this.message);
       const lines = this.result.prompt.split("\n");
-      // The rewrite scrolls in the free height; its rows must not shrink, or a long
-      // rewrite is clipped mid-line instead of scrolling.
-      return v_flex().flex_1().min_h(0).gap(8)
-        .child(div().id("pi-prompt").flex_1().min_h(0).overflow_y_scrollbar()
-          .child(v_flex().flex_none().gap(2)
-            .children(lines.map((l) => (l === "" ? div().flex_none().h(8) : div().flex_none().whitespace_normal().text_color(t.foreground).child(l))))))
-        // Capped and scrollable so the notes never push the rewrite out of view.
-        .child(v_flex().id("pi-notes").flex_none().max_h(96).overflow_y_scrollbar().gap(2).text_size(12)
+      const rows = lines.map((l) => (l === "" ? div().flex_none().h(8) : div().flex_none().whitespace_normal().text_color(t.foreground).child(l)));
+      const estLines = lines.reduce((n, l) => n + (l === "" ? 0.5 : Math.max(1, Math.ceil(l.length / 80))), 0);
+      // Only scroll long rewrites; short ones render at natural height so a
+      // content-sized popup does not clip them.
+      const promptEl = estLines > 16
+        ? div().id("pi-prompt").flex_1().min_h(360).max_h(480).overflow_y_scrollbar()
+          .child(v_flex().flex_none().gap(2).children(rows))
+        : v_flex().id("pi-prompt").flex_none().gap(2).children(rows);
+      const noteCount = this.result.warnings.length + (this.result.changes ? 1 : 0);
+      const notesEl = () => {
+        const base = v_flex().id("pi-notes").flex_none().gap(2).text_size(12);
+        // Cap and scroll only when there are many notes so short notes stay compact.
+        const sized = noteCount > 3 ? base.max_h(96).overflow_y_scrollbar() : base;
+        return sized
           .children(this.result.warnings.map((w) => div().flex_none().text_color(t.blocked).child(`! ${w}`)))
-          .when(Boolean(this.result.changes), (el) => el.child(div().text_color(t.dim).child(this.result.changes))));
+          .when(Boolean(this.result.changes), (el) => el.child(div().text_color(t.dim).child(this.result.changes)));
+      };
+      return v_flex().flex_1().min_h(0).gap(8)
+        .child(promptEl)
+        .when(noteCount > 0, (el) => el.child(notesEl()));
     };
     const footer = phase === "preview" ? "Enter insert · Esc cancel" : "Esc close";
     return v_flex().id("prompt-improver").track_focus(this.handle).w_full().h_full().min_h(0).p(16).gap(10)

@@ -254,7 +254,7 @@ test("agent-resume headless systemd units: check reports, apply installs and ena
   assert.equal(fs.statSync(script).mode & 0o777, 0o755);
   const svc = read(service);
   assert.match(svc, /^\[Unit\]\nDescription=Resume Claude sessions/m);
-  assert.ok(svc.includes(`ConditionPathExists="${script}"`));
+  assert.ok(svc.includes(`ConditionPathExists=${script}`));
   assert.match(svc, /^Type=oneshot$/m);
   assert.match(svc, /^Environment="PATH=%h\/\.local\/bin:\/usr\/local\/bin:\/usr\/bin:\/bin"$/m);
   assert.ok(svc.includes(`ExecStart="${script}"`));

@@ -603,6 +603,12 @@ export function clearKeys(kind, rows) {
   return keys;
 }
 
+export function tempDirArgs(os) {
+  // BSD mktemp appends its own random suffix to the -t prefix.
+  const prefix = os === "darwin" || os === "macos";
+  return ["-d", "-t", prefix ? "prompt-improver" : "prompt-improver.XXXXXXXXXX"];
+}
+
 // A private temp dir made by mktemp for one run.
 export function isPrivateTempDir(path) {
   return typeof path === "string" && /^\/(?:[^\0\n]*\/)?prompt-improver\.[A-Za-z0-9]{10}$/.test(path) && !path.split("/").includes("..");

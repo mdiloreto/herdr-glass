@@ -1,11 +1,9 @@
-// Prompt improver: rewrites the draft in the focused Claude Code or Codex composer
-// into a clear English prompt with opencode, shows a preview, and on Enter puts it
-// back into that composer without submitting. Esc leaves the draft untouched.
-// Pure logic lives in improver.js and insert.js; this file is the overlay and the
-// host calls. This mod never logs or writes the draft, AGENTS.md or the rewrite.
-// opencode runs with a private config, a throwaway data dir with an in-memory
-// database, and that dir as its cwd, deleted after each run; the redacted message
-// is still visible in the process list while the run lasts.
+// Prompt improver: rewrites the focused Claude Code, Codex or OpenCode draft with opencode
+// (default) or an opted-in codex CLI, shows a preview, and inserts on Enter
+// without submitting. Esc leaves the draft untouched. Pure logic lives in
+// improver.js and insert.js; this mod never logs or writes the draft, AGENTS.md
+// or rewrite. Each run uses a throwaway temp cwd deleted afterwards; the
+// redacted message is visible in the process list while the run lasts.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
@@ -15,7 +13,8 @@ import {
   agentKind, extractDraft, readComposer, createRedactor, prepareMessage, readAgentsMd, wrapsSecret,
   parseOpencode, parseRewrite, rewriteWarnings, unknownPlaceholders, isPrivateTempDir, removableTempDir,
   staleTempDirsCommand, stripOneNewline, opencodeCommand, resolveOpencodeBin, stderrNote, validOpencodeSetting,
-  vertexFromOpencodeConfig,
+  vertexFromOpencodeConfig, parseBackendConfig, rewriteInstructions, codexCommand, parseCodex,
+  codexLoginStatusCommand, codexLoginStatusOk,
 } from "./improver.js";
 import { insertRewrite } from "./insert.js";
 
@@ -42,7 +41,7 @@ function ownDir() {
   return `${appHome()}/mods/prompt-improver`;
 }
 
-async function loadSettings(dir) {
+async function loadSettings(dir, backend) {
   const out = { ...DEFAULTS };
   try {
     const manifest = JSON.parse((await readTextFile(`${dir}/mod.json`)) ?? "{}");
@@ -57,7 +56,7 @@ async function loadSettings(dir) {
     }
   } catch {}
   // Empty Vertex settings fall back to opencode's own google-vertex provider options.
-  if (!out.vertex_project || !out.vertex_location) {
+  if (backend !== "codex" && (!out.vertex_project || !out.vertex_location)) {
     try {
       const text = await readTextFile(`${home()}/.config/opencode/opencode.json`);
       if (typeof text === "string") {
@@ -68,6 +67,20 @@ async function loadSettings(dir) {
     } catch {}
   }
   return out;
+}
+
+// Per-machine opt-in beside the mod: appHome()/prompt-improver.json.
+async function loadBackend() {
+  const path = `${appHome()}/prompt-improver.json`;
+  let text;
+  try {
+    text = await readTextFile(path);
+  } catch (e) {
+    if (e?.code === "ENOENT" || /no such file|not found/i.test(String(e?.message ?? e))) return "opencode";
+    throw new Error("Could not read prompt-improver.json.");
+  }
+  if (text === null || text === undefined) return "opencode";
+  return parseBackendConfig(text);
 }
 
 const baseName = (p) => (p ?? "").split("/").filter(Boolean).pop() ?? "";
@@ -114,8 +127,15 @@ export default class PromptImprover extends View {
 
   async start(cx) {
     const dir = ownDir();
-    const settings = await loadSettings(dir);
-    this.model = settings.model;
+    let backend;
+    try {
+      backend = await loadBackend();
+    } catch (e) {
+      return this.fail(cx, String(e?.message ?? e));
+    }
+    if (this.closed) return;
+    const settings = await loadSettings(dir, backend);
+    this.model = backend === "codex" ? "Codex (ChatGPT)" : settings.model;
     if (this.closed) return;
 
     const f = focused();
@@ -124,7 +144,7 @@ export default class PromptImprover extends View {
     const agent = agents().find((a) => a.address === terminal);
     if (isRemote(terminal, f, agent)) return this.fail(cx, "Prompt improver works on local agents only.");
     const kind = agentKind(agent?.app) ?? agentKind(agent?.program?.key);
-    if (!kind) return this.fail(cx, "The focused terminal is not running Claude Code or Codex.");
+    if (!kind) return this.fail(cx, "The focused terminal is not running Claude Code, Codex or OpenCode.");
 
     const screen = await readScreen(cx, terminal);
     if (this.closed) return;
@@ -164,16 +184,17 @@ export default class PromptImprover extends View {
 
     this.phase = "rewriting";
     cx.notify();
-    const result = await this.runOpencode(dir, settings, prepared.message);
+    const result = await this.runRewrite(dir, settings, prepared.message, backend);
     if (this.closed) return;
     if (result.error) return this.fail(cx, result.error);
 
     let parsed;
     try {
-      parsed = parseRewrite(parseOpencode(result.stdout), draft.text.length);
+      parsed = parseRewrite(backend === "codex" ? parseCodex(result.stdout) : parseOpencode(result.stdout), draft.text.length);
     } catch (e) {
       const why = String(e?.message ?? e);
-      return this.fail(cx, `The model's answer could not be used: ${why.startsWith("opencode error") ? why : why.split(":")[0]}.`);
+      const safe = why.startsWith("opencode error") || why.startsWith("codex error") ? why : why.split(":")[0];
+      return this.fail(cx, `The model's answer could not be used: ${safe}.`);
     }
 
     const warnings = rewriteWarnings({
@@ -196,10 +217,36 @@ export default class PromptImprover extends View {
     } catch {}
   }
 
-  // One opencode run in a throwaway dir that is removed afterwards, whatever happens.
-  async runOpencode(dir, settings, message) {
+  // Shared rewrite lifecycle: temp dir, validation, timeout, cleanup.
+  async runRewrite(dir, settings, message, backend) {
     let tmp = null;
     try {
+      let prepare;
+      if (backend === "codex") {
+        let instructions;
+        try {
+          instructions = rewriteInstructions(
+            await readTextFile(`${dir}/rewriter/.xdg/opencode/agents/prompt-rewriter.md`),
+          );
+        } catch {
+          return { error: "Could not read the prompt rewriter instructions." };
+        }
+        prepare = () => codexCommand({ bin: "codex", message, instructions });
+      } else {
+        prepare = async (dataDir) => {
+          const which = settings.opencode.startsWith("/")
+            ? null
+            : await exec("mise", ["which", settings.opencode], { timeout: 5000 }).catch(() => null);
+          return opencodeCommand({
+            bin: resolveOpencodeBin(settings.opencode, which),
+            rewriterDir: `${dir}/rewriter`,
+            dataDir,
+            model: settings.model,
+            message,
+            env: { GOOGLE_CLOUD_PROJECT: settings.vertex_project, GOOGLE_VERTEX_LOCATION: settings.vertex_location },
+          });
+        };
+      }
       const made = await exec("mktemp", ["-d", "-t", "prompt-improver.XXXXXXXXXX"], { timeout: 5000 });
       // mktemp prints the path and one newline; anything else belongs to the name.
       const path = made.code === 0 ? made.stdout.replace(/\n$/, "") : "";
@@ -209,27 +256,30 @@ export default class PromptImprover extends View {
       }
       tmp = path;
       await this.removeStaleDirs(tmp, settings.timeout_ms);
-      const which = settings.opencode.startsWith("/")
-        ? null
-        : await exec("mise", ["which", settings.opencode], { timeout: 5000 }).catch(() => null);
-      const { command, args } = opencodeCommand({
-        bin: resolveOpencodeBin(settings.opencode, which),
-        rewriterDir: `${dir}/rewriter`,
-        dataDir: tmp,
-        model: settings.model,
-        message,
-        // The private opencode config hides the user's provider block; empty means the inherited env applies.
-        env: { GOOGLE_CLOUD_PROJECT: settings.vertex_project, GOOGLE_VERTEX_LOCATION: settings.vertex_location },
-      });
+      if (backend === "codex") {
+        const statusCmd = codexLoginStatusCommand({ bin: "codex" });
+        const status = await exec(statusCmd.command, statusCmd.args, { cwd: tmp, timeout: 5000 });
+        if (!codexLoginStatusOk(status)) {
+          return {
+            error: `codex is not logged in with a ChatGPT subscription. Log in to codex with ChatGPT, or remove ${appHome()}/prompt-improver.json to use opencode.`,
+          };
+        }
+      }
+      const { command, args } = await prepare(tmp);
       const r = await exec(command, args, { cwd: tmp, timeout: settings.timeout_ms });
       if (r.code === 0) return { stdout: r.stdout };
       const how = r.code == null ? `timed out after ${settings.timeout_ms} ms` : `exit ${r.code}`;
+      if (backend === "codex") {
+        return {
+          error: `codex failed (${how}). Check that codex exec works signed in with a ChatGPT subscription, or remove ${appHome()}/prompt-improver.json to use opencode.`,
+        };
+      }
       const note = r.code == null ? "" : stderrNote(r.stderr);
       return {
         error: `opencode failed (${how})${note ? `: ${note}` : ""}. Check that opencode run -m ${settings.model} works in a shell, and set vertex_project and vertex_location in mod.json, or opencode's google-vertex provider options in ~/.config/opencode/opencode.json, for Vertex models.`,
       };
     } catch {
-      return { error: "Could not start opencode." };
+      return { error: backend === "codex" ? "Could not start codex." : "Could not start opencode." };
     } finally {
       if (isPrivateTempDir(tmp)) await exec("rm", ["-rf", "--", tmp], { timeout: 5000 }).catch(() => {});
     }

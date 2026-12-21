@@ -69,6 +69,7 @@
         "goto",
         "markdown-browser",
         "preview-plus",
+        "prompt-improver",
         "rail-next",
         "space-folders-next",
         "t3-inbox",
@@ -144,6 +145,17 @@
       "required": true,
       "why": "Finds local dev servers for the Web panel."
     },
+    "mise": {
+      "install": {
+        "hint": "https://mise.jdx.dev",
+        "pacman": "mise"
+      },
+      "mods": [
+        "prompt-improver"
+      ],
+      "required": false,
+      "why": "Resolves a mise shim to the real opencode binary."
+    },
     "node": {
       "install": {
         "brew": "node",
@@ -174,6 +186,17 @@
       ],
       "required": false,
       "why": "Desktop notifications for resource alerts."
+    },
+    "opencode": {
+      "install": {
+        "hint": "https://opencode.ai/docs/",
+        "pacman": "opencode"
+      },
+      "mods": [
+        "prompt-improver"
+      ],
+      "required": false,
+      "why": "Runs the prompt rewrite (gemini-4-neon on Vertex)."
     },
     "python3": {
       "install": {
@@ -226,8 +249,10 @@
     "explorer.exe",
     "find",
     "head",
+    "id",
     "ls",
     "mdfind",
+    "mktemp",
     "open",
     "osascript",
     "powershell",
@@ -235,6 +260,7 @@
     "ps",
     "pwd",
     "pwsh",
+    "realpath",
     "rm",
     "rundll32.exe",
     "sh",

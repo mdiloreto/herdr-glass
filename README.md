@@ -173,6 +173,16 @@ herdr-app do layout.hide --id agent-names-daemon
 
 Naming starts as soon as you switch to `glass-insights`. For tab naming to send nothing from the start, delete the `agent-names-daemon` block from `~/.config/herdr-app/layouts/glass-insights.json` after installing and before switching to it. The installer then treats that file as edited and no longer updates it. Deleting the block also stops tab cleanup and the session titles in pane headers. Other calls continue: the usage bar still asks `claude` and `codex` for their limits, and opening recap still asks Claude.
 
+## What prompt-improver does and sends
+
+The `prompt-improver` mod runs only on demand, when you press `ctrl-space shift-r`.
+
+**What it sends.** The focused agent's composer draft, after local secret redaction, the repository name, and up to 4000 characters of the repository's `AGENTS.md`. It goes to `opencode` with the model `google-vertex/gemini-4-neon` and an isolated agent that has no tools.
+
+**What you see.** A preview of the written prompt: Enter pastes it into the composer without submitting, and Esc cancels.
+
+**Settings.** The Vertex project and location come from the mod's `mod.json`, or else from `opencode`'s `google-vertex` provider options in `~/.config/opencode/opencode.json`, and then from Herdr App's environment (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_VERTEX_LOCATION`).
+
 ## Install
 
 Start Herdr App once, then:

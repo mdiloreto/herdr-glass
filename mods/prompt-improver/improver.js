@@ -1,0 +1,678 @@
+// Pure helpers for the prompt-improver Herdr App mod.
+// No imports: this module runs inside Herdr App's JS engine.
+
+// ---------------------------------------------------------------------------
+// Draft detection (ported from mods/rail-next/views/agent-drafts.mjs)
+// ---------------------------------------------------------------------------
+
+const DRAWN_RULE = /^\s*─{4,}\s*$/;
+const NAMED_RULE = /^\s*─{4,}\s+\S[^─]*\s─\s*$/;
+const CLAUDE_FOOTER = /(?:\(shift\+tab\s*$|shift\+tab to cycle|\? for shortcuts|← (?:for agents|\d+ agents))/i;
+// Shown in place of the mode line for a few seconds after a collapsed paste; a whole row only.
+const CLAUDE_PASTE_FOOTER = /^\s*paste again to expand\s*$/i;
+const CODEX_FOOTER = /(?:\? for shortcuts|← for agents|tab to queue message|context \d+% used|\d+% context left)/i;
+const CODEX_MODEL_LINE = /^\s*(?:gpt-[\w.-]+|codex[\w.-]*|o[134](?:-[\w.-]+)?)\b.*\s·\s/i;
+const CLAUDE_PROMPT_RULE = /^\s*❯(?:\s+|$)/;
+const CODEX_PROMPT_RULE = /^\s*›(?:\s+|$)/;
+const CODEX_PLACEHOLDERS = new Set([
+  "ask codex to do anything",
+  "ask a follow-up question",
+  "use /skills to list available skills",
+  "summarize recent commits",
+  "implement {feature}",
+  "explain this codebase",
+  "find and fix a bug in @filename",
+  "write tests for @filename",
+  "improve documentation in @filename",
+  "run /review on my current changes",
+]);
+
+// The composer body below its prompt row: { prompt, parts } with the trimmed,
+// non-empty rows, or null when the slice is not a composer body (no prompt row,
+// a non-indented row after it, or an empty prompt row with text under it,
+// which is transcript text and not a draft).
+function composerParts(lines, marker) {
+  const prompt = lines.findLastIndex((line) => marker.test(line));
+  if (prompt < 0 || lines.slice(prompt + 1).some((line) => !/^\s{2}/.test(line))) return null;
+  const first = lines[prompt].replace(marker, "").trim();
+  const parts = [first, ...lines.slice(prompt + 1).map((line) => line.trim())].filter(Boolean);
+  if (first === "" && parts.length > 0) return null;
+  return { prompt, parts };
+}
+
+// Each composer reader returns { promptAt, endAt, parts } over the tail rows:
+// the prompt row, the row that closes the composer, and the draft's rows.
+function claudeComposer(lines) {
+  const close = lines.findLastIndex((line) => DRAWN_RULE.test(line));
+  if (close < 0 || close < lines.length - 7) return null;
+  if (!lines.slice(close + 1).some((line) => CLAUDE_FOOTER.test(line) || CLAUDE_PASTE_FOOTER.test(line))) return null;
+  const open = lines
+    .slice(0, close)
+    .findLastIndex((line) => DRAWN_RULE.test(line) || NAMED_RULE.test(line));
+  if (open < 0 || !CLAUDE_PROMPT_RULE.test(lines[open + 1] ?? "")) return null;
+  const c = composerParts(lines.slice(open + 1, close), CLAUDE_PROMPT_RULE);
+  if (!c) return null;
+  return { promptAt: open + 1 + c.prompt, endAt: close, parts: c.parts };
+}
+
+function codexComposer(lines) {
+  const model = lines.findLastIndex((line) => CODEX_MODEL_LINE.test(line));
+  const footer = lines.findLastIndex((line) => /^\s{2}/.test(line) && CODEX_FOOTER.test(line));
+  const end = model >= 0 && model >= lines.length - 3 ? model : footer;
+  if (end < 0 || end < lines.length - 3) return null;
+  const c = composerParts(lines.slice(0, end), CODEX_PROMPT_RULE);
+  if (!c) return null;
+  return { promptAt: c.prompt, endAt: end, parts: c.parts };
+}
+
+const EMPTY_PLACEHOLDER = {
+  claude: (text) => /^try "[^"]+"$/i.test(text),
+  codex: (text) => CODEX_PLACEHOLDERS.has(text.toLowerCase()),
+};
+
+// Pasted text and images show as chips whose content is not on the screen.
+const PASTE_CHIP = /\[(?:\.\.\.)?(?:Pasted text #\d+|Truncated text #\d+|Pasted Content|Image #\d+)[^\]]*\]?/gi;
+export const pasteChips = (text) => String(text).match(PASTE_CHIP) ?? [];
+// A chip whose label is split across rows, e.g. "[Past" / "ed Content 2000
+// chars]", is invisible to pasteChips, so chips are also detected on the text
+// with all whitespace removed.
+// The number is required, so markdown such as "[ImageMagick](url)" is not a chip.
+const PASTED_LABEL = /\[(?:\.\.\.)?(?:Pastedtext#\d|Truncatedtext#\d|PastedContent\d|Image#\d)/i;
+export const hasPasteChip = (text) => PASTED_LABEL.test(String(text ?? "").replace(/\s+/g, ""));
+
+export function agentKind(app) {
+  if (app === "claude" || app === "claude-code") return "claude";
+  if (app === "codex") return "codex";
+  return null;
+}
+
+// Reads the composer off a `hc read --json` result: null when there is none,
+// { empty: true } when it holds nothing (or only the agent's placeholder),
+// else { text, lines, rows, parts, chips }: the draft joined by spaces, its
+// non-empty rows, the raw screen rows from the prompt row to the end of the
+// composer (blank ones included), and whether it holds a paste or image chip.
+export function readComposer(kind, result) {
+  const k = agentKind(kind);
+  if (!k || result?.code !== 0) return null;
+  let screen;
+  try {
+    screen = JSON.parse(result.stdout);
+  } catch {
+    return null;
+  }
+  if (screen?.how !== "screen" || screen.complete !== true || typeof screen.text !== "string") return null;
+  const all = screen.text.split(/\r?\n/);
+  const tail = [];
+  all.forEach((line, i) => {
+    if (line.trim()) tail.push({ line, i });
+  });
+  const kept = tail.slice(-45);
+  const c = (k === "claude" ? claudeComposer : codexComposer)(kept.map((r) => r.line));
+  if (!c) return null;
+  const text = c.parts.join(" ");
+  if (text === "") return { empty: true };
+  // An empty composer that shows a known placeholder is still empty, but the
+  // placeholder is reported so the insert can tell it apart.
+  if (EMPTY_PLACEHOLDER[k](text)) return { empty: true, placeholder: text };
+  return {
+    text,
+    lines: c.parts.length,
+    rows: all.slice(kept[c.promptAt].i, kept[c.endAt].i),
+    parts: c.parts,
+    chips: hasPasteChip(text),
+  };
+}
+
+export function extractDraft(kind, result) {
+  const c = readComposer(kind, result);
+  return c && !c.empty ? c : null;
+}
+
+// ---------------------------------------------------------------------------
+// Redaction
+// ---------------------------------------------------------------------------
+
+// Each pattern: regex, the capture group(s) holding the secret (-1: the whole
+// match; the first group that matched wins), and the minimum secret length. The
+// secret always ends where the match ends, so its start follows from its length.
+const KEYWORD =
+  "(?:password|passwd|pwd|secret|token|api[ _-]?key|access[ _-]?key|private[ _-]?key|credential)";
+// A value: a quoted one up to its closing quote (an escaped quote does not close
+// it), a quote that never closes up to the next whitespace, or a bare word.
+// Four groups; the secret always ends where the match ends.
+const valueOf = (bare) =>
+  `(?:"((?:[^"\\\\\\n]|\\\\.)*)(?=")|'((?:[^'\\\\\\n]|\\\\.)*)(?=')|["']([^\\n]*)|(${bare}))`;
+const VALUE = valueOf(`[^\\s"']+`);
+// After a flag, a word starting with a dash is the next flag, not the value.
+const FLAG_VALUE = valueOf(`[^\\s"'-][^\\s"']*`);
+const PEM_HEAD = "-----BEGIN\\s+(?:[A-Z0-9]+\\s+)*PRIVATE KEY-----";
+const PEM_END = "-----END\\s+(?:[A-Z0-9]+\\s+)*PRIVATE KEY-----";
+const SECRET_PATTERNS = [
+  { re: new RegExp(`${PEM_HEAD}[\\s\\S]*?${PEM_END}`), group: -1 },
+  // A key cut off before its END line goes to the end of the text.
+  { re: new RegExp(`${PEM_HEAD}(?![\\s\\S]*?${PEM_END})[\\s\\S]*`), group: -1 },
+  { re: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/, group: -1 },
+  { re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}/, group: -1 },
+  { re: /\bgithub_pat_[A-Za-z0-9_]{20,}/, group: -1 },
+  { re: /\bxox[abprs]-[A-Za-z0-9-]+/, group: -1 },
+  { re: /\bAIza[0-9A-Za-z_-]{35,}\b/, group: -1 },
+  { re: /\bya29\.[A-Za-z0-9_-]+/, group: -1 },
+  { re: /sk-(?:ant-)?[A-Za-z0-9_-]{20,}/, group: -1 },
+  { re: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{8,}/, group: -1 },
+  { re: /\bnpm_[A-Za-z0-9]{20,}/, group: -1 },
+  { re: /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/, group: -1 },
+  { re: /\bBearer[ \t]+([A-Za-z0-9_.\-]{20,})/, group: 1 },
+  { re: /\bAuthorization[ \t]*:[ \t]*(?:Basic|token|Bearer)[ \t]+([A-Za-z0-9+/=._~-]+)/i, group: 1, minLen: 4 },
+  { re: /\b(?:AccountKey|SharedAccessSignature)=([^;\s"']+)/, group: 1, minLen: 4 },
+  { re: /(?:^|[?&;\s])sig=([^&;\s"']+)/, group: 1, minLen: 4 },
+  {
+    re: new RegExp(`--(?:password|token|secret)[ \\t]+${FLAG_VALUE}`, "i"),
+    group: [1, 2, 3, 4],
+    minLen: 4,
+  },
+  { re: /([a-z][a-z0-9+.-]*:\/\/[^/\s:@]+):([^@\s/]+)(?=@)/, group: 2 },
+  {
+    // NAME_PASSWORD=x, "clientSecret": "x y", export GITHUB_TOKEN=x
+    re: new RegExp(
+      `(^|[^A-Za-z0-9_])[A-Za-z0-9_]*${KEYWORD}[A-Za-z0-9_]*["']?[ \\t]*[:=]\\s*${VALUE}`,
+      "i",
+    ),
+    group: [2, 3, 4, 5],
+    minLen: 4,
+    nested: true,
+  },
+];
+
+// The secrets in a text as merged spans { start, end, secret }: overlapping
+// matches become one span (their union), so no part of a secret is left behind.
+export function findSecrets(text) {
+  if (typeof text !== "string") return [];
+  const found = [];
+  for (const p of SECRET_PATTERNS) {
+    const re = new RegExp(p.re.source, p.re.flags + "g");
+    let m;
+    while ((m = re.exec(text)) !== null) {
+      if (m[0].length === 0) {
+        re.lastIndex += 1;
+        continue;
+      }
+      const secret = p.group === -1 ? m[0] : [].concat(p.group).map((g) => m[g]).find((v) => typeof v === "string");
+      if (typeof secret !== "string" || secret.length === 0 || secret.length < (p.minLen ?? 0)) continue;
+      const start = m.index + m[0].length - secret.length;
+      found.push({ start, end: start + secret.length });
+      // Redacted as a value AND scanned again from its own start (one character
+      // back so the prefix group fits), as a value may be the next key of a chain
+      // such as "secret: password: x". The start is past the match's keyword, so
+      // the scan always advances.
+      if (p.nested) re.lastIndex = start - 1;
+    }
+  }
+  found.sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged = [];
+  for (const m of found) {
+    const last = merged[merged.length - 1];
+    if (last && m.start < last.end) last.end = Math.max(last.end, m.end);
+    else merged.push({ ...m });
+  }
+  return merged.map((m) => ({ ...m, secret: text.slice(m.start, m.end) }));
+}
+
+// True when sending the draft's rows joined by a space would leave part of a
+// secret unredacted that the rows joined without one hold: a secret wrapped
+// across rows, or one that only starts after a word broke at a row end.
+export function wrapsSecret(draft) {
+  const rows = draft.parts;
+  if (rows.length < 2) return false;
+  const joined = rows.join("");
+  const sent = rows.join(" ");
+  const starts = [];
+  let at = 0;
+  for (const row of rows) {
+    starts.push(at);
+    at += row.length;
+  }
+  const covered = new Array(sent.length).fill(false);
+  const sentSecrets = findSecrets(sent);
+  for (const m of sentSecrets) covered.fill(true, m.start, m.end);
+  // A row-boundary space inside a secret would be restored into it.
+  for (let r = 1; r < rows.length; r++) {
+    const space = starts[r] + r - 1;
+    if (sentSecrets.some((m) => m.start <= space && space < m.end)) return true;
+  }
+  const candidates = [...findSecrets(joined)];
+  for (let r = 1; r < rows.length; r++) {
+    const b = starts[r];
+    if (!/\w/.test(joined[b - 1]) || !/\w/.test(joined[b])) continue;
+    for (const m of findSecrets(joined.slice(b, b + 1024))) candidates.push({ start: m.start + b, end: m.end + b });
+  }
+  for (const m of candidates) {
+    let r = 0;
+    for (let i = m.start; i < m.end; i++) {
+      while (r + 1 < rows.length && starts[r + 1] <= i) r++;
+      if (!covered[i + r]) return true;
+    }
+  }
+  return false;
+}
+
+export function createRedactor() {
+  const secretValues = [];
+  const indexBySecret = new Map();
+
+  function placeholderFor(secret) {
+    let n = indexBySecret.get(secret);
+    if (n === undefined) {
+      n = secretValues.length + 1;
+      indexBySecret.set(secret, n);
+      secretValues.push(secret);
+    }
+    return `[[SECRET_${n}]]`;
+  }
+
+  function redact(text) {
+    if (typeof text !== "string") return text;
+    const matches = findSecrets(text);
+    if (matches.length === 0) return text;
+    let out = "";
+    let pos = 0;
+    for (const m of matches) {
+      out += text.slice(pos, m.start);
+      out += placeholderFor(m.secret);
+      pos = m.end;
+    }
+    out += text.slice(pos);
+    return out;
+  }
+
+  // With a scope text, only the placeholders that appear in it come back: the
+  // ones the model was given for the draft, never one from AGENTS.md.
+  function restore(text, scope) {
+    if (typeof text !== "string") return text;
+    const allowed = typeof scope === "string" ? new Set(scope.match(/\[\[SECRET_\d+\]\]/g) ?? []) : null;
+    return text.replace(/\[\[SECRET_(\d+)\]\]/g, (full, n) => {
+      if (allowed && !allowed.has(full)) return full;
+      const idx = Number(n);
+      if (idx >= 1 && idx <= secretValues.length) return secretValues[idx - 1];
+      return full;
+    });
+  }
+
+  function count() {
+    return secretValues.length;
+  }
+
+  function placeholders() {
+    return secretValues.map((_, i) => `[[SECRET_${i + 1}]]`);
+  }
+
+  return { redact, restore, count, placeholders };
+}
+
+// ---------------------------------------------------------------------------
+// buildMessage
+// ---------------------------------------------------------------------------
+
+// A field cannot close or forge one of the message's own blocks.
+const neutralize = (s) => s.replace(/<(\/?)(repo|agents_md|draft)>/gi, "‹$1$2>");
+
+export function buildMessage({ repo, agentsMd, draft }, { agentsMdChars = 4000, maxDraftChars = 8000 } = {}) {
+  if (typeof draft !== "string") throw new TypeError("draft must be a string");
+  if (draft.length > maxDraftChars) {
+    throw new Error(`draft too long: ${draft.length} > ${maxDraftChars}`);
+  }
+  const excerpt = typeof agentsMd === "string" ? agentsMd.slice(0, agentsMdChars) : "";
+  const repoName = typeof repo === "string" ? repo : "";
+  return `<repo>${neutralize(repoName)}</repo>\n<agents_md>${neutralize(excerpt)}</agents_md>\n<draft>${neutralize(draft)}</draft>`;
+}
+
+// Redacts everything that leaves the machine, with one redactor, and builds the
+// message. AGENTS.md is cut before redaction (bounding the regex work) with a
+// margin for a secret straddling the cut, then to its cap after it. A draft or
+// AGENTS.md carrying a placeholder of its own could not be told from ours.
+export function prepareMessage(redactor, { repo, agentsMd, draft }, { agentsMdChars = 4000, maxDraftChars = 8000 } = {}) {
+  if (draft.length > maxDraftChars) throw new Error(`draft too long: ${draft.length} > ${maxDraftChars}`);
+  if (draft.includes("[[SECRET_")) throw new Error("draft contains a secret placeholder");
+  const redactedDraft = redactor.redact(draft);
+  const redactedAgents =
+    typeof agentsMd === "string"
+      ? redactor.redact(agentsMd.slice(0, agentsMdChars + 512).replaceAll("[[SECRET_", "[SECRET_")).slice(0, agentsMdChars)
+      : "";
+  const message = buildMessage(
+    { repo: redactor.redact(typeof repo === "string" ? repo : ""), agentsMd: redactedAgents, draft: redactedDraft },
+    { agentsMdChars, maxDraftChars },
+  );
+  return { message, redactedDraft, redactedAgents };
+}
+
+// A command's stdout with exactly one trailing newline removed: any other
+// whitespace belongs to the name, so a path is never trimmed.
+export const stripOneNewline = (s) => (typeof s === "string" && s.endsWith("\n") ? s.slice(0, -1) : s);
+
+// AGENTS.md, only when it resolves (through symlinks) to a regular file inside
+// the repo root, so a link cannot pull in a file from elsewhere.
+export async function readAgentsMd({ exec, readTextFile }, root) {
+  // realpath prints the path and one newline; any other whitespace belongs to the name.
+  const exact = (r) => {
+    if (r.code !== 0 || typeof r.stdout !== "string") return null;
+    const path = stripOneNewline(r.stdout);
+    return path === "" || path.includes("\n") ? null : path;
+  };
+  try {
+    const [real, base] = await Promise.all([
+      exec("realpath", ["-e", "--", `${root}/AGENTS.md`]),
+      exec("realpath", ["-e", "--", root]),
+    ]);
+    const path = exact(real);
+    const top = exact(base);
+    if (!path || !top || !path.startsWith(top === "/" ? "/" : `${top}/`)) return null;
+    if ((await exec("test", ["-f", path])).code !== 0) return null;
+    return await readTextFile(path);
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// sanitize
+// ---------------------------------------------------------------------------
+
+export function sanitize(raw) {
+  if (typeof raw !== "string") return "";
+  let s = raw;
+  s = s.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  s = s.replace(/\x1b\[[0-9;:?]*[ -/]*[@-~]/g, "");
+  s = s.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
+  s = s.replace(/\x1b[ -/]*[@-~]/g, "");
+  s = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
+  // bidi overrides and zero-width characters can hide or reorder text in the preview
+  s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "");
+  return s.trim();
+}
+
+// ---------------------------------------------------------------------------
+// parseRewrite
+// ---------------------------------------------------------------------------
+
+function stripCodeFence(text) {
+  const m = /^```[^\n]*\n([\s\S]*)\n```[ \t]*$/.exec(text);
+  if (m) return m[1];
+  return text;
+}
+
+export function parseRewrite(raw, draftLength) {
+  const text = stripCodeFence(sanitize(raw));
+  const openIdx = text.indexOf("<rewritten_prompt>");
+  if (openIdx < 0) throw new Error("malformed: missing <rewritten_prompt> tag");
+  if (text.indexOf("<rewritten_prompt>", openIdx + 1) >= 0) throw new Error("malformed: more than one <rewritten_prompt> block");
+  const closeIdx = text.indexOf("</rewritten_prompt>");
+  if (closeIdx < openIdx) throw new Error("malformed: missing </rewritten_prompt> tag");
+  const prompt = text.slice(openIdx + "<rewritten_prompt>".length, closeIdx).trim();
+  if (prompt === "") throw new Error("malformed: <rewritten_prompt> is empty");
+  let changes = "";
+  const chOpen = text.indexOf("<changes>");
+  if (chOpen >= 0) {
+    const chClose = text.indexOf("</changes>");
+    if (chClose > chOpen) changes = text.slice(chOpen + "<changes>".length, chClose).trim().split("\n")[0].trim().slice(0, 300);
+  }
+  const maxLen = Math.max(4 * draftLength, 4000);
+  if (prompt.length > maxLen) throw new Error(`too long: prompt is ${prompt.length} characters (max ${maxLen})`);
+  return { prompt, changes };
+}
+
+// ---------------------------------------------------------------------------
+// parseOpencode
+// ---------------------------------------------------------------------------
+
+// The model's last text, as one string. An error event after the last text
+// means the run failed: it throws with the error's name, never its message.
+export function parseOpencode(stdout) {
+  let text = "";
+  if (typeof stdout !== "string") return text;
+  let textAt = -1;
+  let errorAt = -1;
+  let errorName = "";
+  stdout.split("\n").forEach((line, i) => {
+    if (!line.trim().startsWith("{")) return;
+    let ev;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (ev?.type === "text" && typeof ev.part?.text === "string") {
+      text = ev.part.text;
+      textAt = i;
+    } else if (ev?.type === "error") {
+      const name = ev.error?.name ?? ev.error?.type;
+      errorAt = i;
+      errorName = typeof name === "string" && /^[A-Za-z0-9_.-]{1,60}$/.test(name) ? name : "unknown";
+    }
+  });
+  if (errorAt > textAt) throw new Error(`opencode error: ${errorName}`);
+  return text;
+}
+
+// ---------------------------------------------------------------------------
+// missingLiterals / missingPlaceholders
+// ---------------------------------------------------------------------------
+
+// A whitespace token counts as a literal when it is a path/URL, a file with
+// a file extension, a --flag, an @mention, a leading /command, a host:port,
+// a version-like number, or an ALLCAPS error code.
+function isLiteralToken(tok) {
+  return (
+    tok.includes("/") ||
+    (/^[A-Za-z0-9._-]+$/.test(tok) && /\.[A-Za-z][A-Za-z0-9]*$/.test(tok)) ||
+    /^--/.test(tok) ||
+    /^@/.test(tok) ||
+    /^\/(?!\/)/.test(tok) ||
+    /^[^\s:]+:\d+$/.test(tok) ||
+    /^\d+\.\d+\.\d+$/.test(tok) ||
+    /^v\d+$/.test(tok) ||
+    /^[A-Z]{5,}$/.test(tok)
+  );
+}
+
+// Sentence punctuation around a token is not part of the literal.
+function stripTokenPunct(tok) {
+  let s = tok;
+  while (s.length > 0 && "([\"¿¡".includes(s[0])) s = s.slice(1);
+  while (s.length > 0 && ")]}\".,;:!?".includes(s[s.length - 1])) s = s.slice(0, -1);
+  return s;
+}
+
+export function missingLiterals(draft, output) {
+  if (typeof draft !== "string" || typeof output !== "string") return [];
+  const found = [];
+  const seen = new Set();
+  const add = (pos, text) => {
+    if (typeof text !== "string" || text === "") return;
+    if (seen.has(text)) return;
+    seen.add(text);
+    found.push({ pos, text });
+  };
+
+  // backticked spans (the content between the backticks)
+  const reBt = /`([^`]+)`/g;
+  let m;
+  while ((m = reBt.exec(draft)) !== null) add(m.index, m[1]);
+
+  // whitespace tokens
+  let pos = 0;
+  for (const tok of draft.split(/(\s+)/)) {
+    if (tok !== "" && !tok.startsWith("`") && !tok.endsWith("`")) {
+      const bare = stripTokenPunct(tok);
+      if (isLiteralToken(bare)) add(pos, bare);
+    }
+    pos += tok.length;
+  }
+
+  found.sort((a, b) => a.pos - b.pos || (a.text < b.text ? -1 : 1));
+  return found.filter((f) => !output.includes(f.text)).map((f) => f.text);
+}
+
+export function missingPlaceholders(input, output) {
+  if (typeof input !== "string" || typeof output !== "string") return [];
+  const found = [];
+  const seen = new Set();
+  const re = /\[\[SECRET_(\d+)\]\]/g;
+  let m;
+  while ((m = re.exec(input)) !== null) {
+    const token = m[0];
+    if (seen.has(token)) continue;
+    seen.add(token);
+    if (!output.includes(token)) found.push(token);
+  }
+  return found;
+}
+
+// Placeholders the output has that the input never had: the model made them up
+// or took them from AGENTS.md, and restoring them would paste a secret the draft
+// never held.
+export function unknownPlaceholders(input, output) {
+  if (typeof input !== "string" || typeof output !== "string") return [];
+  const known = new Set(input.match(/\[\[SECRET_\d+\]\]/g) ?? []);
+  return [...new Set(output.match(/\[\[SECRET_\d+\]\]/g) ?? [])].filter((token) => !known.has(token));
+}
+
+// What to tell the person about a rewrite, from the redacted texts only so no
+// secret reaches the preview.
+export function rewriteWarnings({ redactedDraft, redactedAgents, prompt }) {
+  const warnings = [];
+  const secrets = new Set(redactedDraft.match(/\[\[SECRET_\d+\]\]/g) ?? []).size;
+  if (secrets > 0) warnings.push(`${secrets} secret(s) were hidden from the model and will be restored on insert.`);
+  const unknown = unknownPlaceholders(redactedDraft, prompt);
+  if (unknown.length) warnings.push(`The rewrite added secret placeholders (${unknown.join(", ")}); Enter will refuse.`);
+  const lostPlaceholders = missingPlaceholders(redactedDraft, prompt);
+  if (lostPlaceholders.length) warnings.push(`Secret placeholder(s) missing from the rewrite: ${lostPlaceholders.join(", ")}.`);
+  const lost = missingLiterals(redactedDraft, prompt);
+  if (lost.length) warnings.push(`Not in the rewrite: ${lost.join(", ")}`);
+  const added = missingLiterals(prompt, `${redactedDraft}\n${redactedAgents ?? ""}`);
+  if (added.length) warnings.push(`Added by the rewrite: ${added.join(", ")}`);
+  return warnings;
+}
+
+// ---------------------------------------------------------------------------
+// clearKeys
+// ---------------------------------------------------------------------------
+
+// Clears the composer wherever the cursor is, with no history or focus
+// navigation: at each row, to its end, to its start, a backspace joining the row
+// above and a delete joining the row below.
+export function clearKeys(kind, rows) {
+  if (kind !== "claude" && kind !== "codex") throw new Error(`unknown agent kind: ${kind}`);
+  const keys = [];
+  for (let i = 0; i < rows + 1; i++) {
+    keys.push("ctrl-e", "ctrl-u", "backspace", "delete");
+  }
+  return keys;
+}
+
+// A private temp dir made by mktemp for one run.
+export function isPrivateTempDir(path) {
+  return typeof path === "string" && /^\/(?:[^\0\n]*\/)?prompt-improver\.[A-Za-z0-9]{10}$/.test(path) && !path.split("/").includes("..");
+}
+
+// A path mktemp may have made for a run, for removal: absolute, with its name.
+export function removableTempDir(path) {
+  return typeof path === "string" && path.startsWith("/") && !path.includes("\n") && /\/prompt-improver\.[A-Za-z0-9]{10}$/.test(path);
+}
+
+// Removes the runs' dirs left behind (a closed overlay can drop the task that
+// would have cleaned up): the user's own, in the temp dir, a couple of minutes old.
+// A live run is never swept: the age floor is its timeout plus a minute.
+export function staleTempDirsCommand(parent, uid, timeoutMs) {
+  const minutes = Math.max(2, Math.ceil(timeoutMs / 60000) + 1);
+  return {
+    command: "find",
+    args: [
+      parent, "-maxdepth", "1", "-type", "d",
+      "-name", "prompt-improver." + "[A-Za-z0-9]".repeat(10),
+      "-user", uid, "-mmin", `+${minutes}`, "-exec", "rm", "-rf", "--", "{}", "+",
+    ],
+  };
+}
+
+// The opencode binary to run. A version-manager shim breaks under the private
+// XDG_CONFIG_HOME (it cannot find its own config), so a name is resolved to the
+// real path with the normal environment first; `whichResult` is that exec result.
+export function resolveOpencodeBin(setting, whichResult) {
+  if (typeof setting === "string" && setting.startsWith("/")) return setting;
+  if (whichResult?.code === 0) {
+    const path = stripOneNewline(whichResult.stdout);
+    if (typeof path === "string" && path.startsWith("/") && !path.includes("\n")) return path;
+  }
+  return setting;
+}
+
+// An opencode setting that is a command name or path: not empty, and no "=" (it
+// would become an env assignment). Spaces are fine: it is one argv item.
+export const validOpencodeSetting = (v) => typeof v === "string" && v.trim() !== "" && !v.includes("=");
+
+// The Vertex project and location from opencode's config text: the google-vertex
+// provider options. Anything missing or invalid leaves that value empty; never throws.
+export function vertexFromOpencodeConfig(text) {
+  const out = { project: "", location: "" };
+  if (typeof text !== "string") return out;
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    return out;
+  }
+  const options = config?.provider?.["google-vertex"]?.options;
+  if (typeof options !== "object" || options === null || Array.isArray(options)) return out;
+  if (typeof options.project === "string") out.project = options.project.trim();
+  if (typeof options.location === "string") out.location = options.location.trim();
+  return out;
+}
+
+// The first non-empty stderr line, for the error message: cleaned, secrets
+// replaced, capped.
+export function stderrNote(stderr) {
+  if (typeof stderr !== "string") return "";
+  const line = (sanitize(stderr).split("\n").find((l) => l.trim() !== "") ?? "").trim();
+  let out = "";
+  let at = 0;
+  for (const m of findSecrets(line)) {
+    out += line.slice(at, m.start) + "[redacted]";
+    at = m.end;
+  }
+  return (out + line.slice(at)).slice(0, 200);
+}
+
+// opencode runs with a private config (XDG_CONFIG_HOME) and a private, throwaway
+// data dir with an in-memory database, so the message is written nowhere
+// shared. `env` adds NAME=VALUE pairs (the Vertex project and location).
+export function opencodeCommand({ rewriterDir, dataDir, model, message, bin = "opencode", env: extra = {} }) {
+  if (typeof dataDir !== "string" || dataDir === "") throw new TypeError("dataDir is required");
+  const env = [
+    "-u", "OPENCODE_CONFIG",
+    "-u", "OPENCODE_CONFIG_DIR",
+    "-u", "OPENCODE_CONFIG_CONTENT",
+    "-u", "OPENCODE_CLI_CONFIG_CONTENT",
+    `XDG_CONFIG_HOME=${rewriterDir}/.xdg`,
+    `XDG_DATA_HOME=${dataDir}`,
+    "OPENCODE_DB=:memory:",
+    "OPENCODE_DISABLE_CLAUDE_CODE=1",
+    "OPENCODE_DISABLE_PROJECT_CONFIG=1",
+    "OPENCODE_CONFIG_PROJECT_DISABLE=1",
+  ];
+  // GNU env stops option parsing at the first NAME=VALUE, so these follow the -u pairs.
+  for (const [name, value] of Object.entries(extra ?? {})) {
+    if (!/^[A-Z_][A-Z0-9_]*$/.test(name) || typeof value !== "string" || value.trim() === "") continue;
+    if (env.some((a) => a.startsWith(`${name}=`))) continue;
+    env.push(`${name}=${value.trim()}`);
+  }
+  const args = env.concat([
+    bin,
+    "run",
+    "--standalone",
+    "--agent", "prompt-rewriter",
+    "--title", "prompt-improver",
+    "-m", model,
+    "--format", "json",
+    message,
+  ]);
+  return { command: "env", args };
+}

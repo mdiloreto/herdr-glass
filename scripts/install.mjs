@@ -668,7 +668,7 @@ function syncResumeUnits(o, usable) {
       text: [
         "[Unit]",
         "Description=Resume Claude sessions in herdr-core terminals that came back as bare shells after a restart",
-        `ConditionPathExists=${sdQuote(script)}`,
+        `ConditionPathExists=${script}`,
         "",
         "[Service]",
         "Type=oneshot",

@@ -4,6 +4,13 @@ import { spaces, panes, terminals, focused, home, shared } from "herdr";
 import { namer, programOf, modStatus } from "./name.js";
 import { prText } from "./prs.js";
 import { buildIndexData } from "./index-core.js";
+import { cleanNames } from "./names.js";
+
+function earlierFrom(value) {
+  const out = {};
+  for (const [key, entry] of Object.entries(cleanNames(value))) out[key] = entry.old;
+  return out;
+}
 
 export function buildIndex() {
   return buildIndexData({
@@ -11,6 +18,7 @@ export function buildIndex() {
     prs: shared("goto.prs") ?? {}, order: shared("agents.order")?.order ?? [],
     recent: shared("goto.recent") ?? [], here: focused(), backPane: shared("goto.back"),
     folderState: shared("space-folders"), name: namer(), programOf, modStatus, prText,
+    earlier: earlierFrom(shared("goto.names")),
   });
 }
 

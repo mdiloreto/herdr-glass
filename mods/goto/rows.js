@@ -80,14 +80,16 @@ function title(t, text, hits) {
     .children(parts.map(([s, h]) => div().text_color(h ? t.accent : base).when(h, (d) => d.font_semibold()).child(s.replace(/ /g, " "))));
 }
 
-// `x`: { it, hits, pr, on, armed, tagged, back }. Placed by the caller (absolute, at its y).
+// `x`: { it, hits, pr, why, on, armed, tagged, back }. Placed by the caller (absolute, at its y).
 export function row(t, x) {
-  const { it, hits, pr, on, armed, tagged, back } = x;
+  const { it, hits, pr, why, on, armed, tagged, back } = x;
   const mark = statusMark(t, it.status);
   const prs = pr ? [pr] : it.prs ?? [];
-  const meta = [...prs.map(prText), ...it.meta].join(" · ");
+  const whyText = why ? (why.field === "earlier" ? `was "${why.text}"` : why.text) : "";
+  const meta = [whyText, ...prs.map(prText), ...it.meta].filter(Boolean).join(" · ");
+  const label = it.session && it.session !== it.label ? `${it.label} — ${it.session}` : it.label;
   return h_flex().h(ROW_H).mx(6).px(8).gap(8).items_center().rounded(6).cursor_pointer()
-    .role("button").accessibility_label(back ? `Back to ${it.label}` : it.label)
+    .role("button").accessibility_label(back ? `Back to ${label}` : label)
     .when(on, (el) => el.bg(t.selected))
     .when(armed, (el) => el.bg(t.blocked + "22"))
     .child(div().w(14).flex_none().text_size(11).text_color(t.dim).text_center().child(it.jump ? String(it.jump) : ""))

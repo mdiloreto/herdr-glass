@@ -7,6 +7,8 @@
 
 const DRAWN_RULE = /^\s*─{4,}\s*$/;
 const NAMED_RULE = /^\s*─{4,}\s+\S[^─]*\s─\s*$/;
+// Claude's border when rows of a long draft are scrolled out of view.
+const MORE_RULE = /^\s*─{2,}\s+[↑↓]\s*\d+ more\s+─{2,}\s*$/;
 const CLAUDE_FOOTER = /(?:\(shift\+tab\s*$|shift\+tab to cycle|\? for shortcuts|← (?:for agents|\d+ agents))/i;
 // Shown in place of the mode line for a few seconds after a collapsed paste; a whole row only.
 const CLAUDE_PASTE_FOOTER = /^\s*paste again to expand\s*$/i;
@@ -14,6 +16,7 @@ const CODEX_FOOTER = /(?:\? for shortcuts|← for agents|tab to queue message|co
 const CODEX_MODEL_LINE = /^\s*(?:gpt-[\w.-]+|codex[\w.-]*|o[134](?:-[\w.-]+)?)\b.*\s·\s/i;
 const CLAUDE_PROMPT_RULE = /^\s*❯(?:\s+|$)/;
 const CODEX_PROMPT_RULE = /^\s*›(?:\s+|$)/;
+const CODEX_MORE = /\s{2,}[↑↓]\s*$/;
 const OPENCODE_BAR = /^\s*╹▀{2,}\s*$/;
 const OPENCODE_FOOTER = /ctrl\+p\s+commands/i;
 const OPENCODE_MODEL_LINE = /^\s*┃\s+\S.*\s·\s+\S/;
@@ -47,26 +50,37 @@ function composerParts(lines, marker) {
 // Each composer reader returns { promptAt, endAt, parts } over the tail rows:
 // the prompt row, the row that closes the composer, and the draft's rows.
 function claudeComposer(lines) {
-  const close = lines.findLastIndex((line) => DRAWN_RULE.test(line));
+  const close = lines.findLastIndex((line) => DRAWN_RULE.test(line) || MORE_RULE.test(line));
   if (close < 0 || close < lines.length - 7) return null;
   if (!lines.slice(close + 1).some((line) => CLAUDE_FOOTER.test(line) || CLAUDE_PASTE_FOOTER.test(line))) return null;
   const open = lines
     .slice(0, close)
-    .findLastIndex((line) => DRAWN_RULE.test(line) || NAMED_RULE.test(line));
+    .findLastIndex((line) => DRAWN_RULE.test(line) || NAMED_RULE.test(line) || MORE_RULE.test(line));
+  const width = lines[close].trim().length || 80;
+  if (open >= 0 && (MORE_RULE.test(lines[open]) || MORE_RULE.test(lines[close]))) {
+    const parts = lines.slice(open + 1, close).map((line) => line.replace(CLAUDE_PROMPT_RULE, "").trim());
+    return { promptAt: open + 1, endAt: close, parts, width, clipped: true };
+  }
   if (open < 0 || !CLAUDE_PROMPT_RULE.test(lines[open + 1] ?? "")) return null;
   const c = composerParts(lines.slice(open + 1, close), CLAUDE_PROMPT_RULE);
   if (!c) return null;
-  return { promptAt: open + 1 + c.prompt, endAt: close, parts: c.parts };
+  return { promptAt: open + 1 + c.prompt, endAt: close, parts: c.parts, width };
 }
 
 function codexComposer(lines) {
   const model = lines.findLastIndex((line) => CODEX_MODEL_LINE.test(line));
   const footer = lines.findLastIndex((line) => /^\s{2}/.test(line) && CODEX_FOOTER.test(line));
-  const end = model >= 0 && model >= lines.length - 3 ? model : footer;
+  let end = model >= 0 && model >= lines.length - 3 ? model : footer;
+  // A draft taller than the pane has an arrow at the edge of its first row and
+  // pushes the footer out.
+  const clipped = CODEX_MORE.test(lines.findLast((line) => CODEX_PROMPT_RULE.test(line)) ?? "");
+  if (clipped && end < lines.length - 3) end = lines.length;
   if (end < 0 || end < lines.length - 3) return null;
   const c = composerParts(lines.slice(0, end), CODEX_PROMPT_RULE);
   if (!c) return null;
-  return { promptAt: c.prompt, endAt: end, parts: c.parts };
+  const width = Math.max(80, ...lines.slice(0, end).map((line) => line.trim().length));
+  if (clipped) c.parts[0] = c.parts[0].replace(CODEX_MORE, "");
+  return { promptAt: c.prompt, endAt: end, parts: c.parts, width, clipped };
 }
 
 function opencodeComposer(lines) {
@@ -84,7 +98,7 @@ function opencodeComposer(lines) {
     .slice(0, -1)
     .map((line) => line.replace(/^\s*┃/, "").trim())
     .filter(Boolean);
-  return { promptAt: blockStart, endAt: bar - 1, parts };
+  return { promptAt: blockStart, endAt: bar - 1, parts, width: lines[bar].trim().length || 80 };
 }
 
 const EMPTY_PLACEHOLDER = {
@@ -114,7 +128,8 @@ export function agentKind(app) {
 // { empty: true } when it holds nothing (or only the agent's placeholder),
 // else { text, lines, rows, parts, chips }: the draft joined by spaces, its
 // non-empty rows, the raw screen rows from the prompt row to the end of the
-// composer (blank ones included), and whether it holds a paste or image chip.
+// composer (blank ones included), whether it holds a paste or image chip, and
+// whether rows of it may be scrolled out of view (clipped).
 export function readComposer(kind, result) {
   const k = agentKind(kind);
   if (!k || result?.code !== 0) return null;
@@ -130,10 +145,18 @@ export function readComposer(kind, result) {
   let rows;
   if (k === "opencode") {
     const lastNonEmpty = all.findLastIndex((line) => line.trim());
-    const keptLines = all.slice(Math.max(0, lastNonEmpty + 1 - 60), lastNonEmpty + 1);
+    // Anchored on the bar: on a tall screen the footer can sit far below the composer.
+    const bar = all.findLastIndex((line) => OPENCODE_BAR.test(line));
+    const start = Math.max(0, (bar < 0 ? lastNonEmpty : bar) + 1 - 60);
+    const keptLines = all.slice(start, lastNonEmpty + 1);
     c = opencodeComposer(keptLines);
     if (!c) return null;
     rows = keptLines.slice(c.promptAt, c.endAt);
+    // OpenCode scrolls a draft past about a third of the pane's height and shows
+    // no sign of it, so a draft that fills that much may have hidden rows.
+    const blank = (row) => row === undefined || /^\s*┃?\s*$/.test(row);
+    const shown = rows.length - blank(rows[0]) - blank(rows.at(-1)) - blank(rows.at(-2));
+    c.clipped = shown >= Math.max(5, Math.floor(all.length / 3) - 1);
   } else {
     const tail = [];
     all.forEach((line, i) => {
@@ -142,19 +165,21 @@ export function readComposer(kind, result) {
     const kept = tail.slice(-45);
     c = (k === "claude" ? claudeComposer : codexComposer)(kept.map((r) => r.line));
     if (!c) return null;
-    rows = all.slice(kept[c.promptAt].i, kept[c.endAt].i);
+    rows = all.slice(kept[c.promptAt].i, kept[c.endAt]?.i);
   }
   const text = c.parts.join(" ");
-  if (text === "") return { empty: true };
+  if (text === "") return { empty: true, width: c.width };
   // An empty composer that shows a known placeholder is still empty, but the
   // placeholder is reported so the insert can tell it apart.
-  if (EMPTY_PLACEHOLDER[k](text)) return { empty: true, placeholder: text };
+  if (EMPTY_PLACEHOLDER[k](text)) return { empty: true, placeholder: text, width: c.width };
   return {
     text,
     lines: c.parts.length,
     rows,
     parts: c.parts,
     chips: hasPasteChip(text),
+    width: c.width,
+    clipped: Boolean(c.clipped),
   };
 }
 
@@ -290,6 +315,45 @@ export function wrapsSecret(draft) {
   return false;
 }
 
+// The terminal that really has focus: a terminal.show replacement, else the
+// terminal itself. Never `agent`, which is the agent a block shows and stays set
+// while another terminal has focus.
+export const focusedTerminal = (f) => f?.shown ?? f?.terminal ?? null;
+
+// The original draft as it may be stored, and whether the laid-out rows hold a
+// secret the draft text did not show (then the job counts as holding secrets).
+// The rows keep the person's line breaks, but a pattern that needs a space
+// between keyword and value, or a value wrapped over a row, can slip past them.
+// So no value found in either text, nor an 8-character piece of it, may remain:
+// if one does, the redacted draft text is stored instead, and any piece still in
+// it is blanked.
+export function redactedOriginal(redactor, draftText, laid) {
+  const squash = (v) => v.replace(/\s+/g, "");
+  const fromDraft = findSecrets(draftText).map((m) => m.secret);
+  const fromLaid = findSecrets(laid).map((m) => m.secret);
+  const extra = fromLaid.some((v) => !fromDraft.some((d) => squash(d).includes(squash(v))));
+  const pieces = [...fromDraft, ...fromLaid].flatMap((v) => v.split(/\s+/)).filter((w) => w.length >= 3)
+    .flatMap((w) => (w.length <= 8 ? [w] : Array.from({ length: w.length - 7 }, (_, i) => w.slice(i, i + 8))));
+  const leaks = (t) => pieces.some((p) => t.includes(p));
+  let text = redactor.redact(laid);
+  if (leaks(text)) text = redactor.redact(draftText);
+  if (leaks(text)) {
+    // One pass over the marked positions: replacing in a loop could match the
+    // mark itself ("red" in "[redacted]") and never end.
+    const hit = new Array(text.length).fill(false);
+    for (const p of pieces) {
+      for (let i = text.indexOf(p); i >= 0; i = text.indexOf(p, i + 1)) hit.fill(true, i, i + p.length);
+    }
+    let out = "";
+    for (let i = 0; i < text.length; i++) {
+      if (!hit[i]) out += text[i];
+      else if (!hit[i - 1]) out += "[redacted]";
+    }
+    text = out;
+  }
+  return { text, extra };
+}
+
 export function createRedactor() {
   const secretValues = [];
   const indexBySecret = new Map();
@@ -411,6 +475,23 @@ export async function readAgentsMd({ exec, readTextFile }, root) {
 // sanitize
 // ---------------------------------------------------------------------------
 
+// Characters that hide or reorder text, or smuggle instructions (the tag block),
+// in a preview or a paste. Keep this list identical in meaning to BAD_CONTROL in
+// paste.py. U+FE00-FE0F are not listed: emoji need U+FE0F.
+const HIDDEN = /[\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\u206a-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/u;
+const JOINER = /[\u200c\u200d]/;
+// A joiner is real text only between two non-ASCII characters that are not
+// hidden or joiners themselves (emoji sequences, Persian); anywhere else it hides.
+const stray = (cps, i) => {
+  const ch = cps[i];
+  if (!JOINER.test(ch)) return HIDDEN.test(ch);
+  const [p, n] = [cps[i - 1], cps[i + 1]];
+  const plain = (c) => c !== undefined && c.codePointAt(0) > 127 && !HIDDEN.test(c) && !JOINER.test(c);
+  return !(plain(p) && plain(n));
+};
+export const hasHiddenChars = (text) => typeof text === "string" && [...text].some((_, i, cps) => stray(cps, i));
+const stripHidden = (text) => [...text].filter((_, i, cps) => !stray(cps, i)).join("");
+
 export function sanitize(raw) {
   if (typeof raw !== "string") return "";
   let s = raw;
@@ -420,7 +501,7 @@ export function sanitize(raw) {
   s = s.replace(/\x1b[ -/]*[@-~]/g, "");
   s = s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, "");
   // bidi overrides and zero-width characters can hide or reorder text in the preview
-  s = s.replace(/[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, "");
+  s = stripHidden(s);
   return s.trim();
 }
 
@@ -546,6 +627,15 @@ export function missingLiterals(draft, output) {
   return found.filter((f) => !output.includes(f.text)).map((f) => f.text);
 }
 
+// Rewrites are full of "e.g." and "and/or" pairs. Taking those for invented
+// literals would hold nearly every rewrite back from automatic replacement. A
+// pair that starts at a usual source folder still counts as a path.
+const PATH_ROOTS = /^(?:src|lib|app|apps|bin|etc|usr|var|tmp|opt|home|test|tests|docs|mods|packages|scripts|config|public|internal|cmd|pkg|server|client|api)\//i;
+function isProse(tok) {
+  if (/^(?:e\.g|i\.e)$/i.test(tok)) return true;
+  return /^[\p{L}-]+\/[\p{L}-]+$/u.test(tok) && !tok.startsWith("-") && !PATH_ROOTS.test(tok);
+}
+
 export function missingPlaceholders(input, output) {
   if (typeof input !== "string" || typeof output !== "string") return [];
   const found = [];
@@ -582,7 +672,8 @@ export function rewriteWarnings({ redactedDraft, redactedAgents, prompt }) {
   if (lostPlaceholders.length) warnings.push(`Secret placeholder(s) missing from the rewrite: ${lostPlaceholders.join(", ")}.`);
   const lost = missingLiterals(redactedDraft, prompt);
   if (lost.length) warnings.push(`Not in the rewrite: ${lost.join(", ")}`);
-  const added = missingLiterals(prompt, `${redactedDraft}\n${redactedAgents ?? ""}`);
+  const added = missingLiterals(prompt, `${redactedDraft}\n${redactedAgents ?? ""}`)
+    .filter((text) => !isProse(text));
   if (added.length) warnings.push(`Added by the rewrite: ${added.join(", ")}`);
   return warnings;
 }
@@ -601,6 +692,67 @@ export function clearKeys(kind, rows) {
     keys.push("ctrl-e", "ctrl-u", "backspace", "delete");
   }
   return keys;
+}
+
+// Raw input for paste.py. Clear and paste must be separate writes: the clear is
+// ignored by Claude when it shares a write with the paste or comes in one long
+// burst, so it is 7-byte frames, at least `rows + 1` and never fewer than 12.
+export const CLEAR_FRAME = "\x05\x15\x7f\x1b[3~";
+const PASTE_OPEN = "\x1b[200~";
+const PASTE_CLOSE = "\x1b[201~";
+
+export function clearChunks(kind, rows) {
+  if (kind !== "claude" && kind !== "codex" && kind !== "opencode") throw new Error(`unknown agent kind: ${kind}`);
+  return Array.from({ length: Math.max(12, rows + 1) }, () => CLEAR_FRAME);
+}
+
+// Inside a paste only \n and \t may be control characters: C0, DEL and C1 (a CR
+// would submit, an ESC could end the paste) are refused.
+const BAD_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+export const hasControlBytes = (text) => typeof text === "string" && (BAD_CONTROL.test(text) || hasHiddenChars(text));
+
+// One bracketed paste, one frame.
+export function pasteChunks(text) {
+  if (typeof text !== "string" || text === "") throw new TypeError("text must be a non-empty string");
+  if (hasControlBytes(text)) throw new Error("control bytes are not allowed");
+  return [PASTE_OPEN + text + PASTE_CLOSE];
+}
+
+// The only chunk forms paste.py accepts, checked again here before calling it.
+export function isAllowedChunk(chunk) {
+  if (chunk === CLEAR_FRAME) return true;
+  return typeof chunk === "string" && chunk.startsWith(PASTE_OPEN) && chunk.endsWith(PASTE_CLOSE)
+    && chunk.length > PASTE_OPEN.length + PASTE_CLOSE.length
+    && !hasControlBytes(chunk.slice(PASTE_OPEN.length, -PASTE_CLOSE.length));
+}
+
+// UTF-8, then base64. The app's script engine has btoa but no TextEncoder, and
+// encodeURIComponent throws on half a surrogate pair, so those are replaced.
+export const toBase64 = (text) => btoa(encodeURIComponent(text.replace(/[\ud800-\udfff]/gu, "\ufffd"))
+  .replace(/%([0-9A-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))));
+
+// The draft as the person typed it, rebuilt from the composer's raw rows: the
+// prompt mark and the margin come off, blank rows and deeper indentation stay,
+// and a row joins the one before it with a space only when its first word would
+// not have fitted in `width` (a line that exactly filled the box may be joined).
+export function layoutDraft(rows, kind, width) {
+  const margin = kind === "opencode" ? 3 : 2;
+  const strip = (row, i) => (kind === "opencode"
+    ? row.replace(/^\s*┃ ? ?/, "")
+    : i === 0 ? row.replace(/^\s*[❯›][ \u00a0]?/, "") : row.replace(/^ {1,2}/, "")).trimEnd();
+  const lines = rows.map(strip);
+  while (lines.length && lines[0] === "") lines.shift();
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const room = (Number.isFinite(width) && width > 0 ? width : 80) - margin;
+  const out = [];
+  for (const line of lines) {
+    const prev = out[out.length - 1];
+    const word = line.split(" ")[0];
+    if (prev && prev !== "" && line !== "" && !line.startsWith(" ") && prev.length + 1 + word.length > room) {
+      out[out.length - 1] = `${prev} ${line}`;
+    } else out.push(line);
+  }
+  return out.join("\n");
 }
 
 export function tempDirArgs(os) {
@@ -686,10 +838,12 @@ export function stderrNote(stderr) {
 // Opt-in codex backend
 // ---------------------------------------------------------------------------
 
-// Missing config defaults to opencode; unknown or malformed fails closed.
-export function parseBackendConfig(text) {
-  if (text === null || text === undefined) return "opencode";
-  const invalid = () => new Error('invalid prompt-improver.json: expected {"backend":"codex"}');
+// Machine opt-in beside the mod: backend, how a finished rewrite is applied,
+// and how many history entries are kept on disk.
+export function parseMachineConfig(text) {
+  const out = { backend: "opencode", replace: "auto", history: 50 };
+  if (text === null || text === undefined) return out;
+  const invalid = (why = "invalid prompt-improver.json") => new Error(`${why}: expected backend, replace and history`);
   if (typeof text !== "string") throw invalid();
   let config;
   try {
@@ -698,10 +852,22 @@ export function parseBackendConfig(text) {
     throw invalid();
   }
   if (typeof config !== "object" || config === null || Array.isArray(config)) throw invalid();
-  const keys = Object.keys(config);
-  if (keys.length !== 1 || keys[0] !== "backend") throw invalid();
-  if (config.backend !== "opencode" && config.backend !== "codex") throw invalid();
-  return config.backend;
+  for (const key of Object.keys(config)) {
+    if (!["backend", "replace", "history"].includes(key)) throw invalid(`invalid prompt-improver.json: unknown key ${key}`);
+  }
+  if ("backend" in config) {
+    if (config.backend !== "opencode" && config.backend !== "codex") throw invalid();
+    out.backend = config.backend;
+  }
+  if ("replace" in config) {
+    if (config.replace !== "auto" && config.replace !== "confirm") throw invalid();
+    out.replace = config.replace;
+  }
+  if ("history" in config) {
+    if (!Number.isInteger(config.history) || config.history < 0 || config.history > 500) throw invalid();
+    out.history = config.history;
+  }
+  return out;
 }
 
 // The prompt-rewriter.md body after its front matter, used as developer text.

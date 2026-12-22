@@ -8,11 +8,12 @@ import {
 } from "herdr";
 import {
   agentKind, readComposer, unknownPlaceholders, isAllowedChunk, toBase64, parseMachineConfig, focusedTerminal,
+  modelLabel, MODEL_CHOICES,
 } from "./improver.js";
 import { insertRewrite, replaceInBackground } from "./insert.js";
 import { store, settleJob, undoJob, insertJob, settleOwned, expireJobs, holdReason, canUndo, canInsert, originalPreview, entryNotes } from "./jobs.js";
 import {
-  DEFAULTS, ownDir, loadSettings, loadBackend, baseName, isRemote, readScreen, rewriteDraft,
+  DEFAULTS, ownDir, loadSettings, loadBackend, saveChoice, baseName, isRemote, readScreen, rewriteDraft,
 } from "./rewrite.js";
 
 const SHOW_MS = 20000;
@@ -98,9 +99,16 @@ export default class PromptImprover extends View {
       this.listen(cx);
       return;
     }
+    if (this.view === "history") {
+      this.choice = null;
+      this.choiceError = "";
+      this.pickerOpen = false;
+      this.choiceBusy = false;
+    }
     if (checking()) return;
     this.listen(cx);
     if (this.view === "indicator") this.startRunner(cx);
+    if (this.view === "history") this.refreshChoice(cx);
   }
 
   // Polls the store on this copy's own timer. The host charges a file read or a
@@ -187,8 +195,8 @@ export default class PromptImprover extends View {
         return fail(String(e?.message ?? e));
       }
       this.loadHistory(cfg.history);
-      const settings = await loadSettings(ownDir(), cfg.backend);
-      store.update(id, { model: cfg.backend === "codex" ? "Codex (ChatGPT)" : settings.model });
+      const settings = await loadSettings(ownDir(), cfg);
+      store.update(id, { model: modelLabel({ backend: cfg.backend, model: settings.model }) });
       const out = await rewriteDraft(cx, {
         terminal, kind, cwd, backend: cfg.backend, settings, stop,
         // The original is in the store, and saved, before anything is sent.
@@ -347,8 +355,8 @@ export default class PromptImprover extends View {
       return this.fail(cx, String(e?.message ?? e));
     }
     if (this.closed) return;
-    const settings = await loadSettings(ownDir(), config.backend);
-    this.model = config.backend === "codex" ? "Codex (ChatGPT)" : settings.model;
+    const settings = await loadSettings(ownDir(), config);
+    this.model = modelLabel({ backend: config.backend, model: settings.model });
     const target = resolveTarget();
     if (target.error) return this.fail(cx, target.error);
     const out = await rewriteDraft(cx, {
@@ -536,6 +544,51 @@ export default class PromptImprover extends View {
     return v_flex().id("pi-indicator").max_w(440).children(rows);
   }
 
+  refreshChoice(cx) {
+    this.choiceBusy = true;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const cfg = await loadBackend();
+        const settings = await loadSettings(ownDir(), cfg);
+        this.choice = { backend: cfg.backend, model: settings.model };
+        this.choiceError = "";
+      } catch (e) {
+        this.choice = null;
+        this.choiceError = String(e?.message ?? e);
+      } finally {
+        this.choiceBusy = false;
+        cx.notify();
+      }
+    });
+  }
+
+  togglePicker(cx) {
+    if (this.choiceBusy) return;
+    this.pickerOpen = !this.pickerOpen;
+    if (this.pickerOpen) this.refreshChoice(cx);
+    else cx.notify();
+  }
+
+  pickChoice(cx, choice) {
+    if (this.choiceBusy) return;
+    this.choiceBusy = true;
+    this.choiceError = "";
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        await saveChoice(choice.backend, choice.model);
+        this.choice = { backend: choice.backend, model: choice.model };
+        this.pickerOpen = false;
+      } catch (e) {
+        this.choiceError = String(e?.message ?? e);
+      } finally {
+        this.choiceBusy = false;
+        cx.notify();
+      }
+    });
+  }
+
   renderEntry(t, job) {
     const open = this.open === job.id;
     const id = (what) => `pi-${what}-${job.id}`;
@@ -573,15 +626,40 @@ export default class PromptImprover extends View {
   renderHistory() {
     const t = theme();
     const jobs = store.list();
-    const header = h_flex().flex_none().items_center().justify_between().px(8).py(6).border_b_1().border_color(t.border)
-      .child(div().text_color(t.muted).child("Prompts"))
+    const current = this.choice;
+    const choiceLabel = this.choiceError && !current ? this.choiceError : (current ? modelLabel(current) : (this.choiceBusy ? "Loading…" : "Model"));
+    const modelBtn = div().id("pi-model").max_w_full().px(8).py(2).rounded(4).cursor_pointer()
+      .text_size(12).text_color(this.choiceError && !current ? t.blocked : t.foreground).bg(t.raised).hover((s) => s.bg(t.hover))
+      .tooltip("Choose the model that improves prompts")
+      .on_click((_e, cx) => this.togglePicker(cx))
+      .child(div().truncate().child(choiceLabel));
+    const header = h_flex().flex_none().items_center().gap(8).px(8).py(6).border_b_1().border_color(t.border)
+      .child(div().flex_none().text_color(t.muted).child("Prompts"))
+      .child(div().flex_1().min_w(0).child(modelBtn))
       .when(jobs.length > 0, (el) => el.child(button(t, "pi-clear", "Clear history", "Forget every finished entry", () => {
         for (const j of store.list()) if (!["running", "applying"].includes(j.state)) store.remove(j.id);
       })));
+    const choices = [...MODEL_CHOICES];
+    if (current && !choices.some((c) => c.backend === current.backend && c.model === current.model)) {
+      choices.push({ backend: current.backend, model: current.model });
+    }
+    const picker = !this.pickerOpen ? null : v_flex().id("pi-picker").flex_none().px(8).py(6).gap(2).border_b_1().border_color(t.border).bg(t.background)
+      .children(choices.map((c, i) => {
+        const active = Boolean(current && c.backend === current.backend && c.model === current.model);
+        const label = modelLabel(c);
+        return div().id(`pi-choice-${i}`).flex_none().px(8).py(4).rounded(4).cursor_pointer()
+          .text_color(active ? t.accent : t.foreground).bg(active ? t.raised : t.background)
+          .hover((s) => s.bg(t.hover)).truncate()
+          .on_click((_e, cx) => this.pickChoice(cx, c))
+          .child((active ? "✓ " : "  ") + label);
+      }))
+      .when(Boolean(this.choiceError && current), (el) => el.child(div().flex_none().px(8).py(2).text_color(t.blocked).whitespace_normal().child(this.choiceError)));
     const body = jobs.length === 0
       ? div().p(12).whitespace_normal().text_color(t.dim).child("No improved prompts yet. Run mod.open:prompt-improver in an agent with a draft.")
       : v_flex().p(4).gap(2).children(jobs.map((j) => this.renderEntry(t, j)));
-    return v_flex().id("pi-history").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_size(12).child(header)
+    return v_flex().id("pi-history").size_full().min_h(0).rounded(10).overflow_hidden().bg(t.background).border_1().border_color(t.border).text_size(12)
+      .child(header)
+      .when(Boolean(picker), (el) => el.child(picker))
       .child(div().id("pi-scroll").flex_1().min_h(0).overflow_y_scrollbar().child(body));
   }
 

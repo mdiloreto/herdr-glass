@@ -1,7 +1,9 @@
 const { test } = require("node:test");
+const { spawnSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const moduleApi = require("node:module");
+const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
@@ -200,6 +202,67 @@ test("agent-resume: a not-live listed terminal keeps its memory", async () => {
   const env = setup({ terms: [term({ state: "exited" })], seen: lostSeen });
   new View().render(env.cx);
   assert.deepEqual(env.store["agent-resume.seen"], lostSeen);
+});
+
+// Lane labels, and the environment the resumed Claude must get from them.
+const LANES = [
+  [{ lane_mode: "driver", lane_of: "t1jc" }, "driver t1jc"],
+  [{}, "unset unset"],
+  [{ lane_mode: "driver" }, "unset unset"],
+  [{ lane_mode: "root", lane_of: "t1jc" }, "unset unset"],
+  [{ lane_mode: "unit", lane_of: "t1; touch pwned" }, "unset unset"],
+  [{ lane_mode: "unit", lane_of: "t1\n" }, "unset unset"],
+];
+
+// Runs a typed resume line in a real shell, with a Claude that prints its lane environment.
+function laneEnvOf(t, line) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, "claude");
+  fs.writeFileSync(bin, '#!/bin/sh\necho "${LANE_MODE-unset} ${LANE_COORDINATOR-unset}"\n', { mode: 0o755 });
+  const env = { ...process.env, HERDR_CLAUDE_BIN: bin };
+  delete env.LANE_MODE;
+  delete env.LANE_COORDINATOR;
+  return spawnSync("bash", ["-c", line], { cwd: dir, env, encoding: "utf8" }).stdout.trim();
+}
+
+test("agent-resume: a resumed lane gets its LANE_* environment back from its labels", async (t) => {
+  const View = await load();
+  for (const [labels, want] of LANES) {
+    const env = setup({ terms: [term({ labels: { "claude.session": SESSION, ...labels } })], seen: lostSeen });
+    new View().render(env.cx);
+    await env.flush();
+    assert.equal(laneEnvOf(t, env.sends[0][2]), want, JSON.stringify(labels));
+  }
+});
+
+test("agent-resume.sh: a resumed lane gets its LANE_* environment back from its labels", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-hc-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Only a stand-in hc on PATH: the real one would reach the live core.
+  fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh
+case $1 in
+  ls) echo '{"terminals":[{"address":"t1"}]}' ;;
+  get) cat "$FAKE_TERM" ;;
+  send) printf '%s' "$3" >"$FAKE_SENT" ;;
+esac
+`, { mode: 0o755 });
+  const script = path.join(root, "mods", "agent-resume", "headless", "agent-resume.sh");
+  const files = { FAKE_TERM: path.join(dir, "term.json"), FAKE_SENT: path.join(dir, "sent") };
+  for (const claudeDir of [dir, undefined]) {
+    for (const [labels, want] of LANES) {
+      const terminal = term({ labels: { "claude.session": SESSION, "claude.dir": claudeDir, ...labels } });
+      fs.writeFileSync(files.FAKE_TERM, JSON.stringify(terminal));
+      const run = spawnSync("bash", [script], {
+        env: { ...process.env, ...files, PATH: `${dir}:${process.env.PATH}` },
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, run.stderr);
+      const line = fs.readFileSync(files.FAKE_SENT, "utf8");
+      assert.equal(line.startsWith("cd "), claudeDir !== undefined, line);
+      assert.equal(laneEnvOf(t, line), want, JSON.stringify(labels));
+    }
+  }
 });
 
 test("layouts: glass-insights mounts the agent-resume daemon and the mod files exist", () => {

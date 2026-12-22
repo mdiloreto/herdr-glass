@@ -121,7 +121,7 @@ To turn it off, run `herdr-app do layout.hide --id fleet-resources-daemon` with 
 
 ### Go to anything
 
-`ctrl-space space` (or `ctrl-shift-k`) searches agents, panes, tabs and spaces, with a preview of the highlighted terminal. It matches words however you separate them (`autoname`, `auto name`, `auto-name`), forgives small typos, and also looks at terminal ids, terminal titles, an agent's last report and the names a tab or session had before. Earlier names are kept from the moment this version is installed. For pull requests with a local checkout open, type an exact number such as `#50`, or search by PR title or branch. Enter jumps to the matching workspace tab. To find a PR without an open checkout, look it up in the Branch PR sidebar.
+`ctrl-space space` (or `ctrl-shift-k`) searches agents, panes, tabs and spaces, with a preview of the highlighted terminal. It matches words however you separate them (`autoname`, `auto name`, `auto-name`), forgives small typos, and also looks at the titles pane headers show, terminal ids, terminal titles, an agent's last report and the names a tab or session had before. Earlier names are kept from the moment this version is installed. For pull requests with a local checkout open, type an exact number such as `#50`, or search by PR title or branch. Enter jumps to the matching workspace tab. To find a PR without an open checkout, look it up in the Branch PR sidebar.
 
 <img src="docs/images/goto.webp" alt="Search popup listing agents and tabs with a terminal preview" width="800">
 
@@ -149,6 +149,8 @@ The `agent-names` mod runs in the background of the `glass-insights` layout.
 **It also renames tabs you named.** Your name is passed along as a hint and may be replaced: right away for names that existed before the layout first loaded, after 10 minutes for names you type later. Tabs holding only idle shells that you have used keep your name. Unused ones on this machine are still marked and closed by tab cleanup, below, even if you named them.
 
 **What it sends.** When a tab's task or panes change, usually at most once every 10 minutes per tab: the space name, the tab's current name, any name you typed, and for each pane the program, status, session or terminal title (a shell's title can include your user name, host and path), current step, folder and branch. For up to two panes per tab that run an agent or report a status, and have no title or step, it also reads the last 40 lines on screen and sends up to 480 characters of each.
+
+**It corrects its own mistakes.** A name that carries a pull request or ticket the tab does not mention, misses the one in the agent's note, is a raw branch or agent slug, or repeats another tab in the space is sent again, up to twice for the same task, with that name and what is wrong with it. For a repeated name it also sends the names of up to eight other tabs in that space. A name you typed is never corrected this way.
 
 **Where it goes.** It tries these command line tools in order until one gives a usable name:
 

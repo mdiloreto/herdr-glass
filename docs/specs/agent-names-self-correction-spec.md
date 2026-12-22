@@ -65,7 +65,7 @@ A new pure module, `check.js`, returns the problems of a name after `formatTabNa
 - The prompt leaves the failing name out of `Current name` and carries `Rejected name: <name> (<reason>)`, one line for the tab's own wrong name and one for the last rejected reply. For a duplicate it also carries `Other tabs: ...`, the names in that space. Neither line is part of the fingerprint.
 - When the corrections are spent and the last reply fails too, a tab with no name, with only its program's name, or with a wrong name of the mod gets the rule-made name if that one passes the check. A good current name stays, and so does a name that changed since the last render.
 - When every namer was down, the record says `by: "rule"`, also when the name was kept. Such a tab is tried again once an hour. That does not spend `fixes`.
-- The fallback name is applied only when it passes the check.
+- The rule-made name is applied only when it passes the check. One exception: a tab with no name of its own (none, or only its program's) takes it even when another tab in the space already has that name.
 - A tab is not queued while its job runs, or for one minute after a rename that has not landed. The running job is kept in memory and `named` is written when it ends, so a job cut by a reload runs again.
 - `shared()` can return an old value after a write. The last record and a name typed live stay in memory until the shared state shows them.
 - When a retry is waiting for a time, the poll timer asks for a render once it is due.

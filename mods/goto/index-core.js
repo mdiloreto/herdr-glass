@@ -1,8 +1,14 @@
 import { laneMetadata, laneBadge } from "./lane.js";
 import { localTerminalsByAddress, panePrContext } from "./prs.js";
-import { stripOsc } from "./score.js";
+import { plainLine } from "./score.js";
 
-const field = (name, text) => ({ name, text: text ?? "" });
+const MAX_FIELD_TEXT = 512;
+const field = (name, text) => {
+  const value = text ?? "";
+  // The label is shown, so only the other fields are cut.
+  if (name === "label" || typeof value !== "string" || value.length <= MAX_FIELD_TEXT) return { name, text: value };
+  return { name, text: value.slice(0, MAX_FIELD_TEXT) };
+};
 const stripMachinePrefix = (value, machine) =>
   typeof value === "string" && machine && (value.startsWith(`${machine}/`) || value.startsWith(`${machine}:`))
     ? value.slice(machine.length + 1) : value;
@@ -48,7 +54,14 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
   const prIdentity = (pr) => pr.url || `${pr.number}\0${pr.title}`;
   const earlierOf = (key) => {
     const list = earlier && typeof earlier === "object" ? earlier[key] : null;
-    return Array.isArray(list) ? list.filter((n) => typeof n === "string" && n) : [];
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const n of list) {
+      if (typeof n !== "string") continue;
+      const clean = plainLine(n);
+      if (clean) out.push(clean);
+    }
+    return out;
   };
   const reportOf = (term) => {
     if (typeof term?.report?.msg === "string") return term.report.msg;
@@ -78,6 +91,7 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
     for (const c of s.tabs) {
       const inTab = byTab.get(c.id) ?? [];
       const labels = [], tabFields = [], tabFieldKeys = new Set(), tabMeta = [];
+      const tabEarlier = earlierOf(`tab:${c.id}`);
       const tabPrs = new Map();
       const addTabField = (fieldName, text) => {
         if (!text) return;
@@ -101,11 +115,15 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         const inferredAddressMachine = rawAddress.match(/^([^/:]+)[/:]/)?.[1] ?? "";
         const addressMachine = term?.machine ?? term?.machine_id ?? (inferredAddressMachine || machine);
         const address = stripMachinePrefix(rawAddress, addressMachine);
-        const rawTitle = stripOsc(typeof term?.title === "string" ? term.title : "");
+        const rawTitle = plainLine(term?.title);
         const title = rawTitle && rawTitle !== label && rawTitle !== session && rawTitle !== address
           && rawTitle !== rawAddress ? rawTitle : "";
-        const report = reportOf(term);
+        const report = plainLine(reportOf(term));
         const paneEarlier = earlierOf(`pane:${p.pane}`);
+        const seenEarlier = new Set();
+        const earlierNames = [];
+        for (const n of paneEarlier) if (!seenEarlier.has(n)) { seenEarlier.add(n); earlierNames.push(n); }
+        for (const n of tabEarlier) if (!seenEarlier.has(n)) { seenEarlier.add(n); earlierNames.push(n); }
         labels.push(session);
         addTabField("role", lane.role);
         addTabField("lane", lane.lane);
@@ -133,7 +151,7 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         paneFields.push(field("space", s.name), field("folder", folder),
           field("address", address), field("report", report));
         if (title) paneFields.push(field("title", title));
-        for (const oldName of paneEarlier) paneFields.push(field("earlier", oldName));
+        for (const oldName of earlierNames) paneFields.push(field("earlier", oldName));
         paneFields.push(field("role", lane.role), field("lane", lane.lane), field("lane", lane.state), field("note", lane.note),
           field("role", lane.parent?.role), field("lane", lane.parent?.lane), field("lane", lane.parent?.state),
           field("note", lane.parent?.note),
@@ -153,7 +171,7 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
             branch, s.machine].filter(Boolean),
         });
       }
-      for (const oldName of earlierOf(`tab:${c.id}`)) addTabField("earlier", oldName);
+      for (const oldName of tabEarlier) addTabField("earlier", oldName);
       const label = c.named ? c.name : labels[0] ?? c.name;
       const tabPullRequests = [...tabPrs.values()];
       tabsOut.push({

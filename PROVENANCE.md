@@ -44,14 +44,14 @@ All Apache-2.0. Line ranges are those of this repository's files and of the upst
 | --- | --- | --- |
 | `mods/goto/name.js` (whole file) | `herdr-t3:mods/t3-picker/name.js` | Pane namer; we put the agent's session label first |
 | `mods/goto/zoom.js` 5-11 | `herdr-t3:mods/t3-picker/zoom.js` | Unzoom before focusing a pane |
-| `mods/goto/main.js` 434-435, 438, 452-454, 462-463 | `herdr-t3:mods/t3-picker/main.js` 100-101, 102, 115-117, 123-124 | Key hints, popup frame, search row, footer |
+| `mods/goto/main.js` 416-417, 420, 434-436, 444-445 | `herdr-t3:mods/t3-picker/main.js` 100-101, 102, 115-117, 123-124 | Key hints, popup frame, search row, footer |
 | `mods/goto/rows.js` 48-51 | `herdr-t3:mods/t3-picker/main.js` 71 | Blocked mark |
 | `mods/goto/rows.js` 62-63 | `herdr-t3:mods/t3-picker/main.js` 19-20 | Terminal icon and tinted program icon |
 | `mods/goto/rows.js` 92-93, 102 | `herdr-t3:mods/t3-picker/main.js` 74-75, 92 | Row label for screen readers, selection, Back tag |
 | `mods/goto/rows.js` 47 | `herdr-app:defaults/mods/agents/main.js` 211 | Working mark |
 | `mods/goto/rows.js` 52-53 | `herdr-app:defaults/mods/agents/main.js` 215-216 | Idle and done marks |
 | `mods/goto/rows.js` 67-81 | `herdr-app:defaults/frame/palette/main.js` 187-203 | Lit matched letters |
-| `mods/goto/score.js` 55-76 | `herdr-app:defaults/frame/palette/main.js` 113-129 | `fuzzy()`, with `export` added |
+| `mods/goto/score.js` 89-110 | `herdr-app:defaults/frame/palette/main.js` 113-129 | `fuzzy()`, with `export` added |
 | `mods/tui-goto/main.js` 30-64 | `herdr-app:defaults/mods/picker/main.js` 11-35 | Space colors |
 | `mods/tui-goto/main.js` 143-162 | same file, 49-60 | Popup state and machine list |
 | `mods/tui-goto/main.js` 311-323 | same file, 70-76 | Sub-agent count |

@@ -1,6 +1,7 @@
 // Plain node, no dependencies: node test/score.test.mjs
 import assert from "node:assert/strict";
-import { fuzzy, parseQuery, inScope, scoreItem, rank, orderEmpty, stripOsc, stripCodexSuffix, WEIGHTS } from "../score.js";
+import { performance } from "node:perf_hooks";
+import { fuzzy, parseQuery, inScope, scoreItem, rank, orderEmpty, stripOsc, stripCodexSuffix, plainLine, WEIGHTS } from "../score.js";
 
 const item = (id, kind, label, extra = {}, rest = []) => ({
   id, kind, status: null, ...extra,
@@ -22,6 +23,7 @@ assert.deepEqual(fuzzy("😀", "a😀b").hits, [1]);
 assert.deepEqual(fuzzy("e", "a😀e\u0301").hits, [2]);
 assert.equal(stripOsc("Codex title\u001b]0;Codex — work\u0007"), "Codex title");
 assert.equal(stripCodexSuffix("Feature title | mateod"), "Feature title");
+assert.equal(stripCodexSuffix("Feature  title   |   mateod"), "Feature  title");
 
 // Word starts and runs rank higher: "fr" is the F and R of "Finish release", not the f..r inside "fix-error-reporter".
 const words = [item("a", "pane", "fix-error-reporter"), item("b", "pane", "Finish release")];
@@ -243,4 +245,37 @@ const oldItem = item("old", "pane", "Current", {}, [{ name: "earlier", text: "Le
 assert.deepEqual(scoreItem("legacy", oldItem).why, { field: "earlier", text: "Legacy Widget" });
 assert.equal(scoreItem("current", item("current", "pane", "Current")).why, undefined);
 
+// A query missing a letter matches the candidate's longer prefix: "namng" for "naming", "qick" for "quick".
+const looseDecoy = item("loose-decoy", "pane", "new apple mango nice goose");
+const namingItem = item("naming", "pane", "naming");
+assert.ok(scoreItem("namng", namingItem), "namng finds naming");
+assert.equal(ids(rank([looseDecoy, namingItem], "namng"))[0], "naming", "namng beats the loose match");
+const quickItem = item("quick", "pane", "quick");
+const quickHit = scoreItem("qick", quickItem);
+assert.equal(quickHit?.field, "label");
+assert.deepEqual(quickHit?.hits, [0], "qick finds quick");
+// Two-letter inside matches are not found in title, earlier and report; a two-letter word is.
+const shortReport = item("short-report", "pane", "Current", {}, [{ name: "report", text: "waiting on ci" }]);
+assert.equal(scoreItem("ai", shortReport), null, "ai is not inside the report");
+assert.ok(scoreItem("ci", shortReport), "ci is a word in the report");
+assert.ok(scoreItem("on", shortReport), "on is a word in the report");
+// stripCodexSuffix is linear on long space runs, and still strips normally.
+const spaceRun = "x" + " ".repeat(30000) + "|" + " ".repeat(30000);
+const t0 = performance.now();
+assert.equal(stripCodexSuffix(spaceRun), spaceRun);
+assert.ok(performance.now() - t0 < 200, "long space run without suffix is linear");
+const spaceStrip = "x" + " ".repeat(30000) + "|" + " ".repeat(30000) + "mateod";
+const t1 = performance.now();
+assert.equal(stripCodexSuffix(spaceStrip), "x");
+assert.ok(performance.now() - t1 < 200, "long space run with suffix is linear");
+// plainLine: non-strings are empty; escape sequences, control characters, bidi controls and whitespace are handled.
+assert.equal(plainLine(null), "");
+assert.equal(plainLine(42), "");
+assert.equal(plainLine("A\u001b]0;title\u0007B"), "AB");
+assert.equal(plainLine("\u001b[31mred\u001b[0m"), "red");
+assert.equal(plainLine("a\nb\tc"), "a b c");
+assert.equal(plainLine("a\u200eb\u200fc"), "abc");
+assert.equal(plainLine("  a \n  b  "), "a b");
+assert.equal([...plainLine("x".repeat(400))].length, 300);
+assert.equal(plainLine("a".repeat(5000) + "\u001b]0;x\u0007"), "a".repeat(300));
 console.log("score.test.mjs: ok");

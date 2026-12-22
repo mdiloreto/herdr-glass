@@ -23,7 +23,41 @@ const FOLD_CACHE_MAX = 4096;
 
 export const normalize = (s) => (NON_ASCII.test(s) ? s.normalize("NFD").replace(COMBINING_MARKS, "") : s).toLowerCase().trim().replace(/\s+/g, " ");
 export const stripOsc = (s) => (s ?? "").replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "");
-export const stripCodexSuffix = (s) => (s ?? "").replace(/\s+\|\s+mateod$/i, "");
+const WHITESPACE = /\s/;
+export function stripCodexSuffix(s) {
+  const text = s ?? "";
+  if (typeof text !== "string") return "";
+  const suffix = "mateod";
+  if (text.length < suffix.length + 3 || text.slice(-suffix.length).toLowerCase() !== suffix) return text;
+  let i = text.length - suffix.length;
+  if (i === 0 || !WHITESPACE.test(text[i - 1])) return text;
+  while (i > 0 && WHITESPACE.test(text[i - 1])) i--;
+  if (i === 0 || text[i - 1] !== "|") return text;
+  i--;
+  if (i === 0 || !WHITESPACE.test(text[i - 1])) return text;
+  while (i > 0 && WHITESPACE.test(text[i - 1])) i--;
+  return text.slice(0, i);
+}
+
+const ANSI_CSI = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+const CONTROL = /[\x00-\x1f\x7f-\x9f]/g;
+const BIDI_CONTROLS = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+const PLAIN_INPUT_MAX = 4096;
+const PLAIN_LINE_MAX = 300;
+
+// One line of plain text for an indexed field: no escape sequences, control or bidi characters, whitespace runs or
+// runaway length. Non-strings are empty, so callers can pass raw app data.
+export function plainLine(s) {
+  if (typeof s !== "string") return "";
+  const text = stripOsc(s.slice(0, PLAIN_INPUT_MAX))
+    .replace(ANSI_CSI, "")
+    .replace(CONTROL, " ")
+    .replace(BIDI_CONTROLS, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const chars = Array.from(text);
+  return chars.length > PLAIN_LINE_MAX ? chars.slice(0, PLAIN_LINE_MAX).join("") : text;
+}
 
 function folded(s) {
   const cached = FOLD_CACHE.get(s);
@@ -175,13 +209,22 @@ function editWithin(a, b, max) {
   return prev[bl] <= max ? prev[bl] : max + 1;
 }
 
-// Distance from the query word to the start of a word or glued run.
+// Distance from the query word to the start of a word or glued run. The query may be missing a letter, so compare
+// against the candidate prefixes a typo could produce, not only the prefix as long as the query.
 function startDistance(q, candidate, max) {
   if (!candidate || q.charCodeAt(0) !== candidate.charCodeAt(0)) return max + 1;
   const qLen = q.length, candLen = candidate.length;
   if (candLen < qLen - max) return max + 1;
-  const segment = candLen > qLen ? candidate.slice(0, qLen) : candidate;
-  return editWithin(q, segment, max);
+  const last = Math.min(candLen, qLen + max);
+  let best = max + 1;
+  for (let len = qLen; len <= last; len++) {
+    const dist = editWithin(q, candidate.slice(0, len), max);
+    if (dist < best) {
+      best = dist;
+      if (best === 0) break;
+    }
+  }
+  return best;
 }
 
 function prepareWord(raw) {
@@ -234,7 +277,8 @@ function matchFolded(word, target, fieldName) {
         }
       }
       const at = t.text.indexOf(q);
-      if (at > 0) {
+      const hiddenShort = qLen < 3 && (fieldName === "title" || fieldName === "earlier" || fieldName === "report");
+      if (at > 0 && !hiddenShort) {
         better({ score: TIER.SUBSTRING + positional(i), loose: false, hits: spanHits(target, t.start + at, spanLen) });
       }
     }
@@ -261,7 +305,7 @@ function matchFolded(word, target, fieldName) {
         if (!t.text || t.text.charCodeAt(0) !== q.charCodeAt(0)) continue;
         let dist = startDistance(q, t.text, maxDist);
         if (t.text.length < qLen) {
-          const rd = startDistance(q, gluedFrom(tokens, i, qLen), maxDist);
+          const rd = startDistance(q, gluedFrom(tokens, i, qLen + maxDist), maxDist);
           if (rd < dist) dist = rd;
         }
         if (dist <= maxDist && dist < bestDist) { bestDist = dist; bestIdx = i; }

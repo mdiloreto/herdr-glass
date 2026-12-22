@@ -14,7 +14,7 @@ import { h_flex, v_flex, InputState, Input } from "gpui-base";
 import { theme, run, hc, closeOverlay, openOverlay, nextCommand, notify, props, focused, shared, setShared, settings, exec, panes, spaces, terminals, checking, agents, layout, machines } from "herdr";
 import { buildIndex } from "./index.js";
 import { namer, programOf } from "./name.js";
-import { updateNames } from "./names.js";
+import { collectNames, settleNames, updateNames } from "./names.js";
 import { moveTab } from "./move.js";
 import { refreshPrs } from "./prs.js";
 import { normalize, parseQuery, inScope, rank, orderEmpty } from "./score.js";
@@ -85,37 +85,19 @@ export default class Goto extends View {
           } finally { moving = false; }
         });
       });
-      // Keep earlier names of named tabs and agent panes; only publish when something changed.
+      // Keep earlier names of named tabs and every pane, stable for 6 ticks; only publish when something changed.
+      const seenNames = new Map();
       cx.timer.every(5000, () => {
         if (checking()) return;
-        const label = namer();
+        const sp = spaces();
+        const ps = panes();
+        if (!sp.length || !ps.length) return;
         const state = shared("goto.names") ?? {};
-        const tabMachine = new Map();
-        const current = [];
-        for (const s of spaces()) {
-          const machine = s.machine ?? "";
-          for (const c of s.tabs) {
-            tabMachine.set(c.id, machine);
-            if (c.named) current.push({ key: `tab:${c.id}`, name: c.name, machine });
-          }
-        }
-        for (const p of panes()) {
-          const program = programOf(p);
-          if (!program?.agent) continue;
-          const key = `pane:${p.pane}`;
-          const machine = p.machine ?? p.machine_id ?? tabMachine.get(p.tab) ?? "";
-          const name = label(p);
-          const address = p.address ?? p.terminal;
-          if (name === "shell" || name === address || name === program.name) {
-            const prev = state[key];
-            if (prev) current.push({ key, name: prev.now, machine });
-            continue;
-          }
-          current.push({ key, name, machine });
-        }
+        const current = collectNames({ sp, ps, programOf, label: namer() });
+        const settled = settleNames(seenNames, current, 6);
         const live = [];
         for (const m of machines()) if (m.layout === "ready") live.push(m.name ?? "");
-        const next = updateNames(state, current, live);
+        const next = updateNames(state, settled, live);
         if (next !== state) setShared("goto.names", next);
       });
       return;

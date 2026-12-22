@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
 import { buildIndexData } from "../index-core.js";
 import { prText } from "../prs.js";
 import { rank } from "../score.js";
@@ -205,7 +206,7 @@ const earlierIndex = buildIndexData({
   sp: [{ id: "local", name: "Work", tabs: [{ id: "old-tab", name: "Current tab", named: true, panes: 1 }] }],
   ps: [{ pane: "pane-old", terminal: "ab1c", tab: "old-tab", title: "Session alpha", cwd: "/repo", branch: "main" }],
   terminals: [{ address: "ab1c", title: "Deploy staging title", report: { msg: "waiting on ci" } }],
-  earlier: { "tab:old-tab": ["Legacy Widget"], "pane:pane-old": ["Old pane name"] },
+  earlier: { "tab:old-tab": ["Legacy Widget"], "pane:pane-old": ["Old pane name", "Legacy Widget"] },
   userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
   name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
 });
@@ -215,7 +216,11 @@ assert.equal(oldPane.fields.find((f) => f.name === "address").text, "ab1c");
 assert.equal(oldPane.fields.find((f) => f.name === "title").text, "Deploy staging title");
 assert.equal(oldPane.fields.find((f) => f.name === "report").text, "waiting on ci");
 assert.ok(oldPane.fields.some((f) => f.name === "earlier" && f.text === "Old pane name"));
+assert.ok(oldPane.fields.some((f) => f.name === "earlier" && f.text === "Legacy Widget"), "a pane also gets its tab's earlier name");
+assert.equal(oldPane.fields.filter((f) => f.name === "earlier").length, 2, "no duplicate earlier names");
 assert.ok(oldTab.fields.some((f) => f.name === "earlier" && f.text === "Legacy Widget"));
+assert.equal(rank([oldPane], "legacy")[0]?.item.id, "pane:pane-old", "a pane is found by its tab's earlier name");
+assert.deepEqual(rank([oldPane], "legacy")[0]?.why, { field: "earlier", text: "Legacy Widget" });
 assert.ok(oldTab.fields.some((f) => f.name === "earlier" && f.text === "Old pane name"));
 assert.ok(oldTab.fields.some((f) => f.name === "address" && f.text === "ab1c"));
 assert.ok(oldTab.fields.some((f) => f.name === "title" && f.text === "Deploy staging title"));
@@ -276,4 +281,76 @@ assert.equal(paneB.fields.find((f) => f.name === "report").text, "beta report");
 assert.equal(paneA.status, "idle");
 assert.equal(paneB.status, "blocked");
 
+// field() cuts every text to 512 characters, but not the shown label.
+const longLabel = "L".repeat(600);
+const capInput = {
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "tab-cap", name: longLabel, named: true, panes: 1 }] }],
+  ps: [{ pane: "pane-cap", tab: "tab-cap", terminal: "t-cap", cwd: "x".repeat(600), branch: "y".repeat(600) }],
+  terminals: [{ address: "t-cap", labels: {} }],
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+};
+const capIndex = buildIndexData(capInput);
+const capPane = capIndex.items.find((it) => it.id === "pane:pane-cap");
+assert.equal(capPane.label, longLabel, "the label is not cut");
+assert.equal(capPane.fields.find((f) => f.name === "label").text, longLabel);
+const capCwd = capPane.fields.find((f) => f.name === "cwd");
+assert.ok(capCwd);
+assert.equal(capCwd.text, "x".repeat(512));
+const capBranch = capPane.fields.find((f) => f.name === "branch");
+assert.ok(capBranch);
+assert.equal(capBranch.text, "y".repeat(512));
+// title goes through plainLine before comparison.
+const plainTitleInput = {
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "tab-pt", name: "Tab pt", panes: 1 }] }],
+  ps: [{ pane: "pane-pt", tab: "tab-pt", terminal: "t-pt", title: "Original" }],
+  terminals: [{ address: "t-pt", title: "Tab\u0000Name\nHere" }],
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+};
+const ptPane = buildIndexData(plainTitleInput).items.find((it) => it.id === "pane:pane-pt");
+const ptTitle = ptPane.fields.find((f) => f.name === "title");
+assert.ok(ptTitle);
+assert.equal(ptTitle.text, "Tab Name Here");
+// report goes through plainLine too.
+const plainReportInput = {
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "tab-pr", name: "Tab pr", panes: 1 }] }],
+  ps: [{ pane: "pane-pr", tab: "tab-pr", terminal: "t-pr", title: "Original" }],
+  terminals: [{ address: "t-pr", report: { msg: "Fix\u0000Login\nNow" } }],
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+};
+const prPane = buildIndexData(plainReportInput).items.find((it) => it.id === "pane:pane-pr");
+const prReport = prPane.fields.find((f) => f.name === "report");
+assert.ok(prReport);
+assert.equal(prReport.text, "Fix Login Now");
+// earlier names go through plainLine; empty or control-only names are dropped.
+const messyEarlier = buildIndexData({
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "tab-m", name: "Current", panes: 1 }] }],
+  ps: [{ pane: "pane-m", tab: "tab-m", terminal: "t-m", title: "Pane" }],
+  terminals: [],
+  earlier: { "tab:tab-m": ["", "\u0000", "Legacy"], "pane:pane-m": ["Old"] },
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+});
+const messyPane = messyEarlier.items.find((it) => it.id === "pane:pane-m");
+assert.deepEqual(messyPane.fields.filter((f) => f.name === "earlier").map((f) => f.text), ["Old", "Legacy"]);
+// A 200 KB "a a a ..." report on 20 panes ranks a 31-letter query in under 1 s.
+const bigReport = "a ".repeat(100000);
+const bigSp = [{ id: "local", name: "Work", tabs: [{ id: "tab-big", name: "Big tab", panes: 20 }] }];
+const bigPs = [];
+for (let i = 0; i < 20; i++) bigPs.push({ pane: `p${i}`, tab: "tab-big", terminal: `t${i}`, title: `Pane ${i}` });
+const bigTerminals = [];
+for (let i = 0; i < 20; i++) bigTerminals.push({ address: `t${i}`, report: { msg: bigReport } });
+const bigInput = {
+  sp: bigSp, ps: bigPs, terminals: bigTerminals, userHome: "", prs: {}, order: [], recent: [],
+  here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+};
+const t0 = performance.now();
+const bigIndex = buildIndexData(bigInput);
+const bigHits = rank(bigIndex.items, "a".repeat(31));
+const elapsed = performance.now() - t0;
+assert.ok(elapsed < 1000, `a 200 KB report on 20 panes ranks in under 1 s (took ${elapsed} ms)`);
+assert.ok(bigHits.length > 0);
 console.log("index.test.mjs: ok");

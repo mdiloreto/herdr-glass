@@ -93,8 +93,7 @@ export default class Goto extends View {
         const ps = panes();
         if (!sp.length || !ps.length) return;
         const state = shared("goto.names") ?? {};
-        // Mod pane header titles are file names; skip them so each opened file is not stored as an earlier name.
-        const current = collectNames({ sp, ps, programOf, label: namer({ skipModHead: true }) });
+        const current = collectNames({ sp, ps, programOf, label: namer({ skipModHead: true }) }); // no file names
         const settled = settleNames(seenNames, current, 6);
         const live = [];
         for (const m of machines()) if (m.layout === "ready") live.push(m.name ?? "");

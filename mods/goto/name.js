@@ -5,13 +5,15 @@
 // (shared "pane-heads") wins when present, so Go To finds what the header shows.
 import { terminals, spaces, shared } from "herdr";
 import { plainLine, stripCodexSuffix } from "./score.js";
-import { isAgyProgram } from "./agent-kind.js";
+import { sessionLabel } from "./agent-kind.js";
 
 const clean = (s) => plainLine(s).replace(/^[^\p{L}\p{N}]+/u, "").trim();
 const cleanTitle = (s, program) => {
   const title = clean(s);
   return program?.key === "codex" ? stripCodexSuffix(title) : title;
 };
+// A path to its end: "~/My Docs/app" is one, "~/dotfiles cleanup" and "/api/v1 endpoint refactor" are titles.
+const isPath = (s) => /^(?:~(?=[\\/]|$)|[A-Za-z]:[\\/]|\/(?=[^\s/]*\/))(?:\S*|.*[\\/]\S*)$/u.test(s);
 const MARK = { pi: /^π - /u, opencode: /^OC \| / };
 const OWN = {
   pi: (s, folder) => { s = s.replace(MARK.pi, ""); return folder && s.endsWith(` - ${folder}`) ? s.slice(0, -folder.length - 3) : s; },
@@ -23,21 +25,6 @@ export const programOf = (x) => x.mod ? shared(`${x.mod}.program`) ?? null : x.p
 
 // What a mod pane reports of its tab in shared("<mod>.status"), as the word an agent would.
 export const modStatus = (x) => shared(`${x.mod}.status`)?.[x.tab] ?? null;
-
-function sessionLabel(program, labels) {
-  if (!program?.agent || !labels) return null;
-  const keys = [
-    "agent.title",
-    "session.title",
-    ...(isAgyProgram(program) ? ["agy.title"] : []),
-    "claude.title",
-  ];
-  for (const k of keys) {
-    const val = labels[k]?.trim();
-    if (val) return val;
-  }
-  return null;
-}
 
 // Snapshot once per index build; the returned function takes a pane.
 export function namer({ skipModHead = false } = {}) {
@@ -68,11 +55,11 @@ export function namer({ skipModHead = false } = {}) {
     const left = !x.program?.agent && Object.values(MARK).some((m) => m.test(clean(x.title)));
     const title = cleanTitle(x.title, x.program);
     const live = left ? "" : own ? own(title, folder) : title;
-    // Read from the uncleaned title: clean() takes the "~/" that marks a path. After "/a/b" more words make it a
-    // title: "/api/v1 endpoint refactor".
-    const path = /^[^\p{L}\p{N}~/]*(?:~(?:[\\/]|$)|\/[^\s/]+\/\S*$|[A-Za-z]:\\)/u;
-    const isPath = path.test(plainLine(x.title)) || path.test(live);
-    const telling = live && !isPath && live !== x.program?.name && live.toLowerCase() !== x.program?.key
+    // clean() takes the "~/" that marks a path, so look before it, without what the program adds around it.
+    let bare = plainLine(x.title).replace(/^[^\p{L}\p{N}~/]+/u, "");
+    if (x.program?.key === "codex") bare = stripCodexSuffix(bare);
+    if (own) bare = own(bare, folder);
+    const telling = live && !isPath(bare) && live !== x.program?.name && live.toLowerCase() !== x.program?.key
       && !live.includes("@") && live !== address
       && live !== folder && live !== (x.space_name ?? tab?.space);
     return (x.program?.key === "pi" && term.get(address)?.labels?.["pi.session"])

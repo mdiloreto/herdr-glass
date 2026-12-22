@@ -199,9 +199,19 @@ for (const [title, want] of [["OC | ~/code/app", "Tab name"], ["/review auth", "
   assert.equal(namer()(pane), want, title);
 }
 
+// Nor is one with what the program adds after it.
+for (const [title, key] of [["/home/me/code/app | mateod", "codex"], ["π - /home/me/code/app - app", "pi"], ["/home/me/code/app - app", "pi"]]) {
+  set({ spaces: [{ name: "Work", tabs: [{ id: "tab1", name: "Tab name", named: true }] }] });
+  const pane = { pane: "p1", terminal: "t1", tab: "tab1", status: "working", title, cwd: "/home/me/code/app",
+    program: { key, agent: true, name: key } };
+  assert.equal(namer()(pane), "Tab name", title);
+}
+
 // A title that only starts like a path is a name; one that is a path is not.
 for (const [title, want] of [["/api/v1 endpoint refactor", "api/v1 endpoint refactor"], ["~5 min fix", "5 min fix"],
-  ["~ Fix login", "Fix login"], ["~", "Neovim"], ["~/My Docs/app", "Neovim"], ["/usr/bin/", "Neovim"]]) {
+  ["~ Fix login", "Fix login"], ["~/.zshrc fix", "zshrc fix"], ["(~/app) refactor", "app) refactor"],
+  ["C:\\repo fix build", "C:\\repo fix build"], ["/home/me/My Docs/app", "Neovim"], ["//server/share", "Neovim"],
+  ["C:/code/app", "Neovim"], ["~", "Neovim"], ["~/My Docs/app", "Neovim"], ["/usr/bin/", "Neovim"]]) {
   set();
   assert.equal(namer()({ pane: "p1", terminal: "t1", title, program: { key: "nvim", name: "Neovim" } }), want, title);
 }
@@ -231,4 +241,21 @@ assert.ok(headTab.fields.some((f) => f.name === "member" && f.text === "Review a
 assert.equal(headTab.fields.filter((f) => f.text === "Review auth flow").length, 1);
 assert.equal(rank([headPane, headTab], "review auth")[0]?.item.id, "pane:hp");
 assert.ok(rank([headPane, headTab], "review auth").some((r) => r.item.id === "tab:ht"));
+
+// The agent's own session name stays findable when the header says something else, and is not repeated when it does not.
+for (const [label, extra] of [["Fix auth | billing", ["Fix auth | billing"]], ["Fix auth", []]]) {
+  set({ sharedMap: { "pane-heads": { hp: { title: "Fix auth" } } } });
+  const { items } = buildIndexData({
+    sp: [{ id: "local", name: "Work", tabs: [{ id: "ht", name: "Tab label", named: true, panes: 1 }] }],
+    ps: [{ pane: "hp", terminal: "th", tab: "ht", title: "codex", cwd: "/repo", program: { key: "codex", agent: true, name: "Codex" } }],
+    terminals: [{ address: "th", labels: { "agent.title": label } }],
+    userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+    name: namer(), programOf: (p) => p.program ?? null, modStatus: () => null, prText: () => "",
+  });
+  for (const id of ["pane:hp", "tab:ht"]) {
+    const item = items.find((it) => it.id === id);
+    assert.deepEqual(item.fields.filter((f) => f.name === "title").map((f) => f.text), extra, id);
+    assert.equal(rank([item], "billing").length, extra.length, id);
+  }
+}
 console.log("name.test.mjs: ok");

@@ -820,6 +820,46 @@ export function vertexFromOpencodeConfig(text) {
   return out;
 }
 
+// The Ollama provider block from opencode.json, narrowed to the one model and
+// the fields opencode needs. Returns null when the block is missing or unsafe.
+export function ollamaConfig(text, model) {
+  if (typeof text !== "string" || typeof model !== "string" || !model) return null;
+  let config;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const p = config?.provider?.ollama;
+  if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+  if (p.npm !== "@ai-sdk/openai-compatible") return null;
+  const baseURL = typeof p.options?.baseURL === "string" ? p.options.baseURL.trim() : "";
+  let u;
+  try {
+    u = new URL(baseURL);
+  } catch {
+    return null;
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || u.username || u.password) return null;
+  const models = p.models;
+  if (!models || typeof models !== "object" || Array.isArray(models) || !Object.hasOwn(models, model)) return null;
+  const entry = models[model];
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null;
+  const kept = {};
+  if (typeof entry.id === "string" && entry.id) kept.id = entry.id;
+  if (typeof entry.name === "string" && entry.name) kept.name = entry.name;
+  if (entry.limit && typeof entry.limit === "object" && !Array.isArray(entry.limit)) {
+    const limit = {};
+    for (const k of ["context", "input", "output"]) {
+      if (Number.isFinite(entry.limit[k])) limit[k] = entry.limit[k];
+    }
+    if (Object.keys(limit).length > 0) kept.limit = limit;
+  }
+  const out = { npm: p.npm, options: { baseURL }, models: Object.fromEntries([[model, kept]]) };
+  if (typeof p.name === "string" && p.name) out.name = p.name;
+  return { baseURL, content: JSON.stringify({ provider: { ollama: out } }) };
+}
+
 // The first non-empty stderr line, for the error message: cleaned, secrets
 // replaced, capped.
 export function stderrNote(stderr) {
@@ -835,15 +875,40 @@ export function stderrNote(stderr) {
 }
 
 // ---------------------------------------------------------------------------
-// Opt-in codex backend
+// Machine config and model choice
 // ---------------------------------------------------------------------------
 
-// Machine opt-in beside the mod: backend, how a finished rewrite is applied,
+export const CLAUDE_DEFAULT_MODEL = "claude-sonnet-5-5";
+
+export const MODEL_CHOICES = Object.freeze([
+  Object.freeze({ backend: "opencode", model: "google-vertex/gemini-4-neon" }),
+  Object.freeze({ backend: "opencode", model: "openrouter/deepseek/deepseek-v4.1-flash" }),
+  Object.freeze({ backend: "claude", model: "claude-sonnet-5-5" }),
+  Object.freeze({ backend: "codex", model: "" }),
+]);
+
+export function modelLabel({ backend, model }) {
+  if (backend === "codex") return model ? `Codex (ChatGPT) · ${model}` : "Codex (ChatGPT)";
+  if (backend === "claude") return model ? `Claude · ${model}` : "Claude";
+  return typeof model === "string" && model ? model : "opencode";
+}
+
+const OPENCODE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:@-]*\/[A-Za-z0-9][A-Za-z0-9._:@/-]*(?:#[A-Za-z0-9._-]+)?$/;
+const LOCAL_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
+
+function validModel(backend, model) {
+  if (typeof model !== "string" || model === "" || model.length > 200) return false;
+  if (backend === "opencode") return OPENCODE_MODEL_RE.test(model);
+  if (backend === "codex" || backend === "claude") return LOCAL_MODEL_RE.test(model);
+  return false;
+}
+
+// Machine opt-in beside the mod: backend, model, how a finished rewrite is applied,
 // and how many history entries are kept on disk.
 export function parseMachineConfig(text) {
-  const out = { backend: "opencode", replace: "auto", history: 50 };
+  const out = { backend: "opencode", model: "", replace: "auto", history: 50 };
   if (text === null || text === undefined) return out;
-  const invalid = (why = "invalid prompt-improver.json") => new Error(`${why}: expected backend, replace and history`);
+  const invalid = (why = "invalid prompt-improver.json") => new Error(`${why}: expected backend, model, replace and history`);
   if (typeof text !== "string") throw invalid();
   let config;
   try {
@@ -853,10 +918,10 @@ export function parseMachineConfig(text) {
   }
   if (typeof config !== "object" || config === null || Array.isArray(config)) throw invalid();
   for (const key of Object.keys(config)) {
-    if (!["backend", "replace", "history"].includes(key)) throw invalid(`invalid prompt-improver.json: unknown key ${key}`);
+    if (!["backend", "model", "replace", "history"].includes(key)) throw invalid(`invalid prompt-improver.json: unknown key ${key}`);
   }
   if ("backend" in config) {
-    if (config.backend !== "opencode" && config.backend !== "codex") throw invalid();
+    if (config.backend !== "opencode" && config.backend !== "codex" && config.backend !== "claude") throw invalid();
     out.backend = config.backend;
   }
   if ("replace" in config) {
@@ -866,6 +931,14 @@ export function parseMachineConfig(text) {
   if ("history" in config) {
     if (!Number.isInteger(config.history) || config.history < 0 || config.history > 500) throw invalid();
     out.history = config.history;
+  }
+  if ("model" in config) {
+    if (config.model === "") {
+      out.model = "";
+    } else {
+      if (!validModel(out.backend, config.model)) throw invalid();
+      out.model = config.model;
+    }
   }
   return out;
 }
@@ -924,7 +997,7 @@ export function codexLoginStatusOk(result) {
 
 // Installed codex exec with API-key/identity env and user config ignored, ChatGPT
 // login forced and tools disabled. The prompt is one argv item after `--`.
-export function codexCommand({ bin = "codex", message, instructions }) {
+export function codexCommand({ bin = "codex", message, instructions, model = "" }) {
   if (typeof message !== "string" || message.trim() === "") throw new TypeError("message is required");
   if (typeof instructions !== "string" || instructions.trim() === "") throw new TypeError("instructions are required");
   const rest = [
@@ -949,7 +1022,9 @@ export function codexCommand({ bin = "codex", message, instructions }) {
   ]) {
     rest.push("--disable", feature);
   }
-  rest.push("--json", "--", message);
+  rest.push("--json");
+  if (typeof model === "string" && model) rest.push("-m", model);
+  rest.push("--", message);
   return codexEnvCommand(bin, rest);
 }
 
@@ -999,10 +1074,92 @@ export function parseCodex(stdout) {
   return text;
 }
 
+// ---------------------------------------------------------------------------
+// Opt-in claude backend
+// ---------------------------------------------------------------------------
+
+const CLAUDE_UNSET_ENV = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_CUSTOM_HEADERS",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDECODE",
+  "CLAUDE_CODE_ENTRYPOINT",
+];
+
+export function claudeEnvCommand(bin, rest) {
+  const args = [];
+  for (const name of CLAUDE_UNSET_ENV) args.push("-u", name);
+  // `--effort low` still thinks on ambiguous drafts; a rewrite has to be fast.
+  args.push("MAX_THINKING_TOKENS=0", bin, ...rest);
+  return { command: "env", args };
+}
+
+export function claudeLoginStatusCommand({ bin = "claude" } = {}) {
+  return claudeEnvCommand(bin, ["auth", "status", "--json"]);
+}
+
+export function claudeLoginStatusOk(result) {
+  if (!result || result.code !== 0 || typeof result.stdout !== "string") return false;
+  try {
+    const v = JSON.parse(result.stdout);
+    return Boolean(v) && typeof v === "object" && !Array.isArray(v)
+      && v.loggedIn === true && v.authMethod === "claude.ai" && v.apiProvider === "firstParty";
+  } catch {
+    return false;
+  }
+}
+
+export function claudeCommand({ bin = "claude", message, instructions, model = CLAUDE_DEFAULT_MODEL }) {
+  if (typeof message !== "string" || message.trim() === "") throw new TypeError("message is required");
+  if (typeof instructions !== "string" || instructions.trim() === "") throw new TypeError("instructions are required");
+  if (typeof model !== "string" || model.trim() === "") throw new TypeError("model is required");
+  return claudeEnvCommand(bin, [
+    "-p",
+    "--safe-mode",
+    "--tools", "",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--no-session-persistence",
+    "--no-chrome",
+    "--permission-prompts", "none",
+    "--effort", "low",
+    "--output-format", "json",
+    "--model", model,
+    "--system-prompt", instructions,
+    "--",
+    message,
+  ]);
+}
+
+export function parseClaude(stdout) {
+  const fail = (code) => { throw new Error(`claude error: ${code}`); };
+  if (typeof stdout !== "string") fail("invalid response");
+  let v;
+  try {
+    v = JSON.parse(stdout);
+  } catch {
+    fail("invalid response");
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) fail("invalid response");
+  if (v.type !== "result") fail("unexpected response");
+  if (v.subtype !== "success" || v.is_error !== false) fail("not successful");
+  if (v.permission_denials !== undefined) {
+    if (!Array.isArray(v.permission_denials) || v.permission_denials.length !== 0) fail("permission denied");
+  }
+  if (typeof v.result !== "string" || v.result.trim() === "") fail("missing result");
+  return v.result;
+}
+
 // opencode runs with a private config (XDG_CONFIG_HOME) and a private, throwaway
-// data dir with an in-memory database, so the message is written nowhere
-// shared. `env` adds NAME=VALUE pairs (the Vertex project and location).
-export function opencodeCommand({ rewriterDir, dataDir, model, message, bin = "opencode", env: extra = {} }) {
+// data dir. db selects the auth database: :memory: (default) or a file inside
+// the temp dir when a stored provider key is copied in. `env` adds NAME=VALUE
+// pairs (Vertex project/location, or OPENCODE_CONFIG_CONTENT for Ollama).
+export function opencodeEnv({ rewriterDir, dataDir, db = ":memory:", env: extra = {} }) {
   if (typeof dataDir !== "string" || dataDir === "") throw new TypeError("dataDir is required");
   const env = [
     "-u", "OPENCODE_CONFIG",
@@ -1011,7 +1168,7 @@ export function opencodeCommand({ rewriterDir, dataDir, model, message, bin = "o
     "-u", "OPENCODE_CLI_CONFIG_CONTENT",
     `XDG_CONFIG_HOME=${rewriterDir}/.xdg`,
     `XDG_DATA_HOME=${dataDir}`,
-    "OPENCODE_DB=:memory:",
+    `OPENCODE_DB=${db}`,
     "OPENCODE_DISABLE_CLAUDE_CODE=1",
     "OPENCODE_DISABLE_PROJECT_CONFIG=1",
     "OPENCODE_CONFIG_PROJECT_DISABLE=1",
@@ -1022,6 +1179,11 @@ export function opencodeCommand({ rewriterDir, dataDir, model, message, bin = "o
     if (env.some((a) => a.startsWith(`${name}=`))) continue;
     env.push(`${name}=${value.trim()}`);
   }
+  return env;
+}
+
+export function opencodeCommand({ rewriterDir, dataDir, model, message, bin = "opencode", env: extra = {}, db = ":memory:" }) {
+  const env = opencodeEnv({ rewriterDir, dataDir, db, env: extra });
   const args = env.concat([
     bin,
     "run",

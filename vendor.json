@@ -63,7 +63,7 @@
     "repo": "mdiloreto/herdr-agent-names"
   },
   {
-    "commit": "9e53b3e14cbeb8c29edc826d44a3f571eed1bfd0",
+    "commit": "964101c3d5486be35e0fb94c073e1e404ca8d1be",
     "license": "MIT",
     "paths": {
       "mods/prompt-improver": "mods/prompt-improver"

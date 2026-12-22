@@ -1,12 +1,13 @@
 // Copied from JinJieBeWater/herdr-t3@17bbad1f7206ce4c5fb165059976887fde6a0fbc, mods/t3-picker/name.js.
 // Licensed under Apache-2.0; modified. Line ranges: PROVENANCE.md.
 // What a pane is called, as t3-picker's namer (copy), except that an agent's own session name, the label its
-// statusline puts on the terminal (claude.title, as agent-names reads it), comes first.
+// statusline puts on the terminal (claude.title, as agent-names reads it), comes first. A pane's header title
+// (shared "pane-heads") wins when present, so Go To finds what the header shows.
 import { terminals, spaces, shared } from "herdr";
-import { stripOsc, stripCodexSuffix } from "./score.js";
+import { plainLine, stripCodexSuffix } from "./score.js";
 import { isAgyProgram } from "./agent-kind.js";
 
-const clean = (s) => stripOsc(s).replace(/^[^\p{L}\p{N}]+/u, "").trim();
+const clean = (s) => plainLine(s).replace(/^[^\p{L}\p{N}]+/u, "").trim();
 const cleanTitle = (s, program) => {
   const title = clean(s);
   return program?.key === "codex" ? stripCodexSuffix(title) : title;
@@ -39,11 +40,22 @@ function sessionLabel(program, labels) {
 }
 
 // Snapshot once per index build; the returned function takes a pane.
-export function namer() {
+export function namer({ skipModHead = false } = {}) {
   const term = new Map(terminals().map((k) => [k.address, k]));
   const tabs = new Map(spaces().flatMap((s) => s.tabs.map((c) => [c.id, { ...c, space: s.name }])));
+  // Read once per build: header titles change live, but a build is a snapshot.
+  const heads = shared("pane-heads");
   return (x) => {
-    if (x.mod) return cleanTitle(shared(`${x.mod}.titles`)?.[x.tab] || x.title, x.program);
+    const rawHead = heads?.[x.pane]?.title;
+    if (x.mod) {
+      // Its header is the open file: kept beside the mod's own title, and out of the stored names, which would
+      // otherwise collect every file opened.
+      const file = skipModHead ? "" : plainLine(rawHead); // whole, so ".env" keeps its dot
+      const own = cleanTitle(shared(`${x.mod}.titles`)?.[x.tab] || x.title, x.program);
+      return file && file !== own ? [file, own].filter(Boolean).join(" · ") : own;
+    }
+    const head = cleanTitle(rawHead, x.program);
+    if (head) return head;
     const address = x.address ?? x.terminal;
     const termLabels = term.get(address)?.labels;
     const session = sessionLabel(x.program, termLabels);
@@ -56,10 +68,16 @@ export function namer() {
     const left = !x.program?.agent && Object.values(MARK).some((m) => m.test(clean(x.title)));
     const title = cleanTitle(x.title, x.program);
     const live = left ? "" : own ? own(title, folder) : title;
-    const telling = live && live !== x.program?.name && live.toLowerCase() !== x.program?.key
-      && !/^[~/]|^[A-Za-z]:\\/.test(live) && !live.includes("@") && live !== address
+    // Read from the uncleaned title: clean() takes the "~/" that marks a path.
+    const path = /^[^\p{L}\p{N}~/]*(?:~|\/\S*\/|[A-Za-z]:\\)/u;
+    const isPath = path.test(plainLine(x.title)) || path.test(live);
+    const telling = live && !isPath && live !== x.program?.name && live.toLowerCase() !== x.program?.key
+      && !live.includes("@") && live !== address
       && live !== folder && live !== (x.space_name ?? tab?.space);
-    return (x.program?.key === "pi" && term.get(address)?.labels?.["pi.session"]) || (x.status != null && tab?.named && tab.name)
+    return (x.program?.key === "pi" && term.get(address)?.labels?.["pi.session"])
+      // An agent's live title goes before the tab's name, which index-core shows as the label anyway.
+      || (x.program?.agent && telling && live)
+      || (x.status != null && tab?.named && tab.name)
       || (telling && live) || x.program?.name || address || "shell";
   };
 }

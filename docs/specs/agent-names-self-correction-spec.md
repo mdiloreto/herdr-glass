@@ -47,13 +47,13 @@ A new pure module, `check.js`, returns the problems of a name after `formatTabNa
 | Problem | Rule |
 |---|---|
 | `anchor` | The name holds a PR or ticket that is not in the durable evidence |
-| `missing-anchor` | A pane's lane note has PRs or tickets and the name has none of them |
+| `missing-anchor` | A pane's lane note has PRs or tickets and the name has none of them. A ticket counts here only if its prefix is upper case or its number has 3 digits or more, so "phase-2 cleanup" asks for nothing |
 | `slug` | Without its glyph and ignoring case, a word of the name is `lane-*`, `resume-*` or `l<number>-*`, or has three or more parts joined by `-` or `_` and equals a pane's lane name, folder name or last branch segment. `CVE-*` and `GHSA-*` are exempt |
 | `duplicate` | Another tab of the same space has the same words, ignoring case, glyph and accents |
 
-**Durable evidence** is each pane's session, title, lane name, lane note, branch and folder, the space's name, and the typed name while it is the tab's current name. A step, a lane state and a screen excerpt are not: they pass while the task stays.
+**Durable evidence** is each pane's session, title, lane name, lane note, parent lane, branch and folder, the space's name, and the typed name while it is the tab's current name. A step, a lane state and a screen excerpt are not: they pass while the task stays.
 
-**Anchors:** all of them are read, not the first. `PR 29`, `PR-29`, `PR #29`, `PR#29` and `#29` are the same anchor. Words that only look like tickets (`UTF-8`, `SHA-256`, `GPT-5`, `HTTP-2`, `ISO-8601`, `RFC-9110`, `NODE-22`) are not anchors.
+**Anchors:** all of them are read, not the first. `PR 29`, `PR-29`, `PR #29`, `PR#29` and `#29` are the same anchor. Words that only look like tickets (`UTF-8`, `SHA-256`, `GPT-5`, `HTTP-2`, `ISO-8601`, `RFC-9110`, `NODE-22`, `AES-256`, `RSA-2048`, `HMAC-512`) are not anchors. A whole CVE or GHSA id is one anchor. A ticket in the name also matches evidence that writes it with a space or `_` (`phase 2` for `PHASE-2`).
 
 **Duplicates:** a name a person typed always stays. Between two names of the mod, the first tab in the space stays.
 
@@ -61,11 +61,13 @@ A new pure module, `check.js`, returns the problems of a name after `formatTabNa
 
 - One retry mechanism: the queue. There is no second call inside a job.
 - `agent-names.named[tab]` gains `by` (who named it), `fixes` (corrections spent on this fingerprint) and `rejected` (a reply that failed the check).
-- A correction is due when the reply was rejected or the tab's name fails the check. At most **2** per fingerprint, so 3 calls in all; the second waits for the rename window. A new fingerprint resets the count.
-- The prompt leaves the failing name out of `Current name` and carries `Rejected name: <name> (<reason>)`. For a duplicate it also carries `Other tabs: ...`, the names in that space. Neither line is part of the fingerprint.
+- A correction is due when the reply was rejected or the tab's name fails the check. At most **2** per fingerprint, so 3 calls in all; the second waits for the rename window. A new fingerprint resets the count, but a wrong name whose evidence just changed waits for the rename window too, so a title that keeps changing cannot buy a call each time.
+- The prompt leaves the failing name out of `Current name` and carries `Rejected name: <name> (<reason>)`, one line for the tab's own wrong name and one for the last rejected reply. For a duplicate it also carries `Other tabs: ...`, the names in that space. Neither line is part of the fingerprint.
+- When the corrections are spent and the last reply fails too, a tab with no name, or with a wrong name of the mod, gets the rule-made name if that one passes the check. A good current name stays.
 - When every namer was down, the record says `by: "rule"`, also when the name was kept. Such a tab is tried again once an hour. That does not spend `fixes`.
 - The fallback name is applied only when it passes the check.
 - A tab is not queued while its job runs, or for one minute after a rename that has not landed. The running job is kept in memory and `named` is written when it ends, so a job cut by a reload runs again.
+- `shared()` can return an old value after a write. The last record and a name typed live stay in memory until the shared state shows them.
 - When a retry is waiting for a time, the poll timer asks for a render once it is due.
 
 ### 4.3 Names a person typed
@@ -124,4 +126,5 @@ None that block the work. The limit of 2 corrections and the one hour for the fa
 | 2026-12-22 | One retry mechanism, a job kept in memory while it runs, and `typedName` refusing tool names | Gemini 4 Neon spec review, findings 1, 2, 6, 7 |
 | 2026-12-22 | Typed names keep their adoption and win duplicate pairs; duplicates only within a space | Same review, findings 4, 5, 8, 12 |
 | 2026-12-22 | No `status` rule; status and lane state leave the prompt | Same review, finding 10 |
+| 2026-12-22 | Changed evidence waits for the window; records stay in memory until the shared state shows them; short lower-case tickets are not demanded | Code review of the naming change, reproduced against `main.js` |
 | 2026-12-22 | Header title enters Go To through the pane's name, not a new field | Same review, finding 3 |

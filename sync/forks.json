@@ -102,10 +102,10 @@
     {
       "baseCommit": "9e0b6e7126a7db608471acb9497159c7bd2fae53",
       "deferral": {
-        "rationale": "Carry forward the ci-dash deferral for v0.1.43. The only upstream commit since 413c0c9 changes spec-board and documentation, leaving ci-dash-app/mods/ci-dash unchanged. This patch ships the macOS prompt-improver fix.",
-        "reviewedAt": "2026-12-21",
-        "reviewedCommit": "502c39c4cead7b05cb0a9ae4035c1a965c55e37d",
-        "reviewer": "GPT-6.3 Astra"
+        "rationale": "Defer for the background prompt-improver release. Upstream since 502c39c only lowers some ci-dash text from weight 600 to 500; behavior is unchanged.",
+        "reviewedAt": "2026-12-22",
+        "reviewedCommit": "5a8485685f6e28b45db80c5cdeb0eabef31fb22b",
+        "reviewer": "Claude Opus 5.6"
       },
       "id": "ci-dash",
       "license": "MIT",
@@ -183,10 +183,10 @@
     {
       "baseCommit": "8672b99da5b8e33c0f69a35e7a3e500777f1b8aa",
       "deferral": {
-        "rationale": "Carry forward the space-folders-next deferral for v0.1.43. The only upstream change since 11ca88f is in src/sprites.rs; defaults/mods/spaces is unchanged. This release fixes Prompt Improver on macOS.",
-        "reviewedAt": "2026-12-21",
-        "reviewedCommit": "f68344d8d6aff2025486637ad90c8679fc85e2b6",
-        "reviewer": "GPT-6.3 Astra"
+        "rationale": "Carry forward the space-folders-next deferral. The only upstream change since f68344d is in the shell's opacity rendering; defaults/mods/spaces is unchanged.",
+        "reviewedAt": "2026-12-22",
+        "reviewedCommit": "3178841720b12451d9a09e21ec2a09a6b5279776",
+        "reviewer": "Claude Opus 5.6"
       },
       "id": "space-folders-next",
       "license": "Apache-2.0",

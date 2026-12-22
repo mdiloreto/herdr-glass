@@ -132,7 +132,7 @@ export default class PromptImprover extends View {
     this.runFn = (req) => store.add({
       terminal: req.terminal, kind: req.kind, label: baseName(req.cwd) || req.kind, state: "running", request: req, owner: this.me,
     }).id;
-    this.token = store.setRunner(this.runFn);
+    this.token = store.setRunner(this.runFn, this.me);
     cx.spawn(async () => {
       try {
         this.loadHistory((await loadBackend()).history);

@@ -102,9 +102,9 @@ export function createStore({ now = Date.now, limit = 500 } = {}) {
     version: () => version,
     // Each window's indicator registers one. The last wins, and when it closes the
     // one before it takes over.
-    setRunner(fn) {
+    setRunner(fn, owner = null) {
       const token = Symbol("runner");
-      runners.push({ fn, token, beat: now() });
+      runners.push({ fn, token, owner, beat: now() });
       lastRunner = current();
       return token;
     },
@@ -121,8 +121,18 @@ export function createStore({ now = Date.now, limit = 500 } = {}) {
     beatRunner(t) {
       const r = runners.find((x) => x.token === t);
       if (!r) return;
-      r.beat = now();
+      const at = now();
+      // After a system suspend every beat is old at once. The first copy to wake
+      // must not end the jobs of copies about to beat, so all start over; one that
+      // really vanished is found a stale period later.
+      if (at - r.beat > RUNNER_STALE_MS) runners.forEach((x) => (x.beat = at));
+      else r.beat = at;
       moved();
+    },
+    // True only for a registered owner that stopped beating.
+    ownerGone: (owner) => {
+      const r = owner ? runners.find((x) => x.owner === owner) : null;
+      return Boolean(r) && now() - r.beat > RUNNER_STALE_MS;
     },
     runner: current,
     // Merges saved entries under the jobs in memory (memory wins on an id).
@@ -197,6 +207,10 @@ export function expireJobs(s, now = Date.now(), limit = APPLY_LIMIT_MS) {
     if (job.state === "running" && job.request && !job.claim && now - job.startedAt > UNCLAIMED_LIMIT_MS) {
       const reason = "Improving never started, so your draft was not touched.";
       if (s.transition(job.id, ["running"], "error", { endedAt: now, reason })) n++;
+      continue;
+    }
+    if (job.state === "running" && job.claim && s.ownerGone(job.owner)) {
+      if (s.transition(job.id, ["running"], "error", { endedAt: now, reason: "Improving was interrupted, so your draft was not touched." })) n++;
       continue;
     }
     if (job.state !== "applying" || now - job.busySince <= limit) continue;

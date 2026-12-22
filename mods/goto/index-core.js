@@ -1,6 +1,7 @@
 import { laneMetadata, laneBadge } from "./lane.js";
 import { localTerminalsByAddress, panePrContext } from "./prs.js";
 import { plainLine } from "./score.js";
+import { sessionLabel } from "./agent-kind.js";
 
 const MAX_FIELD_TEXT = 512;
 const field = (name, text) => {
@@ -117,6 +118,9 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         const rawTitle = plainLine(term?.title);
         const title = rawTitle && rawTitle !== label && rawTitle !== session && rawTitle !== address
           && rawTitle !== rawAddress ? rawTitle : "";
+        // The header can say something else than the agent's own session name; both are found.
+        const own = sessionLabel(program, term?.labels);
+        const ownName = [label, session, title].some((n) => n?.toLowerCase() === own.toLowerCase()) ? "" : own;
         const report = plainLine(reportOf(term));
         const paneEarlier = earlierOf(`pane:${p.pane}`);
         const seenEarlier = new Set();
@@ -136,6 +140,7 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         addTabField("cwd", cwd);
         addTabField("address", address);
         addTabField("title", title);
+        addTabField("title", ownName);
         addTabField("report", report);
         for (const oldName of paneEarlier) addTabField("earlier", oldName);
         if (pr) {
@@ -150,6 +155,7 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         paneFields.push(field("space", s.name), field("folder", folder),
           field("address", address), field("report", report));
         if (title) paneFields.push(field("title", title));
+        if (ownName) paneFields.push(field("title", ownName));
         for (const oldName of earlierNames) paneFields.push(field("earlier", oldName));
         paneFields.push(field("role", lane.role), field("lane", lane.lane), field("lane", lane.state), field("note", lane.note),
           field("role", lane.parent?.role), field("lane", lane.parent?.lane), field("lane", lane.parent?.state),

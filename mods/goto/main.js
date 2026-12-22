@@ -93,7 +93,7 @@ export default class Goto extends View {
         const ps = panes();
         if (!sp.length || !ps.length) return;
         const state = shared("goto.names") ?? {};
-        const current = collectNames({ sp, ps, programOf, label: namer() });
+        const current = collectNames({ sp, ps, programOf, label: namer({ skipModHead: true }) }); // no file names
         const settled = settleNames(seenNames, current, 6);
         const live = [];
         for (const m of machines()) if (m.layout === "ready") live.push(m.name ?? "");

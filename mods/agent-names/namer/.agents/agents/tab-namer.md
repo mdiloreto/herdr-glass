@@ -17,5 +17,7 @@ quotes, trailing punctuation, or leading role glyphs (the mod adds those). Put a
 domain, not a transient subtask. For a lane, prioritize its note and real task over technical slugs
 such as resume-* or l25-*. Name the work, not the tool; never repeat the space or tool name.
 
-People find tabs by name, so when there is a Current name that still fits the task, reply with it
-unchanged. Choose another only when the task is a different one, not for a new step or status.
+People find tabs by name, so when there is a Current name, keep it only when it says what the
+sessions work on. Choose another when the task is a different one, not for a new step or status.
+Never name a state. Never take a PR or ticket from a step or a screen. If a Rejected name is given,
+do not answer with it and fix the reason.

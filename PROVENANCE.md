@@ -43,6 +43,7 @@ All Apache-2.0. Line ranges are those of this repository's files and of the upst
 | Our file and lines | Upstream file and lines | What it is |
 | --- | --- | --- |
 | `mods/goto/name.js` (whole file) | `herdr-t3:mods/t3-picker/name.js` | Pane namer; we put the agent's session label first |
+| `mods/goto/agent-kind.js` 10 | `herdr-t3:mods/t3-picker/name.js` | Cleaning a title, moved out of `name.js` |
 | `mods/goto/zoom.js` 5-11 | `herdr-t3:mods/t3-picker/zoom.js` | Unzoom before focusing a pane |
 | `mods/goto/main.js` 416-417, 420, 434-436, 444-445 | `herdr-t3:mods/t3-picker/main.js` 100-101, 102, 115-117, 123-124 | Key hints, popup frame, search row, footer |
 | `mods/goto/rows.js` 48-51 | `herdr-t3:mods/t3-picker/main.js` 71 | Blocked mark |
@@ -108,7 +109,7 @@ Unless noted, the base commit is the closest match found, not a recorded fork po
 | `JinJieBeWater/herdr-t3` | `17bbad1f7206ce4c5fb165059976887fde6a0fbc` | Apache-2.0 | `t3-inbox`*, `t3-new-menu`, `t3-picker` |
 | `l4ci/herdr-mods` | `d59be47112ddb69d656fab441fc6892ec2091c1a` | Apache-2.0 | `vitals`* |
 | `mateo-di/herdr-prompt-improver` | `964101c3d5486be35e0fb94c073e1e404ca8d1be` | MIT | `prompt-improver`* |
-| `mdiloreto/herdr-agent-names` | `9c6009b3f3af780fefd617db651e86b8b1cf1fc7` | MIT | `agent-names`* |
+| `mdiloreto/herdr-agent-names` | `e7fb2f49705ff141dc8bafe7e6f199422e181061` | MIT | `agent-names`* |
 | `mdiloreto/usage-insights` | `fc9ea5e36917721f0eee9ebf6d83f86c6782c255` | MIT | `insights`*, `usage-limits-fleet-canary`* |
 | `mrolafsson/herdr-recap` | `b2e25a779ad1b0260e3dcce3e39ee1974ad01382` | MIT | `recap` |
 | `munza/herdr-mods` | `1abf4870adb4c3f7a71739db1e0c29493f5e3f95` | Apache-2.0 | `better-alerts`* |

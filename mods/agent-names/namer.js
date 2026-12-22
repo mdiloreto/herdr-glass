@@ -5,6 +5,7 @@
 // as data: the agents are tool-less and the prompt is flattened to plain lines.
 
 import { STALE_SUFFIX } from "./cleanup.js";
+import { anchorsOf } from "./check.js";
 
 export const MAX_NAME = 36;
 const MAX_REPLY_LINE = 48;
@@ -315,15 +316,6 @@ export function canApplyInferredName(tab, name, stale) {
   return Boolean(tab && name && !stale && !tab.name.endsWith(STALE_SUFFIX));
 }
 
-export function extractAnchor(text) {
-  if (typeof text !== "string") return null;
-  const ticket = /\b([A-Za-z]{2,6}-\d+)\b/.exec(text);
-  const pr = /\bpr\s*#?\s*(\d+)\b/i.exec(text);
-  if (!ticket) return pr ? `PR#${pr[1]}` : null;
-  if (!pr || ticket.index < pr.index) return ticket[1].toUpperCase();
-  return `PR#${pr[1]}`;
-}
-
 export function formatTabName(raw, role = null) {
   if (typeof raw !== "string") return "";
   let text = sanitize(raw).replace(/^(?:[◈↳·]\s*)+/, "").trim();
@@ -375,21 +367,27 @@ export function cleanAgentTitle(raw, program, folder) {
   return title;
 }
 
-// info: { space, typed, role, panes: [{ program, shell, status, session, step, screen, folder, folderName, branch, title }] }
+// info: { space, typed, role, panes: [{ program, shell, session, step, screen, folder, folderName, branch, title }] }
 export function buildPrompt(info) {
   const lines = [`Space: ${flat(info.space)}`];
   if (info.role) lines.push(`Role: ${flat(info.role)}`);
   if (info.typed) lines.push(`Typed name: ${flat(info.typed)}`);
   if (info.current) lines.push(`Current name: ${flat(info.current)}`);
+  for (const rej of [info.rejected, info.rejectedReply]) {
+    if (!rej?.name) continue;
+    const reason = flat(rej.reason ?? "failed the name check", 120);
+    lines.push(`Rejected name: ${flat(rej.name)} (${reason})`);
+  }
+  if (info.otherNames?.length) {
+    lines.push(`Other tabs: ${flat(info.otherNames.join(", "), 240)}`);
+  }
   info.panes.forEach((p, i) => {
     const parts = [p.shell ? "shell" : flat(p.program)];
-    if (p.status) parts.push(flat(p.status));
     if (p.session) parts.push(`session "${flat(p.session)}"`);
     else if (p.title) parts.push(`title "${flat(p.title)}"`);
     if (p.step) parts.push(`step "${flat(p.step)}"`);
     if (p.laneName) parts.push(`lane "${flat(p.laneName)}"`);
     if (p.laneOf) parts.push(`of "${flat(p.laneOf)}"`);
-    if (p.laneState) parts.push(`state ${flat(p.laneState)}`);
     if (p.laneNote) parts.push(`note "${flat(p.laneNote, 160)}"`);
     if (p.screen) parts.push(`screen "${flat(p.screen, 480)}"`);
     if (p.folder) parts.push(`folder ${flat(p.folder)}`);
@@ -399,7 +397,7 @@ export function buildPrompt(info) {
   return lines.join("\n");
 }
 
-export const FINGERPRINT_VERSION = "v2\n";
+export const FINGERPRINT_VERSION = "v3\n";
 
 // What decides whether a tab is named again: the prompt without what changes while the task
 // stays the same, or an agent going idle would cost the tab its name.
@@ -407,6 +405,9 @@ export function nameFingerprint(info) {
   return FINGERPRINT_VERSION + buildPrompt({
     ...info,
     current: null,
+    rejected: null,
+    rejectedReply: null,
+    otherNames: null,
     panes: info.panes.map((p) => ({ ...p, status: null, step: null, laneState: null })),
   });
 }
@@ -415,8 +416,8 @@ export function nameFingerprint(info) {
 export function ruleName(info) {
   const names = info.panes.map((p) => p.session || (p.shell ? null : p.program)).filter(Boolean);
   let joined = [...new Set(names)].join(" · ");
-  const anchor = info.panes.map((p) => extractAnchor(p.laneNote)).find(Boolean);
-  if (anchor && !extractAnchor(joined)) joined = `${anchor} ${joined}`;
+  const anchor = info.panes.flatMap((p) => anchorsOf(p.laneNote))[0] ?? null;
+  if (anchor && !anchorsOf(joined).length) joined = `${anchor} ${joined}`;
   joined ||= info.panes.find((p) => p.folderName)?.folderName ?? "";
   return formatTabName(joined, info.role);
 }
@@ -468,15 +469,33 @@ export function parseClaude(stdout) {
   return out && !out.is_error ? cleanReply(out.result) : "";
 }
 
+export function isToolName(name, paneLaneNames) {
+  const raw = String(name ?? "");
+  const stripped = stripRoleGlyph(raw);
+  if (stripped !== raw) return true; // role glyph prefix
+  for (const lane of paneLaneNames ?? []) {
+    if (typeof lane !== "string" || !lane) continue;
+    if (raw === lane || stripped === lane || raw === `lane-${lane}`) return true;
+  }
+  return false;
+}
+
 // Did a person type this tab's name? `seen` is the name the mod saw on the
 // previous render (undefined at first sight). A name that is not ours counts
 // when it changed live (restart: the person's name stands for the rename
 // window, whatever it is, even an earlier hint typed again), or when it is new
 // at load and differs from what we last set. A name first seen at load and
-// never owned is only stored as a hint (restart false).
-export function typedName(tab, { owned, typed, seen }) {
+// never owned is only stored as a hint (restart false). Tool names (lane slugs
+// set by the terminal) are ignored so they don't cancel a running job.
+export function typedName(tab, { owned, typed, seen, paneLaneNames }) {
   if (!tab.named || tab.name === owned) return null;
-  if (seen !== undefined && seen !== tab.name) return { restart: true };
+  const lanes = paneLaneNames ?? [];
+  if (seen !== undefined && seen !== tab.name) {
+    // Live rename: only the exact lane-<name> form is a tool rename.
+    if (lanes.some((lane) => typeof lane === "string" && lane && tab.name === `lane-${lane}`)) return null;
+    return { restart: true };
+  }
+  if (isToolName(tab.name, lanes)) return null;
   if (tab.name === typed) return null;
   return { restart: owned != null };
 }

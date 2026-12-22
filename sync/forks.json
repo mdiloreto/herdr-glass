@@ -102,9 +102,9 @@
     {
       "baseCommit": "9e0b6e7126a7db608471acb9497159c7bd2fae53",
       "deferral": {
-        "rationale": "Carry forward the ci-dash deferral. Upstream since 5a84856 changes only other mods; ci-dash is unchanged, so the only open difference is still text weight 600 to 500.",
+        "rationale": "Carry forward the ci-dash deferral. The only upstream commit since 51a0f42 changes the power-dock, dock and kanban mods; ci-dash is unchanged.",
         "reviewedAt": "2026-12-22",
-        "reviewedCommit": "51a0f42c822fdad5a915369bd59f4b7f5dcced57",
+        "reviewedCommit": "a5b56cb98054043387162bc9913b557d63248845",
         "reviewer": "Claude Opus 5.6"
       },
       "id": "ci-dash",
@@ -131,10 +131,10 @@
     {
       "baseCommit": "6c595d3e16d9706026b3bc42c854f83755d8d7e2",
       "deferral": {
-        "rationale": "Deferred for v0.1.36, a feature release that only adds the opencode resume plugin to agent-resume; these upstream changes were not reviewed in this release.",
-        "reviewedAt": "2026-12-17",
-        "reviewedCommit": "2fde4a48f99b94b7ccbc8240c6504e96e4ed7997",
-        "reviewer": "mateo-di"
+        "rationale": "Carry forward the over9k-prompts deferral from v0.1.36. The three upstream commits since 2fde4a4 change only other mods; the earlier over9k-prompts changes are still not reviewed.",
+        "reviewedAt": "2026-12-22",
+        "reviewedCommit": "d19c9db0d75f4419e6694c93d9ba5673902ef55b",
+        "reviewer": "Claude Opus 5.6"
       },
       "id": "over9k-prompts",
       "license": "MIT",

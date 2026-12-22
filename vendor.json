@@ -55,7 +55,7 @@
     "repo": "l4ci/herdr-mods"
   },
   {
-    "commit": "9c6009b3f3af780fefd617db651e86b8b1cf1fc7",
+    "commit": "e7fb2f49705ff141dc8bafe7e6f199422e181061",
     "license": "MIT",
     "paths": {
       "mods/agent-names": "mods/agent-names"

@@ -181,6 +181,8 @@ The `prompt-improver` mod sends nothing until you press `ctrl-space shift-r`.
 
 **What you see.** A floating indicator while the prompt is written, so you can keep working in any space, tab or pane. The result replaces the draft in the composer it came from, without submitting, and Undo is offered for 20 seconds. If you edited the draft meanwhile, or the result has warnings, secrets in the draft, or a leading `!`, `/`, `#`, `@` or `&` that the draft lacked, nothing is replaced and it waits for review in the indicator or **Prompts**. Later, **Prompts** can still Undo while the composer is unchanged. To always confirm first, put `{ "replace": "confirm" }` in `~/.config/herdr-app/prompt-improver.json`.
 
+**With an edited layout.** The installer never updates a layout you edited, so the indicator and the **Prompts** tab do not appear in it, and the shortcut opens the review window over the app instead. To get them, copy the `prompt-improver` block and both `prompt-history` entries from `layouts/glass-insights.json` into yours.
+
 **What it stores.** The **Prompts** tab keeps the last 50 originals and results on this machine, in Herdr App's storage, with detected secrets replaced by placeholders. Detection is pattern based, so an unusual secret can be stored. `"history": 0` in the same file keeps nothing on disk.
 
 **Settings.** The Vertex project and location come from the mod's `mod.json`, or else from `opencode`'s `google-vertex` provider options in `~/.config/opencode/opencode.json`, and then from Herdr App's environment (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_VERTEX_LOCATION`).

@@ -38,8 +38,7 @@ export function createStore({ now = Date.now, limit = 500 } = {}) {
   let jobs = []; // oldest first
   let seq = 0;
   const born = now(); // generated ids differ between runs, so saved ones never collide
-  let runner = null;
-  let token = null;
+  let runners = []; // oldest first
   let version = 0;
 
   // Oldest first out, but never a job still working.
@@ -85,19 +84,19 @@ export function createStore({ now = Date.now, limit = 500 } = {}) {
     forTerminal: (terminal) => store.list().filter((j) => j.terminal === terminal),
     // Grows with every change; each copy compares it on its own timer.
     version: () => version,
-    // Last registered wins; a stale token cannot clear a newer runner.
+    // Each window's indicator registers one. The last wins, and when it closes the
+    // one before it takes over.
     setRunner(fn) {
-      runner = fn;
-      token = Symbol("runner");
+      const token = Symbol("runner");
+      runners.push({ fn, token });
       return token;
     },
     clearRunner(t) {
-      if (t !== token) return false;
-      runner = null;
-      token = null;
-      return true;
+      const had = runners.some((r) => r.token === t);
+      runners = runners.filter((r) => r.token !== t);
+      return had;
     },
-    runner: () => runner,
+    runner: () => runners.at(-1)?.fn ?? null,
     // Merges saved entries under the jobs in memory (memory wins on an id).
     // What was unfinished when saved was interrupted.
     load(entries) {

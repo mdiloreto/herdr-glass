@@ -112,10 +112,11 @@ export default class PromptImprover extends View {
     cx.timer.every(BEAT_MS, (cx) => {
       if (this.closed) return;
       const now = Date.now();
-      if (this.token) expireJobs(store, now);
+      if (this.token) store.beatRunner(this.token);
       const changed = store.version() !== seen;
       seen = store.version();
       if (changed && this.token) this.pickup(cx);
+      if (this.token) expireJobs(store, now);
       // Elapsed seconds, and finished rows leaving the indicator.
       const ticking = store.list().some((j) => !j.endedAt || now - j.endedAt < SHOW_MS + 2000);
       const tick = ticking && Math.floor(now / 1000) !== second;

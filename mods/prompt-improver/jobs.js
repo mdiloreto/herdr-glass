@@ -34,11 +34,19 @@ export const TERMINAL = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 export const RESTARTED = "Interrupted by an app restart. Your original draft is saved here.";
 const IN_PROMPTS = "The original draft is in Prompts.";
 
+// The beat is 200 ms; a runner silent for this long is taken for gone.
+export const RUNNER_STALE_MS = 5000;
+// A job nobody claimed in this long never started (no live runner); ending it
+// stops it showing as running forever. Longer than RUNNER_STALE_MS, so a live
+// copy that takes over has the chance to claim it first.
+export const UNCLAIMED_LIMIT_MS = 10000;
+
 export function createStore({ now = Date.now, limit = 500 } = {}) {
   let jobs = []; // oldest first
   let seq = 0;
   const born = now(); // generated ids differ between runs, so saved ones never collide
-  let runners = []; // oldest first
+  let runners = []; // oldest first: { fn, token, beat }
+  let lastRunner = null; // what runner() last returned to a beat or a change
   let version = 0;
 
   // Oldest first out, but never a job still working.
@@ -48,6 +56,14 @@ export function createStore({ now = Date.now, limit = 500 } = {}) {
   };
   const find = (id) => jobs.find((j) => j.id === id);
   const notify = () => void version++;
+  const current = () => runners.findLast((r) => now() - r.beat <= RUNNER_STALE_MS)?.fn ?? null;
+  const moved = () => {
+    const c = current();
+    if (c !== lastRunner) {
+      lastRunner = c;
+      notify();
+    }
+  };
   const copy = (job) => (job ? { ...job } : null);
 
   const store = {
@@ -88,15 +104,27 @@ export function createStore({ now = Date.now, limit = 500 } = {}) {
     // one before it takes over.
     setRunner(fn) {
       const token = Symbol("runner");
-      runners.push({ fn, token });
+      runners.push({ fn, token, beat: now() });
+      lastRunner = current();
       return token;
     },
     clearRunner(t) {
       const had = runners.some((r) => r.token === t);
       runners = runners.filter((r) => r.token !== t);
+      moved();
       return had;
     },
-    runner: () => runners.at(-1)?.fn ?? null,
+    // A copy that vanished without closing stops beating and is skipped, not
+    // removed: one that was only suspended comes back on its next beat. A change
+    // of who runs bumps the version, so the copy that takes over picks up the jobs
+    // already waiting; a plain beat does not.
+    beatRunner(t) {
+      const r = runners.find((x) => x.token === t);
+      if (!r) return;
+      r.beat = now();
+      moved();
+    },
+    runner: current,
     // Merges saved entries under the jobs in memory (memory wins on an id).
     // What was unfinished when saved was interrupted.
     load(entries) {
@@ -166,6 +194,11 @@ export const APPLY_LIMIT_MS = 90000;
 export function expireJobs(s, now = Date.now(), limit = APPLY_LIMIT_MS) {
   let n = 0;
   for (const job of s.list()) {
+    if (job.state === "running" && job.request && !job.claim && now - job.startedAt > UNCLAIMED_LIMIT_MS) {
+      const reason = "Improving never started, so your draft was not touched.";
+      if (s.transition(job.id, ["running"], "error", { endedAt: now, reason })) n++;
+      continue;
+    }
     if (job.state !== "applying" || now - job.busySince <= limit) continue;
     if (s.transition(job.id, ["applying"], "error", { endedAt: now, reason: `Inserting took too long. ${IN_PROMPTS}` })) n++;
   }

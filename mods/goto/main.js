@@ -11,8 +11,10 @@
 // goto.move-tab / goto.move-space keys, because an overlay that is not shown never receives key commands.
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input } from "gpui-base";
-import { theme, run, hc, closeOverlay, openOverlay, nextCommand, notify, props, focused, shared, setShared, settings, exec, panes, spaces, terminals, checking, agents, layout } from "herdr";
+import { theme, run, hc, closeOverlay, openOverlay, nextCommand, notify, props, focused, shared, setShared, settings, exec, panes, spaces, terminals, checking, agents, layout, machines } from "herdr";
 import { buildIndex } from "./index.js";
+import { namer, programOf } from "./name.js";
+import { updateNames } from "./names.js";
 import { moveTab } from "./move.js";
 import { refreshPrs } from "./prs.js";
 import { normalize, parseQuery, inScope, rank, orderEmpty } from "./score.js";
@@ -82,6 +84,39 @@ export default class Goto extends View {
             if (r.error) notify({ title: "Couldn't move the tab", body: r.error, level: "error" });
           } finally { moving = false; }
         });
+      });
+      // Keep earlier names of named tabs and agent panes; only publish when something changed.
+      cx.timer.every(5000, () => {
+        if (checking()) return;
+        const label = namer();
+        const state = shared("goto.names") ?? {};
+        const tabMachine = new Map();
+        const current = [];
+        for (const s of spaces()) {
+          const machine = s.machine ?? "";
+          for (const c of s.tabs) {
+            tabMachine.set(c.id, machine);
+            if (c.named) current.push({ key: `tab:${c.id}`, name: c.name, machine });
+          }
+        }
+        for (const p of panes()) {
+          const program = programOf(p);
+          if (!program?.agent) continue;
+          const key = `pane:${p.pane}`;
+          const machine = p.machine ?? p.machine_id ?? tabMachine.get(p.tab) ?? "";
+          const name = label(p);
+          const address = p.address ?? p.terminal;
+          if (name === "shell" || name === address || name === program.name) {
+            const prev = state[key];
+            if (prev) current.push({ key, name: prev.now, machine });
+            continue;
+          }
+          current.push({ key, name, machine });
+        }
+        const live = [];
+        for (const m of machines()) if (m.layout === "ready") live.push(m.name ?? "");
+        const next = updateNames(state, current, live);
+        if (next !== state) setShared("goto.names", next);
       });
       return;
     }
@@ -178,7 +213,7 @@ export default class Goto extends View {
     } else if (!q && prNumber === undefined) {
       entries.push(...plain(orderEmpty(pool, idx)));
     } else {
-      entries.push(...rank(pool, q, idx.recent, prNumber).map((r) => ({ it: r.item, hits: r.hits, pr: r.pr })));
+      entries.push(...rank(pool, q, idx.recent, prNumber).map((r) => ({ it: r.item, hits: r.hits, pr: r.pr, why: r.why })));
     }
     return { scope, q, entries, grouped };
   }
@@ -374,7 +409,7 @@ export default class Goto extends View {
       if (e.head) return drawn.push(header(t, e.head).absolute().left(0).right(0).top(top));
       if (top + h / 2 > 0 && top + h / 2 < H) this.visible.push(e.it);
       const idx = r;
-      drawn.push(row(t, { it: e.it, hits: e.hits, pr: e.pr, back: e.back, tagged: !grouped && !this.moving, on: idx === this.at, armed: this.armed === e.it.id })
+      drawn.push(row(t, { it: e.it, hits: e.hits, pr: e.pr, why: e.why, back: e.back, tagged: !grouped && !this.moving, on: idx === this.at, armed: this.armed === e.it.id })
         .id(`g-${e.it.id}`).absolute().left(0).right(0).top(top)
         .on_hover((over, cx) => { if (over && this.at !== idx) { this.at = idx; cx.notify(); } })
         .on_click((_e, cx) => this.go(e.it, cx)));

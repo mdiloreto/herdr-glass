@@ -43,11 +43,11 @@ assert.deepEqual(ids(rank([splitFields], "cafe #42")), ["split"]);
 const fragmentBonus = item("fragments", "pane", "unrelated", {}, [{ name: "branch", text: "release" }]);
 assert.ok(scoreItem("unrelated release", fragmentBonus).score > scoreItem("unrelated", fragmentBonus).score);
 const concatenated = item("concat", "pane", "unrelated", {}, [
-  { name: "branch", text: "release" }, { name: "note", text: "unrelated x release" },
+  { name: "branch", text: "release" }, { name: "report", text: "u n r e l a t e d r e l e a s e" },
 ]);
 assert.ok(Math.abs(scoreItem("unrelated release", concatenated).score / scoreItem("unrelated release", fragmentBonus).score - 1.05) < 1e-9);
 const union = scoreItem("abcdefghijklmnop cafe", item("union", "pane", "Café", {}, [{ name: "note", text: "abcdefghijklmnop" }]));
-assert.equal(union.field, "note");
+assert.equal(union.field, "label");
 assert.deepEqual(union.hits, [0, 1, 2, 3]);
 assert.deepEqual([WEIGHTS.role, WEIGHTS.lane, WEIGHTS.note], [0.65, 0.55, 0.55]);
 
@@ -193,5 +193,54 @@ const secondRun = rank(largeItems, "security fix");
 assert.equal(firstRun.length, 193);
 assert.deepEqual(ids(firstRun), ids(secondRun));
 assert.deepEqual(firstRun.map((r) => r.hits), secondRun.map((r) => r.hits));
+
+// Words: exact, prefix, glued words, substrings and typos outrank loose letter runs.
+const autoSession = item("auto-session", "pane", "Fix panel auto-naming collisions");
+const autoDecoy = item("auto-decoy", "pane", "Init:Automate-release");
+for (const query of ["autoname", "auto name", "auto-name"]) {
+  assert.equal(ids(rank([autoDecoy, autoSession], query))[0], "auto-session", query);
+}
+assert.ok(scoreItem("autoname", item("joined", "pane", "auto name fix")));
+const typoHit = scoreItem("autoname", item("typo", "pane", "Fix auto naming"));
+assert.equal(typoHit.field, "label");
+assert.deepEqual(typoHit.hits, [4]);
+assert.deepEqual(scoreItem("name", item("name-typo", "pane", "Fix naming")).hits, [4]);
+assert.equal(scoreItem("nme", item("short-typo", "pane", "naming")), null);
+assert.equal(scoreItem("nam1", item("digit-typo", "pane", "naming")), null);
+assert.equal(scoreItem("xaming", item("first-letter", "pane", "naming")), null);
+
+// Two edits score well below one: a session with auto-naming beats a label with Automate.
+const automateLabel = item("automate", "pane", "Init:Automate-release");
+const sessionAutoName = item("session", "pane", "Status Fix", {}, [
+  { name: "session", text: "Fix panel auto-naming collisions" },
+]);
+for (const query of ["autoname", "auto-name"]) {
+  assert.equal(ids(rank([automateLabel, sessionAutoName], query))[0], "session", query);
+}
+
+// Address matches only exact or prefix.
+const addrItem = item("addr", "pane", "where", {}, [{ name: "address", text: "ab1c" }]);
+assert.ok(scoreItem("ab1c", addrItem));
+assert.ok(scoreItem("ab1", addrItem));
+assert.equal(scoreItem("ab1cd", addrItem), null);
+assert.equal(scoreItem("a1bc", addrItem), null);
+
+// Title, report, earlier and address never match loosely.
+for (const name of ["title", "report", "earlier"]) {
+  assert.equal(scoreItem("aa", item(`no-loose-${name}`, "pane", "unrelated", {}, [{ name, text: "alpha" }])), null);
+}
+assert.ok(scoreItem("aa", item("loose-ok", "pane", "alpha")));
+// Tight matches sort before loose-only results, which stay in the list at the end.
+const looseOnly = item("loose-only", "pane", "a l z p h a");
+assert.deepEqual(ids(rank([looseOnly, item("tight", "pane", "alpha")], "alpha")), ["tight", "loose-only"]);
+
+// Non-loose hits use original code-point indexes, accents and emoji included.
+assert.deepEqual(scoreItem("cafe", item("accent", "pane", "◈ Café 😀")).hits, [2, 3, 4, 5]);
+assert.deepEqual(scoreItem("name", item("accent-typo", "pane", "Café naming")).hits, [5]);
+
+// Matches found only in hidden fields carry why; ordinary matches do not.
+const oldItem = item("old", "pane", "Current", {}, [{ name: "earlier", text: "Legacy Widget" }]);
+assert.deepEqual(scoreItem("legacy", oldItem).why, { field: "earlier", text: "Legacy Widget" });
+assert.equal(scoreItem("current", item("current", "pane", "Current")).why, undefined);
 
 console.log("score.test.mjs: ok");

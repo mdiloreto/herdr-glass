@@ -163,4 +163,117 @@ assert.equal(paneStatus("box1-unqual"), "blocked");
 assert.equal(paneStatus("box1-mid"), "blocked");
 assert.equal(paneStatus("box1-prec"), "idle");
 
+// One main name: a named tab's name labels its panes; the session name is in session, a field and meta first.
+const namedInput = {
+  sp: [{ id: "local", name: "Work", tabs: [
+    { id: "named-tab", name: "Fix panel", named: true, panes: 2 },
+    { id: "plain-tab", name: "after", panes: 1 },
+    { id: "mod-tab", name: "Mods", named: true, panes: 1 },
+  ] }],
+  ps: [
+    { pane: "named-pane", terminal: "t1", tab: "named-tab", title: "Codex session", cwd: "/repo", branch: "b" },
+    { pane: "named-pane-2", terminal: "t2", tab: "named-tab", title: "Claude other", cwd: "/repo", branch: "b" },
+    { pane: "plain-pane", terminal: "t3", tab: "plain-tab", title: "Plain shell", cwd: "/repo", branch: "b" },
+    { pane: "mod-pane-x", tab: "mod-tab", mod: "files", title: "Files" },
+  ],
+  terminals: [], userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+};
+const namedItems = buildIndexData(namedInput).items;
+const namedPane = namedItems.find((it) => it.id === "pane:named-pane");
+const namedPane2 = namedItems.find((it) => it.id === "pane:named-pane-2");
+assert.equal(namedPane.label, "Fix panel");
+assert.equal(namedPane.session, "Codex session");
+assert.ok(namedPane.fields.some((f) => f.name === "session" && f.text === "Codex session"));
+assert.ok(!namedPane.fields.some((f) => f.name === "tab"), "tab field does not duplicate the label");
+assert.equal(namedPane.meta[0], "Codex session");
+assert.ok(!namedPane.meta.includes("Fix panel"), "meta does not repeat the tab name");
+assert.equal(namedPane2.label, "Fix panel");
+assert.equal(namedPane2.session, "Claude other");
+assert.equal(namedPane2.meta[0], "Claude other");
+const namedTab = namedItems.find((it) => it.id === "tab:named-tab");
+assert.deepEqual(namedTab.fields.filter((f) => f.name === "member").map((f) => f.text), ["Codex session", "Claude other"]);
+const plainPane = namedItems.find((it) => it.id === "pane:plain-pane");
+assert.equal(plainPane.label, "Plain shell");
+assert.equal(plainPane.session, "Plain shell");
+assert.ok(!plainPane.fields.some((f) => f.name === "session"));
+assert.ok(plainPane.meta.includes("after"));
+assert.equal(namedItems.find((it) => it.id === "pane:mod-pane-x").label, "Files");
+
+// More fields: address (no machine prefix), title, report, earlier, title skip and hidden-field why.
+const earlierIndex = buildIndexData({
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "old-tab", name: "Current tab", named: true, panes: 1 }] }],
+  ps: [{ pane: "pane-old", terminal: "ab1c", tab: "old-tab", title: "Session alpha", cwd: "/repo", branch: "main" }],
+  terminals: [{ address: "ab1c", title: "Deploy staging title", report: { msg: "waiting on ci" } }],
+  earlier: { "tab:old-tab": ["Legacy Widget"], "pane:pane-old": ["Old pane name"] },
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+});
+const oldTab = earlierIndex.items.find((it) => it.id === "tab:old-tab");
+const oldPane = earlierIndex.items.find((it) => it.id === "pane:pane-old");
+assert.equal(oldPane.fields.find((f) => f.name === "address").text, "ab1c");
+assert.equal(oldPane.fields.find((f) => f.name === "title").text, "Deploy staging title");
+assert.equal(oldPane.fields.find((f) => f.name === "report").text, "waiting on ci");
+assert.ok(oldPane.fields.some((f) => f.name === "earlier" && f.text === "Old pane name"));
+assert.ok(oldTab.fields.some((f) => f.name === "earlier" && f.text === "Legacy Widget"));
+assert.ok(oldTab.fields.some((f) => f.name === "earlier" && f.text === "Old pane name"));
+assert.ok(oldTab.fields.some((f) => f.name === "address" && f.text === "ab1c"));
+assert.ok(oldTab.fields.some((f) => f.name === "title" && f.text === "Deploy staging title"));
+assert.ok(oldTab.fields.some((f) => f.name === "report" && f.text === "waiting on ci"));
+assert.equal(rank([oldPane], "staging")[0]?.item.id, "pane:pane-old");
+assert.deepEqual(rank([oldPane], "staging")[0]?.why, { field: "title", text: "Deploy staging title" });
+assert.equal(rank([oldPane], "waiting")[0]?.item.id, "pane:pane-old");
+assert.deepEqual(rank([oldPane], "waiting")[0]?.why, { field: "report", text: "waiting on ci" });
+assert.deepEqual(rank([oldPane], "ab1c")[0]?.why, { field: "address", text: "ab1c" });
+assert.deepEqual(rank([oldTab], "legacy")[0]?.why, { field: "earlier", text: "Legacy Widget" });
+assert.deepEqual(rank([oldPane], "pane old")[0]?.why, { field: "earlier", text: "Old pane name" });
+
+// status object msg fallback and skipping a title that is just the label.
+const statusMsgIndex = buildIndexData({
+  sp: [{ id: "local", name: "Work", tabs: [{ id: "st", name: "Status", panes: 1 }, { id: "skip", name: "Skip", panes: 1 }] }],
+  ps: [
+    { pane: "status-pane", terminal: "obj1", tab: "st", title: "Status", status: "idle" },
+    { pane: "skip-title", terminal: "obj2", tab: "skip", title: "Same title" },
+  ],
+  terminals: [
+    { address: "obj1", status: { msg: "needs approval" } },
+    { address: "obj2", title: "Same title" },
+  ],
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+});
+const statusPane = statusMsgIndex.items.find((it) => it.id === "pane:status-pane");
+assert.equal(statusPane.fields.find((f) => f.name === "report").text, "needs approval");
+assert.equal(rank([statusPane], "approval")[0]?.item.id, "pane:status-pane");
+const skipTitlePane = statusMsgIndex.items.find((it) => it.id === "pane:skip-title");
+assert.ok(!skipTitlePane.fields.some((f) => f.name === "title"));
+
+// Two machines whose terminals share an address resolve their own title, report and status.
+const sharedAddress = buildIndexData({
+  sp: [
+    { id: "machine-a/work", name: "A", machine: "machine-a", tabs: [{ id: "ta", name: "A tab", panes: 1 }] },
+    { id: "machine-b/work", name: "B", machine: "machine-b", tabs: [{ id: "tb", name: "B tab", panes: 1 }] },
+  ],
+  ps: [
+    { pane: "pane-a", terminal: "ab1c", tab: "ta", title: "Alpha pane", status: "idle" },
+    { pane: "pane-b", terminal: "ab1c", tab: "tb", title: "Beta pane", status: "idle" },
+  ],
+  terminals: [
+    { address: "ab1c", machine: "machine-a", title: "Machine A title", status: "idle", report: { msg: "alpha report" } },
+    { address: "ab1c", machine: "machine-b", title: "Machine B title", status: "error", report: { msg: "beta report" } },
+  ],
+  userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
+  name: (p) => p.title, programOf: () => null, modStatus: () => null, prText,
+});
+const paneA = sharedAddress.items.find((it) => it.id === "pane:pane-a");
+const paneB = sharedAddress.items.find((it) => it.id === "pane:pane-b");
+assert.equal(paneA.fields.find((f) => f.name === "address").text, "ab1c");
+assert.equal(paneB.fields.find((f) => f.name === "address").text, "ab1c");
+assert.equal(paneA.fields.find((f) => f.name === "title").text, "Machine A title");
+assert.equal(paneB.fields.find((f) => f.name === "title").text, "Machine B title");
+assert.equal(paneA.fields.find((f) => f.name === "report").text, "alpha report");
+assert.equal(paneB.fields.find((f) => f.name === "report").text, "beta report");
+assert.equal(paneA.status, "idle");
+assert.equal(paneB.status, "blocked");
+
 console.log("index.test.mjs: ok");

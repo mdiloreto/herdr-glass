@@ -12,7 +12,7 @@ import {
 export const DEFAULTS = {
   model: "google-vertex/gemini-4-neon",
   opencode: "opencode",
-  timeout_ms: 45000,
+  timeout_ms: 120000,
   max_draft_chars: 8000,
   agents_md_chars: 4000,
   vertex_project: "",

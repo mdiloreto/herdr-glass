@@ -240,7 +240,7 @@ Herdr App 0.1.19 or later, on Linux or macOS. The installer reports most missing
 | `gh`, signed in | Pull requests and CI |
 | Node.js 22.15 or later | Installer and Insights |
 | `python3` | Timeline, Codex session figures in the usage bar, image previews on Linux, and prompt-improver replacing a draft in the pane it came from |
-| `hc` | Usage limits (ships with Herdr App) |
+| `hc` | Usage limits, and prompt-improver replacing a draft (ships with Herdr App) |
 | `claude`, `codex`, `opencode` (optional) | Usage bar, for the tools you use |
 | `sqlite3` | OpenCode figures in the usage bar |
 | `terminal-browser` | Web pages, on the machine that opens them. On Linux its installer may ask for extra system libraries |

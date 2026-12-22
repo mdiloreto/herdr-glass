@@ -101,10 +101,11 @@
       "mods": [
         "agent-resume",
         "usage-limits-fleet-canary",
-        "over9k-prompts"
+        "over9k-prompts",
+        "prompt-improver"
       ],
       "required": true,
-      "why": "Terminal details for the usage-limits bar and Timeline."
+      "why": "Terminal details for the usage-limits bar and Timeline; the connection prompt-improver replaces a draft through."
     },
     "herdr": {
       "install": {

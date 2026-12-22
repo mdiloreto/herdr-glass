@@ -254,9 +254,15 @@ const quickItem = item("quick", "pane", "quick");
 const quickHit = scoreItem("qick", quickItem);
 assert.equal(quickHit?.field, "label");
 assert.deepEqual(quickHit?.hits, [0], "qick finds quick");
+// An extra letter also finds the word, at its end or inside it.
+for (const typo of ["namingg", "nnaming", "namming"]) assert.ok(scoreItem(typo, namingItem), `${typo} finds naming`);
+assert.ok(scoreItem("quicck", quickItem), "quicck finds quick");
+assert.ok(scoreItem("staginggg", item("staging", "pane", "staging")), "two extra letters find a whole word");
+assert.equal(scoreItem("autoname", item("merge", "pane", "Current", {}, [{ name: "report", text: "auto merge" }])), null, "autoname does not find auto merge");
 // Two-letter inside matches are not found in title, earlier and report; a two-letter word is.
 const shortReport = item("short-report", "pane", "Current", {}, [{ name: "report", text: "waiting on ci" }]);
 assert.equal(scoreItem("ai", shortReport), null, "ai is not inside the report");
+assert.equal(scoreItem("nc", item("glued", "pane", "Current", {}, [{ name: "report", text: "n ci" }])), null, "nc is not glued across report words");
 assert.ok(scoreItem("ci", shortReport), "ci is a word in the report");
 assert.ok(scoreItem("on", shortReport), "on is a word in the report");
 // stripCodexSuffix is linear on long space runs, and still strips normally.

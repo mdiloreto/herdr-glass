@@ -209,15 +209,16 @@ function editWithin(a, b, max) {
   return prev[bl] <= max ? prev[bl] : max + 1;
 }
 
-// Distance from the query word to the start of a word or glued run. The query may be missing a letter, so compare
-// against the candidate prefixes a typo could produce, not only the prefix as long as the query.
+// Distance from the query word to the start of a word or glued run. The query may miss a letter or have one too
+// many, so compare against the candidate prefixes a typo could produce, not only the prefix as long as the query.
 function startDistance(q, candidate, max) {
   if (!candidate || q.charCodeAt(0) !== candidate.charCodeAt(0)) return max + 1;
   const qLen = q.length, candLen = candidate.length;
   if (candLen < qLen - max) return max + 1;
   const last = Math.min(candLen, qLen + max);
   let best = max + 1;
-  for (let len = qLen; len <= last; len++) {
+  // Two letters too many only against a whole word: cut from a longer one, "autome" would pass for "autoname".
+  for (let len = Math.min(candLen, qLen - 1); len <= last; len++) {
     const dist = editWithin(q, candidate.slice(0, len), max);
     if (dist < best) {
       best = dist;
@@ -253,6 +254,8 @@ function matchFolded(word, target, fieldName) {
   if (q) {
     const qLen = q.length;
     const spanLen = target.indexes ? [...q].length : qLen;
+    // Two letters inside or across words of text the row does not show are noise.
+    const hiddenShort = qLen < 3 && (fieldName === "title" || fieldName === "earlier" || fieldName === "report");
     for (let i = 0; i < tokenCount; i++) {
       const t = tokens[i];
       if (t.text === q) {
@@ -263,7 +266,7 @@ function matchFolded(word, target, fieldName) {
         better({ score: TIER.PREFIX + positional(i), loose: false, hits: spanHits(target, t.start, spanLen) });
       }
       if (addressOnly) continue;
-      if (t.text.length < qLen && q.startsWith(t.text)) {
+      if (!hiddenShort && t.text.length < qLen && q.startsWith(t.text)) {
         if (gluedFrom(tokens, i, qLen).startsWith(q)) {
           const hits = [];
           let need = spanLen;
@@ -277,7 +280,6 @@ function matchFolded(word, target, fieldName) {
         }
       }
       const at = t.text.indexOf(q);
-      const hiddenShort = qLen < 3 && (fieldName === "title" || fieldName === "earlier" || fieldName === "report");
       if (at > 0 && !hiddenShort) {
         better({ score: TIER.SUBSTRING + positional(i), loose: false, hits: spanHits(target, t.start + at, spanLen) });
       }

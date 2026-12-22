@@ -49,6 +49,7 @@ const malformed = {
   stringEntry: "x",
   noOld: { now: "B", machine: "" },
   badOld: { now: "C", old: [1], machine: "" },
+  longOld: { now: "E", old: Array(6).fill("x"), machine: "" },
   noNow: { old: [], machine: "" },
   noMachine: { now: "D", old: [] },
 };

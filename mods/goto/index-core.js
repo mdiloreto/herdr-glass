@@ -5,8 +5,7 @@ import { plainLine } from "./score.js";
 const MAX_FIELD_TEXT = 512;
 const field = (name, text) => {
   const value = text ?? "";
-  // The label is shown, so only the other fields are cut.
-  if (name === "label" || typeof value !== "string" || value.length <= MAX_FIELD_TEXT) return { name, text: value };
+  if (typeof value !== "string" || value.length <= MAX_FIELD_TEXT) return { name, text: value };
   return { name, text: value.slice(0, MAX_FIELD_TEXT) };
 };
 const stripMachinePrefix = (value, machine) =>
@@ -101,7 +100,7 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         tabFields.push(field(fieldName, text));
       };
       for (const p of inTab) {
-        const session = name(p), program = programOf(p);
+        const session = plainLine(name(p)), program = programOf(p);
         const takesTabName = Boolean(c.named && !p.mod);
         const label = takesTabName ? c.name : session;
         const machine = s.machine ?? p.machine ?? "";

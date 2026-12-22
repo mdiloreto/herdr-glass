@@ -12,7 +12,7 @@ const foldedName = (name) => {
 const validStateEntry = (entry) => {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
   if (typeof entry.now !== "string") return false;
-  if (!Array.isArray(entry.old) || !entry.old.every((n) => typeof n === "string")) return false;
+  if (!Array.isArray(entry.old) || entry.old.length > MAX_OLD || !entry.old.every((n) => typeof n === "string")) return false;
   return typeof entry.machine === "string";
 };
 

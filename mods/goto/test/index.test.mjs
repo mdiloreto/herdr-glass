@@ -281,7 +281,7 @@ assert.equal(paneB.fields.find((f) => f.name === "report").text, "beta report");
 assert.equal(paneA.status, "idle");
 assert.equal(paneB.status, "blocked");
 
-// field() cuts every text to 512 characters, but not the shown label.
+// field() cuts every searched text to 512 characters; the shown label stays whole.
 const longLabel = "L".repeat(600);
 const capInput = {
   sp: [{ id: "local", name: "Work", tabs: [{ id: "tab-cap", name: longLabel, named: true, panes: 1 }] }],
@@ -293,7 +293,7 @@ const capInput = {
 const capIndex = buildIndexData(capInput);
 const capPane = capIndex.items.find((it) => it.id === "pane:pane-cap");
 assert.equal(capPane.label, longLabel, "the label is not cut");
-assert.equal(capPane.fields.find((f) => f.name === "label").text, longLabel);
+assert.equal(capPane.fields.find((f) => f.name === "label").text, "L".repeat(512));
 const capCwd = capPane.fields.find((f) => f.name === "cwd");
 assert.ok(capCwd);
 assert.equal(capCwd.text, "x".repeat(512));
@@ -353,4 +353,16 @@ const bigHits = rank(bigIndex.items, "a".repeat(31));
 const elapsed = performance.now() - t0;
 assert.ok(elapsed < 1000, `a 200 KB report on 20 panes ranks in under 1 s (took ${elapsed} ms)`);
 assert.ok(bigHits.length > 0);
+// A program sets its own title, so a session name is one bounded, plain line and a long tab name is cut for search.
+const hostile = buildIndexData({
+  ...bigInput,
+  sp: [{ id: "local", name: "Work", tabs: [
+    { id: "tab-h", name: "Tab", panes: 1 }, { id: "tab-l", name: "b ".repeat(100000), named: true, panes: 1 }] }],
+  ps: [{ pane: "h", tab: "tab-h", terminal: "h", title: `\u001b[31mred\u001b[0m\n${"a ".repeat(100000)}` },
+    { pane: "l", tab: "tab-l", terminal: "l", title: "Long" }],
+  terminals: [],
+});
+const hostilePane = hostile.items.find((it) => it.id === "pane:h");
+assert.ok(hostilePane.label.startsWith("red a a") && hostilePane.label.length <= 300);
+for (const it of hostile.items) for (const f of it.fields) assert.ok(f.text.length <= 512, `${it.id} ${f.name} is bounded`);
 console.log("index.test.mjs: ok");

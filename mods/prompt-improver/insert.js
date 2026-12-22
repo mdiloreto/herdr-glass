@@ -2,7 +2,7 @@
 // sequence can be tested with fakes. It never sends Enter, and it never pastes
 // into anything that is not that agent's composer.
 
-import { clearChunks, clearKeys, hasPasteChip, pasteChips, pasteChunks } from "./improver.js";
+import { focusedTerminal, clearChunks, clearKeys, hasPasteChip, pasteChips, pasteChunks } from "./improver.js";
 
 const FOCUS_MS = 80;
 const POLL_MS = 100;
@@ -59,10 +59,7 @@ function isCleared(composer, draftText) {
 export async function insertRewrite(deps, { terminal, kind, draft, prompt, hasSecrets = false }) {
   const { run, focused, readScreen, readClipboard, writeClipboard, sleep, extract, aborted = () => false } = deps;
   const composer = async () => extract(kind, await readScreen(terminal));
-  const focusOk = () => {
-    const f = focused();
-    return f?.terminal === terminal && (f.shown == null || f.shown === terminal);
-  };
+  const focusOk = () => focusedTerminal(focused()) === terminal;
   let saved;
   let touched = false;
   const abandon = (message) => {

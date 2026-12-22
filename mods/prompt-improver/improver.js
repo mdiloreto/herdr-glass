@@ -315,6 +315,11 @@ export function wrapsSecret(draft) {
   return false;
 }
 
+// The terminal that really has focus: a terminal.show replacement, else the
+// terminal itself. Never `agent`, which is the agent a block shows and stays set
+// while another terminal has focus.
+export const focusedTerminal = (f) => f?.shown ?? f?.terminal ?? null;
+
 // The original draft as it may be stored, and whether the laid-out rows hold a
 // secret the draft text did not show (then the job counts as holding secrets).
 // The rows keep the person's line breaks, but a pattern that needs a space

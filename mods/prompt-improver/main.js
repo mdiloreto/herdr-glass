@@ -7,7 +7,7 @@ import {
   theme, exec, run, checking, focused, agents, closeOverlay, props, openOverlay,
 } from "herdr";
 import {
-  agentKind, readComposer, unknownPlaceholders, isAllowedChunk, toBase64, parseMachineConfig,
+  agentKind, readComposer, unknownPlaceholders, isAllowedChunk, toBase64, parseMachineConfig, focusedTerminal,
 } from "./improver.js";
 import { insertRewrite, replaceInBackground } from "./insert.js";
 import { store, settleJob, undoJob, insertJob, settleOwned, expireJobs, holdReason, canUndo, canInsert, originalPreview, entryNotes } from "./jobs.js";
@@ -38,16 +38,16 @@ async function helperAvailable() {
   return r?.code === 0;
 }
 
-// The focused agent, or why there is none.
+// The terminal that has focus, or why it cannot be improved.
 function resolveTarget() {
   const f = focused();
-  const terminal = f?.agent ?? f?.terminal ?? null;
+  const terminal = focusedTerminal(f);
   if (!terminal) return { error: "No terminal is focused." };
   const agent = agents().find((a) => a.address === terminal);
-  if (isRemote(terminal, f, agent)) return { error: "Prompt improver works on local agents only." };
+  if (isRemote(terminal, agent)) return { error: "Prompt improver works on local agents only." };
   const kind = agentKind(agent?.app) ?? agentKind(agent?.program?.key);
   if (!kind) return { error: "The focused terminal is not running Claude Code, Codex or OpenCode." };
-  return { terminal, kind, cwd: f?.cwd ?? agent?.cwd ?? null };
+  return { terminal, kind, cwd: (terminal === f.terminal && !f.shown ? f.cwd : null) ?? agent?.cwd ?? null };
 }
 
 // What replaceInBackground reads and writes, with one task's cx.

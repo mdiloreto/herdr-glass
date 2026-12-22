@@ -15,8 +15,8 @@ import {
 } from "herdr";
 import {
   buildPrompt, canApplyInferredName, cleanAgentTitle, createNamer, detectTabRole,
-  extractAnchor, extractScreenExcerpt, formatTabName, homeMachineForPane, isAgyProgram, isClaudeProgram, paneTerminalInfo, resolvePaneTerminal, rolePrefixChanged, ruleName,
-  shouldKeepTypedTabName, shouldSkipNaming, typedName,
+  extractAnchor, extractScreenExcerpt, FINGERPRINT_VERSION, formatTabName, homeMachineForPane, isAgyProgram, isClaudeProgram, nameFingerprint, paneTerminalInfo, resolvePaneTerminal, rolePrefixChanged, ruleName,
+  shouldKeepTypedTabName, shouldSkipNaming, stripRoleGlyph, typedName,
 } from "./namer.js";
 import { CLEANUP_EVERY_MS, isQuiet, runCleanup, STALE_KEY, STALE_MS, STALE_SUFFIX } from "./cleanup.js";
 import { cloneDefaults, loadModSettings, parseDuration } from "./settings.js";
@@ -26,6 +26,9 @@ const TYPED_TABS = "agent-names.typed";
 // { tabId: { fp, at } }: what each tab was last named from and when. Shared, so a
 // reload, layout switch or restart does not re-name every tab at once.
 const NAMED_TABS = "agent-names.named";
+// { tabId: [names, oldest first] }: renames sent but not yet seen in spaces(), plus the last
+// name that landed so a stale shared() read on the next render still knows it as ours.
+const SENT_KEY = "agent-names.sent";
 const BY = "agent-names";
 const RENAME_WINDOW_MS = 10 * 60 * 1000;
 const QUEUE_POLL_MS = 3000;
@@ -160,12 +163,11 @@ function same(a, b) {
 
 export default class AgentNames extends View {
   init(_props, cx) {
-    // Renames sent but not yet seen in spaces(): until one lands, the tab still
-    // shows its old name and must not look like a person renamed it.
-    this.pending = new Map();
+    this.sent = shared(SENT_KEY) ?? {}; // the working copy: renames can follow each other faster than shared() updates
     this.queue = new Map(); // tab id -> { info, prompt, fp, fallback, gen, screenPanes, machine }
     this.seen = new Map(); // tab id -> name on the previous render, to tell a live rename from first sight
     this.gen = new Map(); // tab id -> bumped on each person's rename, so older namer results are dropped
+    this.restoring = new Map(); // tab id -> typed name whose restore was sent by this instance
     this.busyShells = new Set(); // quiet tabs cleanup found in use; only those are named
     // Per-machine $HOME: undefined = lookup in flight, string = resolved, null = unavailable.
     this.homes = new Map();
@@ -279,8 +281,11 @@ export default class AgentNames extends View {
   }
 
   rename(id, name) {
-    if (name) this.pending.set(id, name);
-    else this.pending.delete(id);
+    const sent = { ...this.sent };
+    if (name) sent[id] = [...(sent[id] ?? []).filter((n) => n !== name), name].slice(-4);
+    else delete sent[id];
+    this.sent = sent;
+    setShared(SENT_KEY, sent);
     run("tab.rename", { id, name });
   }
 
@@ -359,20 +364,23 @@ export default class AgentNames extends View {
     const nextOwned = keep(owned);
     const nextTyped = keep(typed);
     const nextNamed = keep(named);
+    const nextSent = keep(this.sent);
+    const restores = []; // sent once the maps below are stored
 
     for (const space of spaceList) {
       if (space.machine != null && !this.settings.tabs.remote) continue;
       for (const tab of space.tabs) {
-        const pending = this.pending.get(tab.id);
-        if (pending && tab.name === pending) {
-          nextOwned[tab.id] = pending;
-          this.pending.delete(tab.id);
+        const landed = nextSent[tab.id]?.indexOf(tab.name) ?? -1;
+        if (landed >= 0) {
+          nextOwned[tab.id] = tab.name;
+          nextSent[tab.id] = nextSent[tab.id].slice(landed);
+          if (this.restoring.get(tab.id) === tab.name) this.restoring.delete(tab.id);
         }
         const inTab = every.filter((p) => p.tab === tab.id);
         const mine = inTab.filter((p) => p.terminal);
         if (!mine.length) continue;
         const found = typedName(tab, {
-          owned: nextOwned[tab.id], pending: this.pending.get(tab.id), typed: typed[tab.id], seen: this.seen.get(tab.id),
+          owned: nextOwned[tab.id], typed: typed[tab.id], seen: this.seen.get(tab.id),
         });
         this.seen.set(tab.id, tab.name);
         if (found) {
@@ -393,28 +401,31 @@ export default class AgentNames extends View {
         // Wait for remote $HOME lookup before fingerprinting folders for the namer.
         if (mine.some((p) => this.homeFor(p.terminal, cx, homeMachineForPane(p, space)) === undefined)) continue;
         const info = this.tabInfo(space, mine, nextTyped[tab.id], labels, cx, tlist);
+        const isProgramName = mine.some((p) => p.program?.name === tab.name);
+        if (tab.named && tab.name === nextOwned[tab.id] && tab.name !== nextTyped[tab.id] && !isProgramName) {
+          info.current = stripRoleGlyph(tab.name);
+        }
         // Idle shells tell a namer nothing: a name a person typed stands as it is.
         if (shouldKeepTypedTabName(info)) {
           this.queue.delete(tab.id);
-          if (tab.name !== info.typed && this.pending.get(tab.id) !== info.typed) this.rename(tab.id, info.typed);
+          if (tab.name !== info.typed && this.restoring.get(tab.id) !== info.typed) {
+            this.restoring.set(tab.id, info.typed);
+            restores.push({ id: tab.id, name: info.typed });
+          }
           continue;
         }
-        // Non-shell agent panes with no session, title, or step fall back to reading their screen.
+        // Agent panes with no session or title have nothing lasting to fingerprint, so a turn
+        // bucket stands in for it. With no step either, the namer gets to read their screen.
         const screenPanes = [];
-        for (let i = 0; this.settings.tabs.read_screen && i < mine.length && screenPanes.length < 2; i++) {
-          const p = mine[i];
-          const pi = info.panes[i];
-          if (!pi.shell && (p.program?.agent || p.status != null) && !pi.session && !pi.title && !pi.step) {
-            screenPanes.push({ index: i, terminal: p.terminal });
-          }
-        }
-        // The prompt is the fingerprint: flattened and capped, so shared state stays small.
-        // For screen-fallback panes, include a turn bucket so agent activity triggers naming.
-        const prompt = buildPrompt(info);
-        const fp = screenPanes.length
-          ? `${prompt}\n#screen:${screenPanes.map((sp) => `${sp.terminal}:${turnBucket(tmap.get(sp.terminal)?.turn)}`).join(",")}`
-          : prompt;
-        const last = nextNamed[tab.id];
+        const turns = [];
+        mine.forEach((p, index) => {
+          const pi = info.panes[index];
+          if (pi.shell || !(p.program?.agent || p.status != null) || pi.session || pi.title) return;
+          turns.push(`${p.terminal}:${turnBucket(tmap.get(p.terminal)?.turn)}`);
+          if (this.settings.tabs.read_screen && !pi.step && screenPanes.length < 2) screenPanes.push({ index, terminal: p.terminal });
+        });
+        const fp = nameFingerprint(info) + (turns.length ? `\n#screen:${turns.join(",")}` : "");
+        let last = nextNamed[tab.id];
         const humanOwned = !!nextTyped[tab.id];
         const roleChanged = rolePrefixChanged(tab.name, info.role, humanOwned);
         const anchorChanged = !humanOwned && info.panes.some((p) => {
@@ -422,8 +433,13 @@ export default class AgentNames extends View {
           return anchor && !tab.name.includes(anchor);
         });
         const immediate = !humanOwned && (
-          mine.some((p) => p.program?.name === tab.name) || roleChanged || anchorChanged
+          isProgramName || roleChanged || anchorChanged
         );
+        // A fingerprint from an older version differs in format alone: take the new one in its
+        // place, or an update would name every tab again.
+        if (typeof last?.fp === "string" && !last.fp.startsWith(FINGERPRINT_VERSION) && !(immediate && isProgramName)) {
+          last = nextNamed[tab.id] = { fp, at: last.at };
+        }
         if (shouldSkipNaming({ last, fp, genericName: immediate, now, windowMs: renameWindowMs })) {
           this.queue.delete(tab.id);
           continue;
@@ -433,7 +449,7 @@ export default class AgentNames extends View {
           mine.map((p) => homeMachineForPane(p, space)).find(Boolean) ?? null;
         this.queue.set(tab.id, {
           info,
-          prompt,
+          prompt: buildPrompt(info),
           fp,
           fallback: ruleName(info),
           gen: this.gen.get(tab.id) ?? 0,
@@ -442,13 +458,15 @@ export default class AgentNames extends View {
         });
       }
     }
-    for (const map of [this.queue, this.seen, this.gen, this.pending]) {
+    for (const map of [this.queue, this.seen, this.gen, this.restoring]) {
       for (const id of [...map.keys()]) if (!live.has(id)) map.delete(id);
     }
     for (const id of [...this.busyShells]) if (!live.has(id)) this.busyShells.delete(id);
     if (!same(owned, nextOwned)) setShared(OWNED_TABS, nextOwned);
     if (!same(typed, nextTyped)) setShared(TYPED_TABS, nextTyped);
     if (!same(named, nextNamed)) setShared(NAMED_TABS, nextNamed);
+    if (!same(this.sent, nextSent)) setShared(SENT_KEY, (this.sent = nextSent));
+    for (const r of restores) this.rename(r.id, r.name);
   }
 
   // One namer call at a time; render() only queues.

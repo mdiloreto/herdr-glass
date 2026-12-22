@@ -199,6 +199,13 @@ for (const [title, want] of [["OC | ~/code/app", "Tab name"], ["/review auth", "
   assert.equal(namer()(pane), want, title);
 }
 
+// A title that only starts like a path is a name; one that is a path is not.
+for (const [title, want] of [["/api/v1 endpoint refactor", "api/v1 endpoint refactor"], ["~5 min fix", "5 min fix"],
+  ["~ Fix login", "Fix login"], ["~", "Neovim"], ["~/My Docs/app", "Neovim"], ["/usr/bin/", "Neovim"]]) {
+  set();
+  assert.equal(namer()({ pane: "p1", terminal: "t1", title, program: { key: "nvim", name: "Neovim" } }), want, title);
+}
+
 // A file name in a mod pane's header keeps its leading dot.
 set({ sharedMap: { "pane-heads": { pmod: { title: ".gitignore" } } } });
 assert.equal(namer()({ pane: "pmod", tab: "tab1", mod: "better-files", title: "Files", program: null }), ".gitignore · Files");

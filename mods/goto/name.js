@@ -68,8 +68,9 @@ export function namer({ skipModHead = false } = {}) {
     const left = !x.program?.agent && Object.values(MARK).some((m) => m.test(clean(x.title)));
     const title = cleanTitle(x.title, x.program);
     const live = left ? "" : own ? own(title, folder) : title;
-    // Read from the uncleaned title: clean() takes the "~/" that marks a path.
-    const path = /^[^\p{L}\p{N}~/]*(?:~|\/\S*\/|[A-Za-z]:\\)/u;
+    // Read from the uncleaned title: clean() takes the "~/" that marks a path. After "/a/b" more words make it a
+    // title: "/api/v1 endpoint refactor".
+    const path = /^[^\p{L}\p{N}~/]*(?:~(?:[\\/]|$)|\/[^\s/]+\/\S*$|[A-Za-z]:\\)/u;
     const isPath = path.test(plainLine(x.title)) || path.test(live);
     const telling = live && !isPath && live !== x.program?.name && live.toLowerCase() !== x.program?.key
       && !live.includes("@") && live !== address

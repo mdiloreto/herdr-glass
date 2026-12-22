@@ -132,6 +132,9 @@ function flat(v, max = FIELD_MAX) {
 
 const ACRONYMS = new Set("API CI UI CLI SSH DNS APM PDF UTN ISW JPDM AGC ARCA GYM ISP WA WP RTK PR PRs".split(" "));
 const ROLE_GLYPH_RE = /^[◈↳·]\s*/;
+export function stripRoleGlyph(name) {
+  return typeof name === "string" ? name.replace(ROLE_GLYPH_RE, "") : "";
+}
 function machineOf(term) {
   if (term?.machine != null || term?.machine_id != null) return String(term.machine ?? term.machine_id);
   const match = /^([^/:]+)[/:]/.exec(term?.address ?? "");
@@ -377,6 +380,7 @@ export function buildPrompt(info) {
   const lines = [`Space: ${flat(info.space)}`];
   if (info.role) lines.push(`Role: ${flat(info.role)}`);
   if (info.typed) lines.push(`Typed name: ${flat(info.typed)}`);
+  if (info.current) lines.push(`Current name: ${flat(info.current)}`);
   info.panes.forEach((p, i) => {
     const parts = [p.shell ? "shell" : flat(p.program)];
     if (p.status) parts.push(flat(p.status));
@@ -393,6 +397,18 @@ export function buildPrompt(info) {
     lines.push(`Pane ${i + 1}: ${parts.join(", ")}`);
   });
   return lines.join("\n");
+}
+
+export const FINGERPRINT_VERSION = "v2\n";
+
+// What decides whether a tab is named again: the prompt without what changes while the task
+// stays the same, or an agent going idle would cost the tab its name.
+export function nameFingerprint(info) {
+  return FINGERPRINT_VERSION + buildPrompt({
+    ...info,
+    current: null,
+    panes: info.panes.map((p) => ({ ...p, status: null, step: null, laneState: null })),
+  });
 }
 
 // Last resort: what the panes already say about themselves.
@@ -453,13 +469,13 @@ export function parseClaude(stdout) {
 }
 
 // Did a person type this tab's name? `seen` is the name the mod saw on the
-// previous render (undefined at first sight). A name that is neither ours nor
-// in flight counts when it changed live (restart: the person's name stands for
-// the rename window, whatever it is, even an earlier hint typed again), or when
-// it is new at load and differs from what we last set. A name first seen at
-// load and never owned is only stored as a hint (restart false).
-export function typedName(tab, { owned, pending, typed, seen }) {
-  if (!tab.named || tab.name === owned || tab.name === pending) return null;
+// previous render (undefined at first sight). A name that is not ours counts
+// when it changed live (restart: the person's name stands for the rename
+// window, whatever it is, even an earlier hint typed again), or when it is new
+// at load and differs from what we last set. A name first seen at load and
+// never owned is only stored as a hint (restart false).
+export function typedName(tab, { owned, typed, seen }) {
+  if (!tab.named || tab.name === owned) return null;
   if (seen !== undefined && seen !== tab.name) return { restart: true };
   if (tab.name === typed) return null;
   return { restart: owned != null };

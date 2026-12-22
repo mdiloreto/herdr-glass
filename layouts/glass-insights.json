@@ -226,6 +226,18 @@
                       }
                     },
                     {
+                      "id": "prompt-history",
+                      "label": "Prompts",
+                      "icon": "mods/prompt-improver/history.svg",
+                      "group": "panels",
+                      "action": {
+                        "type": "panel",
+                        "container": "panel",
+                        "stack": "panel-body",
+                        "target": "prompt-history"
+                      }
+                    },
+                    {
                       "id": "vitals",
                       "label": "Vitals",
                       "icon": "mods/vitals/vitals.svg",
@@ -386,6 +398,16 @@
                       "type": "block",
                       "content": {
                         "mod": "over9k-prompts"
+                      }
+                    },
+                    {
+                      "id": "prompt-history",
+                      "type": "block",
+                      "content": {
+                        "mod": "prompt-improver",
+                        "props": {
+                          "view": "history"
+                        }
                       }
                     },
                     {
@@ -556,6 +578,17 @@
       },
       "edge": "bottom",
       "align": "end"
+    },
+    {
+      "id": "prompt-improver",
+      "content": {
+        "mod": "prompt-improver",
+        "props": {
+          "view": "indicator"
+        }
+      },
+      "edge": "bottom",
+      "align": "center"
     }
   ],
   "theme": "graphite",

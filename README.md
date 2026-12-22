@@ -175,11 +175,13 @@ Naming starts as soon as you switch to `glass-insights`. For tab naming to send 
 
 ## What prompt-improver does and sends
 
-The `prompt-improver` mod runs only on demand, when you press `ctrl-space shift-r`.
+The `prompt-improver` mod sends nothing until you press `ctrl-space shift-r`.
 
-**What it sends.** The focused agent's composer draft, after local secret redaction, the repository name, and up to 4000 characters of the repository's `AGENTS.md`. It goes to `opencode` with the model `google-vertex/gemini-4-neon` and an isolated agent that has no tools.
+**What it sends.** The focused agent's composer draft, after local secret redaction, the repository name, and up to 4000 characters of the repository's `AGENTS.md`. It goes to `opencode` with the model `google-vertex/gemini-4-neon` and an isolated agent that has no tools. The text is passed to local commands as arguments, so other users of the same machine may see it while they run.
 
-**What you see.** A preview of the written prompt: Enter pastes it into the composer without submitting, and Esc cancels.
+**What you see.** A floating indicator while the prompt is written, so you can keep working in any space, tab or pane. The result replaces the draft in the composer it came from, without submitting, and Undo is offered for 20 seconds. If you edited the draft meanwhile, or the result has warnings, secrets in the draft, or a leading `!`, `/`, `#`, `@` or `&` that the draft lacked, nothing is replaced and it waits for review in the indicator or **Prompts**. Later, **Prompts** can still Undo while the composer is unchanged. To always confirm first, put `{ "replace": "confirm" }` in `~/.config/herdr-app/prompt-improver.json`.
+
+**What it stores.** The **Prompts** tab keeps the last 50 originals and results on this machine, in Herdr App's storage, with detected secrets replaced by placeholders. Detection is pattern based, so an unusual secret can be stored. `"history": 0` in the same file keeps nothing on disk.
 
 **Settings.** The Vertex project and location come from the mod's `mod.json`, or else from `opencode`'s `google-vertex` provider options in `~/.config/opencode/opencode.json`, and then from Herdr App's environment (`GOOGLE_CLOUD_PROJECT`, `GOOGLE_VERTEX_LOCATION`).
 
@@ -237,7 +239,7 @@ Herdr App 0.1.19 or later, on Linux or macOS. The installer reports most missing
 | `git` | Branches, changes and files |
 | `gh`, signed in | Pull requests and CI |
 | Node.js 22.15 or later | Installer and Insights |
-| `python3` | Timeline, Codex session figures in the usage bar, image previews on Linux |
+| `python3` | Timeline, Codex session figures in the usage bar, image previews on Linux, and prompt-improver replacing a draft in the pane it came from |
 | `hc` | Usage limits (ships with Herdr App) |
 | `claude`, `codex`, `opencode` (optional) | Usage bar, for the tools you use |
 | `sqlite3` | OpenCode figures in the usage bar |

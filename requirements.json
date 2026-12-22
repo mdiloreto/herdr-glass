@@ -207,10 +207,11 @@
       },
       "mods": [
         "markdown-browser",
-        "over9k-prompts"
+        "over9k-prompts",
+        "prompt-improver"
       ],
       "required": true,
-      "why": "Prompt timeline parsing; reading OpenCode's link context for Markdown clicks."
+      "why": "Prompt timeline parsing; reading OpenCode's link context for Markdown clicks; putting an improved prompt into a pane without focusing it."
     },
     "ss": {
       "install": {

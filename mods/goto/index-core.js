@@ -119,8 +119,8 @@ export function buildIndexData({ sp, ps, terminals, userHome, prs, order, recent
         const title = rawTitle && rawTitle !== label && rawTitle !== session && rawTitle !== address
           && rawTitle !== rawAddress ? rawTitle : "";
         // The header can say something else than the agent's own session name; both are found.
-        const own = plainLine(sessionLabel(program, term?.labels));
-        const ownName = own && !label?.includes(own) && !session.includes(own) && own !== title ? own : "";
+        const own = sessionLabel(program, term?.labels);
+        const ownName = [label, session, title].some((n) => n?.toLowerCase() === own.toLowerCase()) ? "" : own;
         const report = plainLine(reportOf(term));
         const paneEarlier = earlierOf(`pane:${p.pane}`);
         const seenEarlier = new Set();

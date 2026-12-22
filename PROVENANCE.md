@@ -43,6 +43,7 @@ All Apache-2.0. Line ranges are those of this repository's files and of the upst
 | Our file and lines | Upstream file and lines | What it is |
 | --- | --- | --- |
 | `mods/goto/name.js` (whole file) | `herdr-t3:mods/t3-picker/name.js` | Pane namer; we put the agent's session label first |
+| `mods/goto/agent-kind.js` 10 | `herdr-t3:mods/t3-picker/name.js` | Cleaning a title, moved out of `name.js` |
 | `mods/goto/zoom.js` 5-11 | `herdr-t3:mods/t3-picker/zoom.js` | Unzoom before focusing a pane |
 | `mods/goto/main.js` 416-417, 420, 434-436, 444-445 | `herdr-t3:mods/t3-picker/main.js` 100-101, 102, 115-117, 123-124 | Key hints, popup frame, search row, footer |
 | `mods/goto/rows.js` 48-51 | `herdr-t3:mods/t3-picker/main.js` 71 | Blocked mark |

@@ -243,12 +243,19 @@ assert.equal(rank([headPane, headTab], "review auth")[0]?.item.id, "pane:hp");
 assert.ok(rank([headPane, headTab], "review auth").some((r) => r.item.id === "tab:ht"));
 
 // The agent's own session name stays findable when the header says something else, and is not repeated when it does not.
-for (const [label, extra] of [["Fix auth | billing", ["Fix auth | billing"]], ["Fix auth", []]]) {
+const codex = { key: "codex", agent: true, name: "Codex" }, pi = { key: "pi", agent: true, name: "Pi" };
+for (const [program, key, label, extra] of [
+  [codex, "agent.title", "Fix auth | billing", ["Fix auth | billing"]],
+  [pi, "pi.session", "Refactor billing", ["Refactor billing"]],
+  [codex, "agent.title", "Fix auth", []],
+  [codex, "agent.title", "✦ fix auth | mateod", []],
+  [codex, "agent.title", 42, []],
+]) {
   set({ sharedMap: { "pane-heads": { hp: { title: "Fix auth" } } } });
   const { items } = buildIndexData({
     sp: [{ id: "local", name: "Work", tabs: [{ id: "ht", name: "Tab label", named: true, panes: 1 }] }],
-    ps: [{ pane: "hp", terminal: "th", tab: "ht", title: "codex", cwd: "/repo", program: { key: "codex", agent: true, name: "Codex" } }],
-    terminals: [{ address: "th", labels: { "agent.title": label } }],
+    ps: [{ pane: "hp", terminal: "th", tab: "ht", title: "agent", cwd: "/repo", program }],
+    terminals: [{ address: "th", labels: { [key]: label } }],
     userHome: "", prs: {}, order: [], recent: [], here: null, backPane: null, folderState: {},
     name: namer(), programOf: (p) => p.program ?? null, modStatus: () => null, prText: () => "",
   });

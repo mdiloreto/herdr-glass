@@ -5,13 +5,8 @@
 // (shared "pane-heads") wins when present, so Go To finds what the header shows.
 import { terminals, spaces, shared } from "herdr";
 import { plainLine, stripCodexSuffix } from "./score.js";
-import { sessionLabel } from "./agent-kind.js";
+import { clean, cleanTitle, sessionLabel } from "./agent-kind.js";
 
-const clean = (s) => plainLine(s).replace(/^[^\p{L}\p{N}]+/u, "").trim();
-const cleanTitle = (s, program) => {
-  const title = clean(s);
-  return program?.key === "codex" ? stripCodexSuffix(title) : title;
-};
 // A path to its end: "~/My Docs/app" is one, "~/dotfiles cleanup" and "/api/v1 endpoint refactor" are titles.
 const isPath = (s) => /^(?:~(?=[\\/]|$)|[A-Za-z]:[\\/]|\/(?=[^\s/]*\/))(?:\S*|.*[\\/]\S*)$/u.test(s);
 const MARK = { pi: /^π - /u, opencode: /^OC \| / };
@@ -46,7 +41,7 @@ export function namer({ skipModHead = false } = {}) {
     const address = x.address ?? x.terminal;
     const termLabels = term.get(address)?.labels;
     const session = sessionLabel(x.program, termLabels);
-    if (session) return cleanTitle(session, x.program);
+    if (session) return session;
     const tab = tabs.get(x.tab);
     // A title that only names the folder says what the space already does.
     const folder = (term.get(address)?.cwd ?? x.cwd ?? "").split(/[\\/]/).pop();
@@ -62,9 +57,8 @@ export function namer({ skipModHead = false } = {}) {
     const telling = live && !isPath(bare) && live !== x.program?.name && live.toLowerCase() !== x.program?.key
       && !live.includes("@") && live !== address
       && live !== folder && live !== (x.space_name ?? tab?.space);
-    return (x.program?.key === "pi" && term.get(address)?.labels?.["pi.session"])
-      // An agent's live title goes before the tab's name, which index-core shows as the label anyway.
-      || (x.program?.agent && telling && live)
+    // An agent's live title goes before the tab's name, which index-core shows as the label anyway.
+    return (x.program?.agent && telling && live)
       || (x.status != null && tab?.named && tab.name)
       || (telling && live) || x.program?.name || address || "shell";
   };

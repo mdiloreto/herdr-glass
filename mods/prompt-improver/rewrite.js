@@ -3,10 +3,12 @@ import { platform } from "os";
 import { exec, hc, appHome, home, readTextFile } from "herdr";
 import {
   extractDraft, wrapsSecret, createRedactor, prepareMessage, readAgentsMd, stripOneNewline, layoutDraft,
-  parseRewrite, parseOpencode, parseCodex, rewriteWarnings, unknownPlaceholders, redactedOriginal,
+  parseRewrite, parseOpencode, parseCodex, parseClaude, rewriteWarnings, unknownPlaceholders, redactedOriginal,
   validOpencodeSetting, vertexFromOpencodeConfig, parseMachineConfig, rewriteInstructions,
-  opencodeCommand, resolveOpencodeBin, codexCommand, codexLoginStatusCommand, codexLoginStatusOk,
+  opencodeCommand, opencodeEnv, resolveOpencodeBin, codexCommand, codexLoginStatusCommand, codexLoginStatusOk,
+  claudeCommand, claudeLoginStatusCommand, claudeLoginStatusOk,
   tempDirArgs, isPrivateTempDir, removableTempDir, staleTempDirsCommand, stderrNote,
+  CLAUDE_DEFAULT_MODEL, ollamaConfig,
 } from "./improver.js";
 
 export const DEFAULTS = {
@@ -31,8 +33,10 @@ export function ownDir() {
   return `${appHome()}/mods/prompt-improver`;
 }
 
-export async function loadSettings(dir, backend) {
+export async function loadSettings(dir, cfg) {
   const out = { ...DEFAULTS };
+  const backend = cfg?.backend ?? "opencode";
+  const chosen = typeof cfg?.model === "string" ? cfg.model : "";
   try {
     const manifest = JSON.parse((await readTextFile(`${dir}/mod.json`)) ?? "{}");
     const s = manifest?.settings ?? {};
@@ -45,7 +49,10 @@ export async function loadSettings(dir, backend) {
       if (Number.isFinite(s[k]) && s[k] > 0) out[k] = s[k];
     }
   } catch {}
-  if (backend !== "codex" && (!out.vertex_project || !out.vertex_location)) {
+  if (chosen) out.model = chosen;
+  else if (backend === "codex") out.model = "";
+  else if (backend === "claude") out.model = CLAUDE_DEFAULT_MODEL;
+  if (backend === "opencode" && out.model.startsWith("google-vertex/") && (!out.vertex_project || !out.vertex_location)) {
     try {
       const text = await readTextFile(`${home()}/.config/opencode/opencode.json`);
       if (typeof text === "string") {
@@ -71,6 +78,15 @@ export async function loadBackend() {
     throw new Error("Could not read prompt-improver.json.");
   }
   return parseMachineConfig(text);
+}
+
+export async function saveChoice(backend, model) {
+  const r = await exec("python3", ["-I", `${ownDir()}/config.py`, `${appHome()}/prompt-improver.json`, backend, model ?? ""], { timeout: 5000 }).catch(() => null);
+  if (!r || r.code !== 0) {
+    const msg = String(r?.stderr || r?.stdout || "Could not save the model choice.").trim().split("\n")[0];
+    throw new Error(msg || "Could not save the model choice.");
+  }
+  return String(r.stdout ?? "").trim();
 }
 
 export const baseName = (p) => (p ?? "").split("/").filter(Boolean).pop() ?? "";
@@ -99,7 +115,18 @@ export async function removeStaleDirs(tmp, timeoutMs) {
 export async function runRewrite(dir, settings, message, backend) {
   let tmp = null;
   try {
-    let prepare;
+    const made = await exec("mktemp", tempDirArgs(platform()), { timeout: 5000 });
+    const path = made.code === 0 ? made.stdout.replace(/\n$/, "") : "";
+    if (!isPrivateTempDir(path)) {
+      if (removableTempDir(path)) await exec("rm", ["-rf", "--", path], { timeout: 5000 }).catch(() => {});
+      return { error: `Could not create a private temp dir${path && !removableTempDir(path) ? "; an unexpected path was left in place" : ""}.` };
+    }
+    tmp = path;
+    await removeStaleDirs(tmp, settings.timeout_ms);
+
+    let command;
+    let args;
+    let loginNone = false;
     if (backend === "codex") {
       let instructions;
       try {
@@ -109,31 +136,6 @@ export async function runRewrite(dir, settings, message, backend) {
       } catch {
         return { error: "Could not read the prompt rewriter instructions." };
       }
-      prepare = () => codexCommand({ bin: "codex", message, instructions });
-    } else {
-      prepare = async (dataDir) => {
-        const which = settings.opencode.startsWith("/")
-          ? null
-          : await exec("mise", ["which", settings.opencode], { timeout: 5000 }).catch(() => null);
-        return opencodeCommand({
-          bin: resolveOpencodeBin(settings.opencode, which),
-          rewriterDir: `${dir}/rewriter`,
-          dataDir,
-          model: settings.model,
-          message,
-          env: { GOOGLE_CLOUD_PROJECT: settings.vertex_project, GOOGLE_VERTEX_LOCATION: settings.vertex_location },
-        });
-      };
-    }
-    const made = await exec("mktemp", tempDirArgs(platform()), { timeout: 5000 });
-    const path = made.code === 0 ? made.stdout.replace(/\n$/, "") : "";
-    if (!isPrivateTempDir(path)) {
-      if (removableTempDir(path)) await exec("rm", ["-rf", "--", path], { timeout: 5000 }).catch(() => {});
-      return { error: `Could not create a private temp dir${path && !removableTempDir(path) ? "; an unexpected path was left in place" : ""}.` };
-    }
-    tmp = path;
-    await removeStaleDirs(tmp, settings.timeout_ms);
-    if (backend === "codex") {
       const statusCmd = codexLoginStatusCommand({ bin: "codex" });
       const status = await exec(statusCmd.command, statusCmd.args, { cwd: tmp, timeout: 5000 });
       if (!codexLoginStatusOk(status)) {
@@ -141,8 +143,73 @@ export async function runRewrite(dir, settings, message, backend) {
           error: `codex is not logged in with a ChatGPT subscription. Log in to codex with ChatGPT, or remove ${appHome()}/prompt-improver.json to use opencode.`,
         };
       }
+      ({ command, args } = codexCommand({ bin: "codex", message, instructions, model: settings.model }));
+    } else if (backend === "claude") {
+      let instructions;
+      try {
+        instructions = rewriteInstructions(
+          await readTextFile(`${dir}/rewriter/.xdg/opencode/agents/prompt-rewriter.md`),
+        );
+      } catch {
+        return { error: "Could not read the prompt rewriter instructions." };
+      }
+      const statusCmd = claudeLoginStatusCommand({ bin: "claude" });
+      const status = await exec(statusCmd.command, statusCmd.args, { cwd: tmp, timeout: 5000 });
+      if (!claudeLoginStatusOk(status)) {
+        return {
+          error: `claude is not logged in with a Claude subscription. Log in to claude, or remove ${appHome()}/prompt-improver.json to use opencode.`,
+        };
+      }
+      ({ command, args } = claudeCommand({ bin: "claude", message, instructions, model: settings.model }));
+    } else {
+      const which = settings.opencode.startsWith("/")
+        ? null
+        : await exec("mise", ["which", settings.opencode], { timeout: 5000 }).catch(() => null);
+      const bin = resolveOpencodeBin(settings.opencode, which);
+      const provider = String(settings.model).split("/")[0];
+      let envExtra = {};
+      let db = ":memory:";
+      if (provider === "ollama") {
+        let cfgText = null;
+        try {
+          cfgText = await readTextFile(`${home()}/.config/opencode/opencode.json`);
+        } catch {}
+        const oc = typeof cfgText === "string" ? ollamaConfig(cfgText, settings.model.slice(provider.length + 1)) : null;
+        if (!oc) {
+          return { error: "Ollama needs a provider.ollama block in ~/.config/opencode/opencode.json with npm \"@ai-sdk/openai-compatible\", options.baseURL and this model." };
+        }
+        const ping = await exec("curl", ["-sf", "-m", "3", "-o", "/dev/null", "--", `${oc.baseURL.replace(/\/$/, "")}/models`], { timeout: 5000 }).catch(() => null);
+        if (!ping || ping.code !== 0) {
+          return { error: `Ollama is not answering at ${oc.baseURL}. Start it and try again.` };
+        }
+        envExtra = { OPENCODE_CONFIG_CONTENT: oc.content };
+      } else if (provider === "google-vertex") {
+        envExtra = { GOOGLE_CLOUD_PROJECT: settings.vertex_project, GOOGLE_VERTEX_LOCATION: settings.vertex_location };
+      } else {
+        const env = opencodeEnv({ rewriterDir: `${dir}/rewriter`, dataDir: tmp, db: `${tmp}/run.db` });
+        const importCmd = ["env", ...env, bin, "auth", "import", "--standalone"];
+        const login = await exec("python3", ["-I", `${dir}/login.py`, bin, provider, ...importCmd], { cwd: tmp, timeout: 25000 }).catch(() => null);
+        if (!login || login.code !== 0) return { error: "Could not copy the opencode login for this provider." };
+        const state = String(login.stdout ?? "").trim();
+        if (state === "oauth") {
+          const hint = provider === "openai" ? " Set backend codex for OpenAI." : "";
+          return { error: `This provider is signed in with OAuth, which the improver does not copy.${hint}` };
+        }
+        if (state === "copied") db = `${tmp}/run.db`;
+        else if (state === "none") loginNone = true;
+        else return { error: "Could not copy the opencode login for this provider." };
+      }
+      ({ command, args } = opencodeCommand({
+        bin,
+        rewriterDir: `${dir}/rewriter`,
+        dataDir: tmp,
+        model: settings.model,
+        message,
+        env: envExtra,
+        db,
+      }));
     }
-    const { command, args } = await prepare(tmp);
+
     const r = await exec(command, args, { cwd: tmp, timeout: settings.timeout_ms });
     if (r.code === 0) return { stdout: r.stdout };
     const how = r.code == null ? `timed out after ${settings.timeout_ms} ms` : `exit ${r.code}`;
@@ -151,12 +218,21 @@ export async function runRewrite(dir, settings, message, backend) {
         error: `codex failed (${how}). Check that codex exec works signed in with a ChatGPT subscription, or remove ${appHome()}/prompt-improver.json to use opencode.`,
       };
     }
+    if (backend === "claude") {
+      return {
+        error: `claude failed (${how}). Check that claude works signed in with a Claude subscription, or remove ${appHome()}/prompt-improver.json to use opencode.`,
+      };
+    }
     const note = r.code == null ? "" : stderrNote(r.stderr);
+    const vertexHint = String(settings.model).startsWith("google-vertex/")
+      ? ", and set vertex_project and vertex_location in mod.json, or opencode's google-vertex provider options in ~/.config/opencode/opencode.json, for Vertex models"
+      : "";
+    const loginHint = loginNone ? " No opencode login was found for this provider; `opencode auth login` adds one." : "";
     return {
-      error: `opencode failed (${how})${note ? `: ${note}` : ""}. Check that opencode run -m ${settings.model} works in a shell, and set vertex_project and vertex_location in mod.json, or opencode's google-vertex provider options in ~/.config/opencode/opencode.json, for Vertex models.`,
+      error: `opencode failed (${how})${note ? `: ${note}` : ""}. Check that opencode run -m ${settings.model} works in a shell${vertexHint}.${loginHint}`,
     };
   } catch {
-    return { error: backend === "codex" ? "Could not start codex." : "Could not start opencode." };
+    return { error: `Could not start ${backend === "codex" || backend === "claude" ? backend : "opencode"}.` };
   } finally {
     if (isPrivateTempDir(tmp)) await exec("rm", ["-rf", "--", tmp], { timeout: 5000 }).catch(() => {});
   }
@@ -206,10 +282,11 @@ export async function rewriteDraft(cx, { terminal, kind, cwd, backend, settings,
   if (result.error) return { error: result.error };
   let parsed;
   try {
-    parsed = parseRewrite(backend === "codex" ? parseCodex(result.stdout) : parseOpencode(result.stdout), draft.text.length);
+    const raw = backend === "codex" ? parseCodex(result.stdout) : backend === "claude" ? parseClaude(result.stdout) : parseOpencode(result.stdout);
+    parsed = parseRewrite(raw, draft.text.length);
   } catch (e) {
     const why = String(e?.message ?? e);
-    const safe = why.startsWith("opencode error") || why.startsWith("codex error") ? why : why.split(":")[0];
+    const safe = why.startsWith("opencode error") || why.startsWith("codex error") || why.startsWith("claude error") ? why : why.split(":")[0];
     return { error: `The model's answer could not be used: ${safe}.` };
   }
   return {

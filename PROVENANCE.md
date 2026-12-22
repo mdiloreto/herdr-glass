@@ -107,14 +107,14 @@ Unless noted, the base commit is the closest match found, not a recorded fork po
 | --- | --- | --- | --- |
 | `JinJieBeWater/herdr-t3` | `17bbad1f7206ce4c5fb165059976887fde6a0fbc` | Apache-2.0 | `t3-inbox`*, `t3-new-menu`, `t3-picker` |
 | `l4ci/herdr-mods` | `d59be47112ddb69d656fab441fc6892ec2091c1a` | Apache-2.0 | `vitals`* |
-| `mateo-di/herdr-prompt-improver` | `9e53b3e14cbeb8c29edc826d44a3f571eed1bfd0` | MIT | `prompt-improver`* |
+| `mateo-di/herdr-prompt-improver` | `964101c3d5486be35e0fb94c073e1e404ca8d1be` | MIT | `prompt-improver`* |
 | `mdiloreto/herdr-agent-names` | `9c6009b3f3af780fefd617db651e86b8b1cf1fc7` | MIT | `agent-names`* |
 | `mdiloreto/usage-insights` | `fc9ea5e36917721f0eee9ebf6d83f86c6782c255` | MIT | `insights`*, `usage-limits-fleet-canary`* |
 | `mrolafsson/herdr-recap` | `b2e25a779ad1b0260e3dcce3e39ee1974ad01382` | MIT | `recap` |
 | `munza/herdr-mods` | `1abf4870adb4c3f7a71739db1e0c29493f5e3f95` | Apache-2.0 | `better-alerts`* |
 <!-- generated:vendored end -->
 
-Upstream notes: `mdiloreto/usage-insights` is a fork of `harshcurious/usage-insights`; its `usage-limits-fleet-canary` mod is derived from `nozikov/herdr-usage-limits` (MIT; see its `LICENSE-THIRD-PARTY.md`). `l4ci/herdr-mods`'s panel design and macOS parsers come from `ozcberkay/herdr-coban` (Apache-2.0), see `mods/vitals/NOTICE`. `mdiloreto/herdr-agent-names` names tabs and pane headers, cleans empty-shell tabs, and keeps settings in its `mod.json`. `mateo-di/herdr-prompt-improver` rewrites an agent's draft into an English prompt through opencode on Vertex, and keeps settings in its `mod.json`.
+Upstream notes: `mdiloreto/usage-insights` is a fork of `harshcurious/usage-insights`; its `usage-limits-fleet-canary` mod is derived from `nozikov/herdr-usage-limits` (MIT; see its `LICENSE-THIRD-PARTY.md`). `l4ci/herdr-mods`'s panel design and macOS parsers come from `ozcberkay/herdr-coban` (Apache-2.0), see `mods/vitals/NOTICE`. `mdiloreto/herdr-agent-names` names tabs and pane headers, cleans empty-shell tabs, and keeps settings in its `mod.json`. `mateo-di/herdr-prompt-improver` rewrites an agent's draft into an English prompt through opencode, Claude Code or Codex, and keeps settings in its `mod.json`.
 
 ## Helper source builds
 

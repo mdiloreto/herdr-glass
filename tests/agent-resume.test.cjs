@@ -27,6 +27,8 @@ async function load() {
     export const hc = (...a) => stub().hc(...a);
     export const notify = (...a) => stub().notify(...a);
     export const checking = (...a) => stub().checking(...a);
+    export const home = (...a) => stub().home(...a);
+    export const readTextFile = (...a) => stub().readTextFile(...a);
   `;
   moduleApi.registerHooks({
     resolve(specifier, context, nextResolve) {
@@ -57,7 +59,7 @@ const term = (over = {}) => ({
 });
 
 // Runs spawned tasks as soon as they are spawned; `jobs` lets a test hold them.
-function setup({ terms, seen, hold = false, hcImpl, isChecking = false } = {}) {
+function setup({ terms, seen, hold = false, hcImpl, isChecking = false, homeDir = "/nonexistent" } = {}) {
   const env = {
     terms,
     store: { "agent-resume.seen": seen },
@@ -80,6 +82,8 @@ function setup({ terms, seen, hold = false, hcImpl, isChecking = false } = {}) {
     },
     notify: (n) => env.toasts.push(n),
     checking: () => env.checking,
+    home: () => homeDir,
+    readTextFile: async (file) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null),
   };
   env.cx = {
     spawn: (fn) => {
@@ -214,12 +218,45 @@ const LANES = [
   [{ lane_mode: "unit", lane_of: "t1\n" }, "unset unset"],
 ];
 
-// Runs a typed resume line in a real shell, with a Claude that prints its lane environment.
+const GOAL = "g.AI9i2wIbaFEy";
+const LANE = { lane_mode: "driver", lane_of: "t1jc", goal_id: GOAL, "claude.title": "lane-qa" };
+// Terminals, and whether the session that comes back in them must get the lane's brief again.
+const BRIEFS = [
+  ["qa", LANE, true],
+  ["lane-qa", LANE, true],
+  // Another session opened later in the lane's terminal.
+  ["qa", { ...LANE, "claude.title": "Something else" }, false],
+  ["qa", { ...LANE, lane_mode: "root" }, false],
+  ["qa", { ...LANE, goal_id: undefined }, false],
+  ["qa", { ...LANE, goal_id: "g.MISSINGbrief" }, false],
+  ["qa", { ...LANE, goal_id: `../goals/${GOAL}` }, false],
+];
+
+// A home with a quote in its path, holding one lane's brief.
+function homeWithBrief(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-o'home-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const brief = path.join(dir, ".local", "state", "herdr-spawn", "goals", GOAL, "brief.md");
+  fs.mkdirSync(path.dirname(brief), { recursive: true });
+  fs.writeFileSync(brief, "# Lane protocol\n");
+  return { dir, brief };
+}
+
+// What a stand-in Claude started by a typed resume line prints; the line runs in a real shell.
 function laneEnvOf(t, line) {
+  return runLine(t, line, 'echo "${LANE_MODE-unset} ${LANE_COORDINATOR-unset}"');
+}
+
+// The arguments the resumed Claude gets, one per line.
+function argsOf(t, line) {
+  return runLine(t, line, 'printf "%s\\n" "$@"').split("\n");
+}
+
+function runLine(t, line, script) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, "claude");
-  fs.writeFileSync(bin, '#!/bin/sh\necho "${LANE_MODE-unset} ${LANE_COORDINATOR-unset}"\n', { mode: 0o755 });
+  fs.writeFileSync(bin, `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   const env = { ...process.env, HERDR_CLAUDE_BIN: bin };
   delete env.LANE_MODE;
   delete env.LANE_COORDINATOR;
@@ -236,10 +273,25 @@ test("agent-resume: a resumed lane gets its LANE_* environment back from its lab
   }
 });
 
-test("agent-resume.sh: a resumed lane gets its LANE_* environment back from its labels", (t) => {
+const wantArgs = (brief, withBrief) =>
+  ["--resume", SESSION, ...(withBrief ? ["--append-system-prompt-file", brief] : [])];
+
+test("agent-resume: a resumed lane gets its brief back, and no other session does", async (t) => {
+  const View = await load();
+  const { dir, brief } = homeWithBrief(t);
+  for (const [name, labels, withBrief] of BRIEFS) {
+    const terminal = term({ name, labels: { "claude.session": SESSION, ...labels } });
+    const env = setup({ terms: [terminal], seen: lostSeen, homeDir: dir });
+    new View().render(env.cx);
+    await env.flush();
+    assert.deepEqual(argsOf(t, env.sends[0][2]), wantArgs(brief, withBrief), JSON.stringify([name, labels]));
+  }
+});
+
+// The line agent-resume.sh types into a terminal. Only a stand-in hc is on PATH: the real one would reach the live core.
+function headlessLine(t, terminal, homeDir) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-hc-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  // Only a stand-in hc on PATH: the real one would reach the live core.
   fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh
 case $1 in
   ls) echo '{"terminals":[{"address":"t1"}]}' ;;
@@ -247,21 +299,31 @@ case $1 in
   send) printf '%s' "$3" >"$FAKE_SENT" ;;
 esac
 `, { mode: 0o755 });
-  const script = path.join(root, "mods", "agent-resume", "headless", "agent-resume.sh");
   const files = { FAKE_TERM: path.join(dir, "term.json"), FAKE_SENT: path.join(dir, "sent") };
-  for (const claudeDir of [dir, undefined]) {
+  fs.writeFileSync(files.FAKE_TERM, JSON.stringify(terminal));
+  const env = { ...process.env, ...files, HOME: homeDir ?? dir, PATH: `${dir}:${process.env.PATH}` };
+  delete env.XDG_STATE_HOME;
+  const script = path.join(root, "mods", "agent-resume", "headless", "agent-resume.sh");
+  const run = spawnSync("bash", [script], { env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  return fs.readFileSync(files.FAKE_SENT, "utf8");
+}
+
+test("agent-resume.sh: a resumed lane gets its LANE_* environment back from its labels", (t) => {
+  for (const claudeDir of [os.tmpdir(), undefined]) {
     for (const [labels, want] of LANES) {
-      const terminal = term({ labels: { "claude.session": SESSION, "claude.dir": claudeDir, ...labels } });
-      fs.writeFileSync(files.FAKE_TERM, JSON.stringify(terminal));
-      const run = spawnSync("bash", [script], {
-        env: { ...process.env, ...files, PATH: `${dir}:${process.env.PATH}` },
-        encoding: "utf8",
-      });
-      assert.equal(run.status, 0, run.stderr);
-      const line = fs.readFileSync(files.FAKE_SENT, "utf8");
+      const line = headlessLine(t, term({ labels: { "claude.session": SESSION, "claude.dir": claudeDir, ...labels } }));
       assert.equal(line.startsWith("cd "), claudeDir !== undefined, line);
       assert.equal(laneEnvOf(t, line), want, JSON.stringify(labels));
     }
+  }
+});
+
+test("agent-resume.sh: a resumed lane gets its brief back, and no other session does", (t) => {
+  const { dir, brief } = homeWithBrief(t);
+  for (const [name, labels, withBrief] of BRIEFS) {
+    const line = headlessLine(t, term({ name, labels: { "claude.session": SESSION, "claude.dir": dir, ...labels } }), dir);
+    assert.deepEqual(argsOf(t, line), wantArgs(brief, withBrief), JSON.stringify([name, labels]));
   }
 });
 

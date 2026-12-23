@@ -108,8 +108,10 @@ export default class Goto extends View {
     this.moveId = given.tab ?? given.space;
     this.busy = false;
     this.status = null;
+    this.index = buildIndex();
+    this.indexText = JSON.stringify(this.index);
     let placeholder = "Go to an agent, tab, space or #PR…";
-    if (this.mode === "move-tab") placeholder = `Move tab "${buildIndex().items.find((it) => it.id === `tab:${this.moveId}`)?.label ?? ""}" to…`;
+    if (this.mode === "move-tab") placeholder = `Move tab "${this.index.items.find((it) => it.id === `tab:${this.moveId}`)?.label ?? ""}" to…`;
     else if (this.mode === "move-space") placeholder = `Move space "${spaces().find((s) => s.id === this.moveId)?.name ?? ""}" to folder…`;
     this.at = 0;
     this.reveal = true;
@@ -139,6 +141,7 @@ export default class Goto extends View {
       this.status = null;
       if (this.mode === "search" && this.query.trimStart().startsWith(">")) return this.toPalette();
       cx.notify();
+      this.build(); // ranks here, on this event's time, so the next render only draws
     });
     this.input.on("submit", (_e, cx) => this.submit(cx));
     this.input.focus();
@@ -178,11 +181,32 @@ export default class Goto extends View {
     });
   }
 
+  // The app cuts a render off at about 50 ms, less than the index can take on a busy machine, so render draws the
+  // index at hand and this replaces it when the live data changed.
+  refresh(cx) {
+    if (this.refreshing) return;
+    this.refreshing = true;
+    cx.spawn(async (cx) => {
+      // A task runs inside render up to its first await.
+      await cx.sleep(0);
+      this.refreshing = false;
+      if (this.closed) return;
+      const idx = buildIndex();
+      const text = JSON.stringify(idx);
+      if (text !== this.indexText) {
+        this.index = idx;
+        this.indexText = text;
+        cx.notify();
+      }
+    });
+  }
+
   // The rows for the query: grouped when nothing is typed, else ranked.
   build() {
     if (this.moving) return this.buildMove();
+    if (this.index === this.builtIndex && this.query === this.builtQuery) return this.built;
     const { scope, q, prNumber } = parseQuery(this.query);
-    const idx = buildIndex();
+    const idx = this.index;
     const pool = idx.items.filter((it) => inScope(it, scope));
     const entries = [];
     const grouped = !q && scope === "all";
@@ -197,7 +221,10 @@ export default class Goto extends View {
     } else {
       entries.push(...rank(pool, q, idx.recent, prNumber).map((r) => ({ it: r.item, hits: r.hits, pr: r.pr, why: r.why })));
     }
-    return { scope, q, entries, grouped };
+    this.builtIndex = idx;
+    this.builtQuery = this.query;
+    this.built = { scope, q, entries, grouped };
+    return this.built;
   }
 
   // The move modes' rows: this computer's other spaces (a tab can only move there), or the folders.
@@ -206,7 +233,7 @@ export default class Goto extends View {
     let items;
     if (this.mode === "move-tab") {
       const own = spaces().find((s) => s.tabs.some((c) => c.id === this.moveId))?.id;
-      items = buildIndex().items.filter((it) => it.kind === "space" && !it.machine && it.space !== own);
+      items = this.index.items.filter((it) => it.kind === "space" && !it.machine && it.space !== own);
     } else items = folderItems(this.moveId);
     const entries = q ? rank(items, q).map((r) => ({ it: r.item, hits: r.hits })) : items.map((it) => ({ it, hits: [] }));
     return { scope: "all", q, entries, grouped: false };
@@ -351,8 +378,9 @@ export default class Goto extends View {
       }));
   }
 
-  render() {
+  render(cx) {
     if (this.daemon) return div();
+    this.refresh(cx);
     const t = theme();
     const { scope, q, entries, grouped } = this.build();
     const rows = entries.filter((e) => e.it);

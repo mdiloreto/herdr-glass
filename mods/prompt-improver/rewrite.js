@@ -8,7 +8,7 @@ import {
   opencodeCommand, opencodeEnv, resolveOpencodeBin, codexCommand, codexLoginStatusCommand, codexLoginStatusOk,
   claudeCommand, claudeLoginStatusCommand, claudeLoginStatusOk,
   tempDirArgs, isPrivateTempDir, removableTempDir, staleTempDirsCommand, stderrNote,
-  CLAUDE_DEFAULT_MODEL, ollamaConfig,
+  CLAUDE_DEFAULT_MODEL, ollamaConfig, pasteLabelProblem, normalizePastedText, pastedTextLabels,
 } from "./improver.js";
 
 export const DEFAULTS = {
@@ -249,8 +249,10 @@ export async function rewriteDraft(cx, { terminal, kind, cwd, backend, settings,
   const draft = extractDraft(kind, screen);
   if (!draft) return { error: "No draft found in the composer, or it does not fit in the pane." };
   if (draft.clipped) return { error: "The draft does not fit in the composer, so part of it is hidden. Make the pane taller or shorten it; nothing was sent." };
-  if (draft.chips) return { error: "The draft has pasted content or images the mod cannot see; nothing was sent." };
+  const chipProblem = pasteLabelProblem(kind, draft.text);
+  if (chipProblem) return { error: chipProblem };
   if (wrapsSecret(draft)) return { error: "A secret seems to wrap across lines; nothing was sent." };
+  const normalizedText = normalizePastedText(draft.text);
 
   let repo = baseName(cwd);
   let agentsMd = null;
@@ -266,16 +268,19 @@ export async function rewriteDraft(cx, { terminal, kind, cwd, backend, settings,
   const redactor = createRedactor();
   let prepared;
   try {
-    prepared = prepareMessage(redactor, { repo, agentsMd, draft: draft.text }, {
+    prepared = prepareMessage(redactor, { repo, agentsMd, draft: normalizedText }, {
       agentsMdChars: settings.agents_md_chars,
       maxDraftChars: settings.max_draft_chars,
     });
   } catch (e) {
     return { error: String(e?.message ?? e) };
   }
-  const laid = layoutDraft(draft.rows, kind, draft.width);
-  const { text: original, extra } = redactedOriginal(redactor, draft.text, laid);
-  const holdsSecrets = extra || prepared.redactedDraft !== draft.text;
+  if (pastedTextLabels(prepared.redactedDraft).length !== pastedTextLabels(normalizedText).length) {
+    return { error: "A pasted text label looks like a secret where it stands; put a word before it and try again. Nothing was sent." };
+  }
+  const laid = normalizePastedText(layoutDraft(draft.rows, kind, draft.width));
+  const { text: original, extra } = redactedOriginal(redactor, normalizedText, laid);
+  const holdsSecrets = extra || prepared.redactedDraft !== normalizedText;
   onRewriting?.({ draft, redactor, prepared, laid, original, holdsSecrets });
   const result = await runRewrite(ownDir(), settings, prepared.message, backend);
   if (stop()) return { stopped: true };
@@ -283,7 +288,17 @@ export async function rewriteDraft(cx, { terminal, kind, cwd, backend, settings,
   let parsed;
   try {
     const raw = backend === "codex" ? parseCodex(result.stdout) : backend === "claude" ? parseClaude(result.stdout) : parseOpencode(result.stdout);
-    parsed = parseRewrite(raw, draft.text.length);
+    parsed = parseRewrite(raw, normalizedText.length);
+    parsed.prompt = normalizePastedText(parsed.prompt);
+    if (pastedTextLabels(normalizedText).length > 0) {
+      const problem = pasteLabelProblem("claude", parsed.prompt);
+      if (problem) {
+        const msg = /only pasted text/.test(problem)
+          ? "The model's answer could not be used: it is only pasted text."
+          : "The model's answer could not be used: it holds an attachment label.";
+        return { error: msg };
+      }
+    }
   } catch (e) {
     const why = String(e?.message ?? e);
     const safe = why.startsWith("opencode error") || why.startsWith("codex error") || why.startsWith("claude error") ? why : why.split(":")[0];

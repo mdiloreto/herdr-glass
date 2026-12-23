@@ -2,6 +2,8 @@
 // and the runner's decisions as pure functions over injected effects. No host
 // imports, so it is all testable.
 
+import { pastedTextLabels } from "./improver.js";
+
 export const STATES = ["running", "applying", "applied", "ready", "error", "cancelled", "undone", "dismissed"];
 const UNFINISHED = new Set(["running", "applying"]);
 
@@ -179,6 +181,7 @@ export const store = createStore();
 export const canUndo = (job) => job.state === "applied" && Boolean(job.seen) && !job.hasSecrets;
 export const canInsert = (job) =>
   Boolean(job.prompt) && !job.hasSecrets && !/\[\[SECRET_\d+\]\]/.test(job.prompt)
+  && pastedTextLabels(job.prompt).length === 0
   && ["ready", "applied", "undone", "dismissed", "error"].includes(job.state);
 
 // A copy of the mod that closes settles what it was working on, and only that:
@@ -306,7 +309,11 @@ export async function undoJob(s, deps, id) {
 // deps: { composer(), replace() }.
 export async function insertJob(s, deps, id) {
   const job = s.get(id);
-  if (!job || !canInsert(job)) {
+  if (!job) return { ok: false, message: "This entry cannot be inserted; copy it instead." };
+  if (pastedTextLabels(job.prompt).length > 0) {
+    return { ok: false, message: "This entry holds pasted text that is no longer in the composer; copy it instead." };
+  }
+  if (!canInsert(job)) {
     return { ok: false, message: "This entry cannot be inserted; copy it instead." };
   }
   const cur = await deps.composer();

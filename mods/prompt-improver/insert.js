@@ -2,7 +2,7 @@
 // sequence can be tested with fakes. It never sends Enter, and it never pastes
 // into anything that is not that agent's composer.
 
-import { focusedTerminal, clearChunks, clearKeys, hasPasteChip, pasteChips, pasteChunks } from "./improver.js";
+import { focusedTerminal, clearChunks, clearKeys, hasPasteChip, pasteChips, pasteChunks, pastedTextLabels } from "./improver.js";
 
 const FOCUS_MS = 80;
 const POLL_MS = 100;
@@ -11,6 +11,7 @@ const CLEAR_TRIES = 15;
 const CLIP_TRIES = 10;
 const PASTE_TRIES = 30;
 const HEAD_CHARS = 40;
+const COLLAPSED_MSG = "The rewrite stayed collapsed in the composer. Clear it: if you send it, its pasted text is lost.";
 // A background replacement starts nothing new after this. The longest tail is one
 // helper call already running (10 s), stillCleared (2 reads, about 4 s) and one
 // restore send (10 s): about 70 s in all, under jobs.js APPLY_LIMIT_MS (90 s), so
@@ -24,6 +25,11 @@ const strip = (s) => String(s).replace(/\s+/g, "");
 const showsPieceOf = (composer, stripped) => {
   const shown = strip(composer.text ?? "");
   return Boolean(composer.clipped) && shown.length >= 8 && stripped.includes(shown);
+};
+
+const onlyChip = (c) => {
+  const chips = pasteChips(c?.text ?? "");
+  return chips.length === 1 && String(c?.text ?? "").replace(chips[0], "").trim() === "";
 };
 
 // Terminal columns of a line: CJK, fullwidth and emoji take two.
@@ -134,27 +140,38 @@ export async function insertRewrite(deps, { terminal, kind, draft, prompt, hasSe
     const head = strip(prompt).slice(0, HEAD_CHARS);
     const chipCount = (c) => (c.empty ? 0 : pasteChips(c.text).length);
     const chipsBefore = chipCount(again);
+    const hasLabel = pastedTextLabels(prompt).length > 0;
+    let expanded = false;
     // No abort check from here: once pasted, the loop runs out so the clipboard
     // is restored and the message is true.
     for (let i = 0; i < PASTE_TRIES; i++) {
       await sleep(POLL_MS);
       const now = await composer();
       if (!now || now.empty) continue;
-      if (strip(now.text).includes(head) || showsPieceOf(now, strip(prompt)) || chipCount(now) > chipsBefore) {
-        // The paste worked; a clipboard that will not restore does not undo it.
-        for (let t = 0; t < 2; t++) {
-          try {
-            writeClipboard(saved ?? "");
-            return { ok: true };
-          } catch {}
+      if (hasLabel && onlyChip(now)) {
+        if (!expanded) {
+          expanded = true;
+          if (!focusOk() || readClipboard() !== prompt) return abandon(COLLAPSED_MSG);
+          run("terminal.paste");
         }
-        if (!hasSecrets) return { ok: true };
-        try {
-          writeClipboard("");
-        } catch {}
-        return failure("Inserted. Could not restore your clipboard; it may still hold the rewrite with secrets.");
+        continue;
       }
+      const seen = strip(now.text).includes(head) || showsPieceOf(now, strip(prompt)) || (!hasLabel && chipCount(now) > chipsBefore);
+      if (!seen) continue;
+      // The paste worked; a clipboard that will not restore does not undo it.
+      for (let t = 0; t < 2; t++) {
+        try {
+          writeClipboard(saved ?? "");
+          return { ok: true };
+        } catch {}
+      }
+      if (!hasSecrets) return { ok: true };
+      try {
+        writeClipboard("");
+      } catch {}
+      return failure("Inserted. Could not restore your clipboard; it may still hold the rewrite with secrets.");
     }
+    if (hasLabel && expanded) return abandon(COLLAPSED_MSG);
     return abandon("The paste was not seen in the composer.");
   } catch {
     return abandon("Inserting failed.");
@@ -185,10 +202,7 @@ export async function replaceInBackground(deps, { terminal, kind, draft, prompt 
     }
     return head !== "" && s.indexOf(head + head) >= 0;
   };
-  const onlyChip = (c) => {
-    const chips = pasteChips(c.text);
-    return chips.length === 1 && c.text.replace(chips[0], "").trim() === "";
-  };
+  const hasLabel = pastedTextLabels(prompt).length > 0;
   const result = (ok, message, extra = {}) => ({ ok, message, ...extra });
 
   // One clear, then reads until two identical ones show it cleared.
@@ -249,12 +263,36 @@ export async function replaceInBackground(deps, { terminal, kind, draft, prompt 
       return result(false, `${why} The composer state could not be confirmed; nothing more was sent.`, { cleared: false });
     }
     let back = false;
+    let collapsed = false;
     if (original) {
+      const restoreText = draft.layout ?? original;
       try {
-        back = await send(terminal, pasteChunks(draft.layout ?? original));
+        back = await send(terminal, pasteChunks(restoreText));
       } catch {}
+      if (back && pastedTextLabels(restoreText).length > 0) {
+        let expanded = false;
+        for (let i = 0; i < PASTE_TRIES && !late(); i++) {
+          await sleep(POLL_MS);
+          const now = await composer();
+          if (!now || now.empty) continue;
+          if (onlyChip(now)) {
+            collapsed = true;
+            if (!expanded) {
+              expanded = true;
+              try { if (!(await send(terminal, pasteChunks(restoreText)))) break; } catch { break; }
+            }
+            continue;
+          }
+          collapsed = false;
+          break;
+        }
+      }
     }
-    const tail = !original ? "The text could not be inserted." : back ? "The original draft was put back." : "The original draft could not be put back.";
+    const tail = !original
+      ? "The text could not be inserted."
+      : back
+        ? (collapsed ? "The original draft is collapsed, so its pasted text would be lost if you send it." : "The original draft was put back.")
+        : "The original draft could not be put back.";
     return result(false, `${why} ${tail}`, { cleared: true });
   };
   if (aborted()) return restore("Cancelled.", false);
@@ -284,7 +322,10 @@ export async function replaceInBackground(deps, { terminal, kind, draft, prompt 
       // A pasted chip shows its text when the same text is pasted again.
       if (!expanded && kind !== "codex" && !late()) {
         expanded = true;
-        if (!(await send(terminal, paste))) return result(true, "Inserted as a pasted chip.", { cleared: true, exact: false, snapshot: now });
+        if (!(await send(terminal, paste))) {
+          if (hasLabel) return result(false, COLLAPSED_MSG, { cleared: true, exact: false, snapshot: now });
+          return result(true, "Inserted as a pasted chip.", { cleared: true, exact: false, snapshot: now });
+        }
       }
       continue;
     }
@@ -296,6 +337,7 @@ export async function replaceInBackground(deps, { terminal, kind, draft, prompt 
     }
   }
   if (last && onlyChip(last)) {
+    if (hasLabel) return result(false, COLLAPSED_MSG, { cleared: true, exact: false, snapshot: last });
     return result(true, "Inserted as a pasted chip.", { cleared: true, exact: false, snapshot: last });
   }
   return result(false, "The paste was not seen in the composer; nothing more was sent.", { cleared: true, exact: false, snapshot: last });

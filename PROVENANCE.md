@@ -108,7 +108,7 @@ Unless noted, the base commit is the closest match found, not a recorded fork po
 | --- | --- | --- | --- |
 | `JinJieBeWater/herdr-t3` | `17bbad1f7206ce4c5fb165059976887fde6a0fbc` | Apache-2.0 | `t3-inbox`*, `t3-new-menu`, `t3-picker` |
 | `l4ci/herdr-mods` | `d59be47112ddb69d656fab441fc6892ec2091c1a` | Apache-2.0 | `vitals`* |
-| `mateo-di/herdr-prompt-improver` | `964101c3d5486be35e0fb94c073e1e404ca8d1be` | MIT | `prompt-improver`* |
+| `mateo-di/herdr-prompt-improver` | `039581275a9c780882575d31159972143426d77d` | MIT | `prompt-improver`* |
 | `mdiloreto/herdr-agent-names` | `e7fb2f49705ff141dc8bafe7e6f199422e181061` | MIT | `agent-names`* |
 | `mdiloreto/usage-insights` | `fc9ea5e36917721f0eee9ebf6d83f86c6782c255` | MIT | `insights`*, `usage-limits-fleet-canary`* |
 | `mrolafsson/herdr-recap` | `b2e25a779ad1b0260e3dcce3e39ee1974ad01382` | MIT | `recap` |

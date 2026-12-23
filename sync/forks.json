@@ -131,9 +131,9 @@
     {
       "baseCommit": "6c595d3e16d9706026b3bc42c854f83755d8d7e2",
       "deferral": {
-        "rationale": "Carry forward the over9k-prompts deferral from v0.1.36. The three upstream commits since 2fde4a4 change only other mods; the earlier over9k-prompts changes are still not reviewed.",
+        "rationale": "Deferred for v0.1.50, a bug-fix release that only updates prompt-improver; these upstream changes were not reviewed in this release.",
         "reviewedAt": "2026-12-22",
-        "reviewedCommit": "d19c9db0d75f4419e6694c93d9ba5673902ef55b",
+        "reviewedCommit": "617c8cbb6515f452cf1e5a0dbe5ed6e0ad4e844f",
         "reviewer": "Claude Opus 5.6"
       },
       "id": "over9k-prompts",

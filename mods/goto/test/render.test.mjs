@@ -174,3 +174,20 @@ const settle = async () => {
   assert.equal(view.built, ranked);
   await settle(cx);
 }
+
+// With a query typed, a live change is ranked by the refresh, and the render after it reuses that result.
+{
+  const view = new Goto({}, cx);
+  await settle(cx);
+  view.input.set_value("term");
+  for (const fn of view.input.handlers.change) fn(null, cx);
+  view.render(cx);
+  panesList.push({ pane: "p3", tab: "t1", terminal: "term3" });
+  await settle(cx);
+  const ranked = view.built;
+  assert.equal(view.builtIndex, view.index);
+  view.render(cx);
+  assert.equal(view.built, ranked);
+  assert.ok(view.rows.some((it) => it.id === "pane:p3"));
+  await settle(cx);
+}

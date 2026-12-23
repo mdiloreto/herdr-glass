@@ -197,6 +197,7 @@ export default class Goto extends View {
         this.index = idx;
         this.indexText = text;
         cx.notify();
+        this.build(); // as when typing: ranked here, not in the render that shows it
       }
     });
   }

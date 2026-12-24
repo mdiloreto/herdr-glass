@@ -14,7 +14,7 @@
 // opencode sessions come back through herdr-core's own resume protocol,
 // reported by the plugin in opencode/, so this daemon handles Claude only.
 import { View, div } from "gpui-kit";
-import { terminals, shared, setShared, hc, notify, checking } from "herdr";
+import { terminals, shared, setShared, hc, notify, checking, home, readTextFile } from "herdr";
 
 const SEEN = "agent-resume.seen";
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -22,7 +22,34 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const CONTROL = /[\x00-\x1f\x7f]/;
 const GAP_MS = 3000;
 
+// A lane's role reached Claude as variables of the shell herdr-spawn started,
+// which is gone; the labels it left hold the same values. Both are typed into
+// a shell, so only values herdr-spawn could have written count.
+const LANE_MODE = /^(unit|driver|orchestrator)$/;
+const LANE_OF = /^[A-Za-z0-9][A-Za-z0-9_:.-]*$/;
+const laneEnv = ({ lane_mode: mode = "", lane_of: of = "" }) =>
+  LANE_MODE.test(mode) && LANE_OF.test(of) ? `LANE_MODE=${mode} LANE_COORDINATOR=${of} ` : "";
+
+// A Claude started by a wrapper script has that script's shell in the
+// foreground until it reports itself, but not the terminal's own shell.
+const bareShell = (t) => t.program?.shell && (!t.foreground?.pid || t.foreground.pid === t.pid);
+
 const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
+
+// Claude rebuilds the system prompt from its launch options at each compaction,
+// so a lane resumed without its brief file loses the brief at the next one.
+// Another session opened later in the lane's terminal keeps the lane's labels
+// but not the session name herdr-spawn gave the lane, and gets no brief. The
+// file is checked first because Claude doesn't start without it.
+const GOAL_ID = /^g\.[A-Za-z0-9]{12}$/;
+async function laneBrief({ name, labels }) {
+  const goal = labels.goal_id ?? "";
+  if (!laneEnv(labels) || !GOAL_ID.test(goal)) return "";
+  if (!name || labels["claude.title"] !== `lane-${name.replace(/^lane-/, "")}`) return "";
+  const file = `${home()}/.local/state/herdr-spawn/goals/${goal}/brief.md`;
+  const text = await readTextFile(file).catch(() => null);
+  return text ? ` --append-system-prompt-file ${quote(file)}` : "";
+}
 
 export default class AgentResume extends View {
   // Resumes wait in one queue so each is sent GAP_MS after the previous one.
@@ -58,10 +85,11 @@ export default class AgentResume extends View {
 
   resume(t, session, line) {
     return async () => {
+      const brief = await laneBrief(t);
       const cur = terminals().find((c) => c.address === t.address);
       const lost =
         cur?.state === "live" &&
-        cur.program?.shell &&
+        bareShell(cur) &&
         cur.pid === t.pid &&
         cur.labels?.["claude.session"] === session &&
         !terminals().some(
@@ -72,7 +100,7 @@ export default class AgentResume extends View {
         return;
       }
       // Not awaited: hc send waits on an unfinished draft and has no timeout.
-      hc(["send", t.address, line])
+      hc(["send", t.address, line + brief])
         .catch((e) => ({ code: 1, stderr: String(e) }))
         .then((result) => {
           this.markSeen(t.address, session, t.pid);
@@ -105,7 +133,7 @@ export default class AgentResume extends View {
         continue;
       }
       if (!session) continue;
-      if (!t.pid || !t.foreground || !t.program?.shell) {
+      if (!t.pid || !t.foreground || !bareShell(t)) {
         if (t.program?.agent && t.pid) next[t.address] = { session, pid: t.pid };
         else if (before) next[t.address] = before;
         continue;
@@ -116,7 +144,7 @@ export default class AgentResume extends View {
       const dir = t.labels["claude.dir"];
       // Control characters in the folder would run as typed input in the shell.
       if (dir && CONTROL.test(dir)) continue;
-      const line = `${dir ? `cd ${quote(dir)} && ` : ""}\${HERDR_CLAUDE_BIN:-claude} --resume ${session}`;
+      const line = `${dir ? `cd ${quote(dir)} && ` : ""}${laneEnv(t.labels)}\${HERDR_CLAUDE_BIN:-claude} --resume ${session}`;
       this.pending.add(session);
       this.enqueue(cx, this.resume(t, session, line));
     }

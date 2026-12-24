@@ -11,6 +11,7 @@ const root = path.resolve(__dirname, "..");
 const STUB = Symbol.for("herdr.test.agentResumeStub");
 const SESSION = "11111111-2222-3333-4444-555555555555";
 const OTHER = "66666666-7777-8888-9999-000000000000";
+const THIRD = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 
 let AgentResume;
 async function load() {
@@ -129,6 +130,20 @@ test("agent-resume: a session live in another local terminal is not resumed", as
   new View().render(env.cx);
   await env.flush();
   assert.equal(env.sends.length, 0);
+});
+
+// A Claude started through a wrapper script: the foreground process is the script's shell.
+const wrapped = (over = {}) =>
+  term({ foreground: { pid: 300, name: "bash", argv: ["bash", "/bin/carto_claude", "--resume", SESSION] }, ...over });
+
+test("agent-resume: a session another resumer started through a wrapper gets no second line", async () => {
+  const View = await load();
+  const env = setup({ terms: [term()], seen: lostSeen, hold: true });
+  new View().render(env.cx);
+  env.terms = [wrapped()];
+  await env.release();
+  assert.deepEqual(env.sends, []);
+  assert.equal(env.toasts.length, 0);
 });
 
 test("agent-resume: while checking() is true nothing is read, sent or written", async () => {
@@ -288,26 +303,59 @@ test("agent-resume: a resumed lane gets its brief back, and no other session doe
   }
 });
 
-// The line agent-resume.sh types into a terminal. Only a stand-in hc is on PATH: the real one would reach the live core.
-function headlessLine(t, terminal, homeDir) {
+// Runs agent-resume.sh and returns what it types, as [address, line]. Each terminal is a list of states: the first at
+// startup, and the next one each time a line is sent anywhere. Only a stand-in hc is on PATH: the real one would reach
+// the live core.
+function headlessSends(t, terminals, homeDir) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-resume-hc-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, "hc"), `#!/bin/sh
-case $1 in
-  ls) echo '{"terminals":[{"address":"t1"}]}' ;;
-  get) cat "$FAKE_TERM" ;;
-  send) printf '%s' "$3" >"$FAKE_SENT" ;;
-esac
+  fs.writeFileSync(path.join(dir, "hc"), `#!/usr/bin/env node
+const fs = require("node:fs");
+const [cmd, address, line] = process.argv.slice(2);
+const terminals = JSON.parse(fs.readFileSync(process.env.FAKE_TERMS, "utf8"));
+const sent = fs.existsSync(process.env.FAKE_SENT) ? fs.readFileSync(process.env.FAKE_SENT, "utf8").trimEnd().split("\\n") : [];
+if (cmd === "ls") console.log(JSON.stringify({ terminals: Object.keys(terminals).map((address) => ({ address })) }));
+if (cmd === "get") {
+  const states = terminals[address];
+  const state = states[Math.min(sent.length, states.length - 1)];
+  if (!state) process.exit(1);
+  console.log(JSON.stringify(state));
+}
+if (cmd === "send") fs.appendFileSync(process.env.FAKE_SENT, JSON.stringify([address, line]) + "\\n");
 `, { mode: 0o755 });
-  const files = { FAKE_TERM: path.join(dir, "term.json"), FAKE_SENT: path.join(dir, "sent") };
-  fs.writeFileSync(files.FAKE_TERM, JSON.stringify(terminal));
-  const env = { ...process.env, ...files, HOME: homeDir ?? dir, PATH: `${dir}:${process.env.PATH}` };
+  const files = { FAKE_TERMS: path.join(dir, "terms.json"), FAKE_SENT: path.join(dir, "sent") };
+  fs.writeFileSync(files.FAKE_TERMS, JSON.stringify(terminals));
+  const env = { ...process.env, ...files, HERDR_RESUME_GAP_S: "0", HOME: homeDir ?? dir, PATH: `${dir}:${process.env.PATH}` };
   delete env.XDG_STATE_HOME;
   const script = path.join(root, "mods", "agent-resume", "headless", "agent-resume.sh");
   const run = spawnSync("bash", [script], { env, encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
-  return fs.readFileSync(files.FAKE_SENT, "utf8");
+  if (!fs.existsSync(files.FAKE_SENT)) return [];
+  return fs.readFileSync(files.FAKE_SENT, "utf8").trimEnd().split("\n").map((l) => JSON.parse(l));
 }
+
+const headlessLine = (t, terminal, homeDir) => headlessSends(t, { t1: [terminal] }, homeDir)[0][1];
+
+test("agent-resume.sh: a session running through a wrapper script is not a bare shell", (t) => {
+  assert.deepEqual(headlessSends(t, { t1: [wrapped()] }), []);
+  // Nor is it resumed in a second terminal that still carries its labels.
+  assert.deepEqual(headlessSends(t, { t1: [wrapped()], t2: [term({ address: "t2" })] }), []);
+});
+
+test("agent-resume.sh: a session the app resumes meanwhile gets no second line", (t) => {
+  const other = term({ address: "t2", labels: { "claude.session": OTHER } });
+  const running = wrapped({ address: "t2", labels: { "claude.session": OTHER } });
+  const last = term({ address: "t3", labels: { "claude.session": THIRD } });
+  const sends = headlessSends(t, { t1: [term()], t2: [other, running], t3: [last] });
+  assert.deepEqual(sends.map(([address]) => address), ["t1", "t3"]);
+});
+
+test("agent-resume.sh: a terminal that closes meanwhile does not stop the rest", (t) => {
+  const last = term({ address: "t3", labels: { "claude.session": THIRD } });
+  const gone = term({ address: "t4", labels: {} });
+  const sends = headlessSends(t, { t1: [term()], t3: [last], t4: [gone, null] });
+  assert.deepEqual(sends.map(([address]) => address), ["t1", "t3"]);
+});
 
 test("agent-resume.sh: a resumed lane gets its LANE_* environment back from its labels", (t) => {
   for (const claudeDir of [os.tmpdir(), undefined]) {

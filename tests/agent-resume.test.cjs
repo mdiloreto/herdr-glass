@@ -143,6 +143,10 @@ test("agent-resume: a session another resumer started through a wrapper gets no 
   env.terms = [wrapped()];
   await env.release();
   assert.deepEqual(env.sends, []);
+  // Nor when the wrapper already runs at the first look.
+  const open = setup({ terms: [wrapped()], seen: lostSeen });
+  new View().render(open.cx);
+  assert.deepEqual(open.sends, []);
   assert.equal(env.toasts.length, 0);
 });
 
@@ -319,6 +323,11 @@ if (cmd === "get") {
   const states = terminals[address];
   const state = states[Math.min(sent.length, states.length - 1)];
   if (!state) process.exit(1);
+  if (state.unreadableOnce && !fs.existsSync(process.env.FAKE_SENT + address)) {
+    fs.writeFileSync(process.env.FAKE_SENT + address, "");
+    console.log("{");
+    process.exit(0);
+  }
   console.log(JSON.stringify(state));
 }
 if (cmd === "send") fs.appendFileSync(process.env.FAKE_SENT, JSON.stringify([address, line]) + "\\n");
@@ -348,6 +357,13 @@ test("agent-resume.sh: a session the app resumes meanwhile gets no second line",
   const last = term({ address: "t3", labels: { "claude.session": THIRD } });
   const sends = headlessSends(t, { t1: [term()], t2: [other, running], t3: [last] });
   assert.deepEqual(sends.map(([address]) => address), ["t1", "t3"]);
+});
+
+test("agent-resume.sh: a lost session hc cannot read once is still resumed", (t) => {
+  const lost = term({ address: "t2", labels: { "claude.session": OTHER } });
+  const last = term({ address: "t3", labels: { "claude.session": THIRD } });
+  const sends = headlessSends(t, { t1: [term()], t2: [lost, { ...lost, unreadableOnce: true }], t3: [last] });
+  assert.deepEqual(sends.map(([address]) => address), ["t1", "t2", "t3"]);
 });
 
 test("agent-resume.sh: a terminal that closes meanwhile does not stop the rest", (t) => {

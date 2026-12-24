@@ -107,8 +107,13 @@ while IFS=$'\t' read -r addr verdict session lane goal dir; do
   ((first)) || sleep "$gap_s"
   first=0
   # The app's mod resumes the same sessions meanwhile, and a second line would reach Claude as a message.
-  now=$(snapshot | plan)
-  if [[ $'\n'$now != *$'\n'"$addr"$'\tresume\t'"$session"$'\t'* ]]; then
+  # A failed read says nothing about the session, so look again before giving it up.
+  for _ in 1 2 3; do
+    now=$'\n'$(snapshot | plan) || now=
+    [[ $now == *$'\n'"$addr"$'\t'* ]] && break
+    sleep 1
+  done
+  if [[ $now != *$'\n'"$addr"$'\tresume\t'"$session"$'\t'* ]]; then
     log "skip $addr: no longer a bare shell with session $session"
     continue
   fi

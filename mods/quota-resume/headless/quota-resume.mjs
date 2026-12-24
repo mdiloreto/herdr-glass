@@ -4,7 +4,9 @@
 // Plain Node ESM (Node >= 22), no dependencies.
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import * as timers from "node:timers/promises";
@@ -16,11 +18,18 @@ const delay = (ms, value, options) => timers.setTimeout(ms, value, options);
 const EXEC_KILL_MS = 120_000;
 const GET_CONCURRENCY = 4;
 const SHUTDOWN_WAIT_MS = 5_000;
+// Kept for the life of the process: closing it would release the lock.
+let heldLock = null;
 const USAGE = "usage: quota-resume.mjs [--dry-run | --once]\n";
 
 export function stateFilePath(env = process.env) {
   const base = env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state");
   return path.join(base, "herdr-glass", "quota-resume", "state.json");
+}
+
+// Failure details carry raw `hc` stderr, which can hold newlines and terminal escape sequences.
+export function sanitizeLogLine(message) {
+  return String(message).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ");
 }
 
 // A prompt sent from a terminal that carries these would arrive as a message from that terminal.
@@ -113,6 +122,25 @@ export function loadStateFile(file, { fsApi = fs, log = () => {}, moveAside = tr
   }
 }
 
+// Linux abstract unix socket: the kernel frees the name when the process dies, so a crash never
+// leaves a stale lock. Keyed by user and state file, so runners with different state do not collide.
+export function lockName(stateFile, uid = process.getuid?.() ?? 0) {
+  const hash = createHash("sha256").update(path.resolve(stateFile)).digest("hex").slice(0, 16);
+  return `\0herdr-glass-quota-resume-${uid}-${hash}`;
+}
+
+// Resolves to the listening server, or to null when another runner holds the name.
+export function acquireLock(name) {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once("error", (e) => (e?.code === "EADDRINUSE" ? resolve(null) : reject(e)));
+    server.listen(name, () => {
+      server.unref();
+      resolve(server);
+    });
+  });
+}
+
 function parseJson(text) {
   try {
     return JSON.parse(text);
@@ -125,11 +153,13 @@ export function createHeadless({
   run,
   fsApi = fs,
   now = () => Date.now(),
-  log = (m) => process.stdout.write(`${m}\n`),
+  log: logRaw = (m) => process.stdout.write(`${m}\n`),
   stateFile = stateFilePath(),
   dryRun = false,
   sleep = (ms) => delay(ms),
 } = {}) {
+  const log = (m) => logRaw(sanitizeLogLine(m));
+  let lsDown = false;
   const lastKnown = new Map();
   const memory = new Map();
   let current = [];
@@ -235,7 +265,13 @@ export function createHeadless({
 
   async function tick() {
     const terminals = await collectTerminals();
-    if (terminals === null) return false;
+    if (terminals === null) {
+      if (!lsDown) log("hc ls failed; nothing is checked until it works again");
+      lsDown = true;
+      return false;
+    }
+    if (lsDown) log("hc ls works again");
+    lsDown = false;
     current = terminals;
     if (!initialized) {
       initialized = true;
@@ -254,7 +290,7 @@ export function createHeadless({
       return;
     }
     for (const e of queue) {
-      write(`queue: ${e.address} ${e.agent} resets ${toLocalIso(e.resetsAtMs)} (${e.reason})`);
+      write(sanitizeLogLine(`queue: ${e.address} ${e.agent} resets ${toLocalIso(e.resetsAtMs)} (${e.reason})`));
     }
   }
 
@@ -290,7 +326,22 @@ export async function main(argv = process.argv.slice(2)) {
     return 2;
   }
 
-  const log = (m) => process.stdout.write(`${m}\n`);
+  const log = (m) => process.stdout.write(`${sanitizeLogLine(m)}\n`);
+
+  // A second runner would send the same prompt twice. A dry run sends nothing and takes no lock.
+  if (!opts.dryRun) {
+    try {
+      heldLock = await acquireLock(lockName(stateFilePath()));
+    } catch (e) {
+      process.stderr.write(`cannot take the single-instance lock: ${sanitizeLogLine(e?.code ?? e?.message ?? "error")}\n`);
+      return 1;
+    }
+    if (!heldLock) {
+      process.stderr.write("another quota-resume is already running for this state file; exiting\n");
+      return 1;
+    }
+  }
+
   const env = hcEnv();
   const headless = createHeadless({
     run: (cmd, args, o) => runCommand(cmd, args, { timeout: o?.timeout ?? EXEC_KILL_MS, env }),
@@ -300,7 +351,6 @@ export async function main(argv = process.argv.slice(2)) {
 
   if (opts.dryRun || opts.once) {
     const ok = await headless.tick();
-    if (!ok) log("hc ls failed; nothing checked");
     if (opts.dryRun) headless.printQueue();
     headless.close();
     return ok ? 0 : 1;

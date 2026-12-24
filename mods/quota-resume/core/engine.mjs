@@ -1019,14 +1019,22 @@ export function createEngine(env) {
     mergeExternalBookkeeping(ext, atMs);
   }
 
-  function publish(force = false) {
+  // `undoAttemptKey`: an attempt this instance just published and is taking back, so the merge below
+  // must not read the stale count back from the shared copy.
+  function publish(force = false, undoAttemptKey = null) {
     if (closed) return false;
     const atMs = now();
     // Always merge external bookkeeping (claims, attempts, cooldowns, cancels) before writing
     // so a stale writer (e.g. clear-history on another instance) never erases another instance's active claim.
     const raw = env.shared(STATE_KEY);
     if (raw && typeof raw === "object") {
-      mergeExternalBookkeeping(normalizeState(raw, atMs), atMs);
+      const ext = normalizeState(raw, atMs);
+      if (undoAttemptKey) {
+        const mine = state.episodeAttempts[undoAttemptKey];
+        if (mine) ext.episodeAttempts[undoAttemptKey] = mine;
+        else delete ext.episodeAttempts[undoAttemptKey];
+      }
+      mergeExternalBookkeeping(ext, atMs);
     }
     pruneTransientMaps(atMs);
     const key = stateComparableKey(state);
@@ -2250,6 +2258,8 @@ export function createEngine(env) {
       // Record attempt only once `hc send` actually starts running so pre-send crashes recover after claim TTL.
       entry.attempts += 1;
       recordEpisodeAttempt(episodeKey);
+      // Saved before the send: a kill during `hc send` must not leave a state that would send again.
+      publish(true);
       sendRes = await runHc(sendArgs, {
         opKey: `${entry.address}:send`,
         timeoutMs: hcSendTimeoutMs,
@@ -2302,6 +2312,7 @@ export function createEngine(env) {
       const left = (state.episodeAttempts[episodeKey] ?? 1) - 1;
       if (left > 0) state.episodeAttempts[episodeKey] = left;
       else delete state.episodeAttempts[episodeKey];
+      publish(true, episodeKey);
       return deferClaimed(entry, claimKey);
     }
     if (/status_mismatch/i.test(errDetail)) {

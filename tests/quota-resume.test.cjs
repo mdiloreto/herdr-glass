@@ -4706,7 +4706,7 @@ test("engine: a blocked non-Claude terminal is never a candidate and never queue
   assert.equal(hcOps(h, ["read", "keys", "send"]).length, 0);
 });
 
-function codexHarness({ nowMs, screenFor, sendHandler = null, onKeys = null }) {
+function codexHarness({ nowMs, screenFor, sendHandler = null, onKeys = null, sharedInit = {} }) {
   const term = makeTerminal({
     address: "t1",
     turn: 10,
@@ -4720,6 +4720,7 @@ function codexHarness({ nowMs, screenFor, sendHandler = null, onKeys = null }) {
   const ctl = { closed: false };
   const h = createHarness({
     nowMs,
+    sharedInit,
     terminals: [term],
     hcHandler: async (args) => {
       if (args[0] === "get") return { code: 0, stdout: JSON.stringify(term), stderr: "" };
@@ -4871,6 +4872,66 @@ test("engine: a send refused because the terminal is blocked is deferred and not
   st = await eng2.tick();
   assert.equal(st.queue.length, 0);
   assert.equal(st.history[0].outcome, "failed");
+});
+
+test("engine: the attempt is saved before hc send, and an engine restored from that moment never sends for the episode", async () => {
+  const { engine } = await loadCore();
+  const T = Date.parse("2026-11-26T15:00:00Z");
+  const box = { h: null, snapshot: null, sends: 0 };
+  const first = codexHarness({
+    nowMs: T,
+    screenFor: () => CODEX_RELATIVE,
+    sendHandler: () => {
+      box.sends += 1;
+      box.snapshot = JSON.parse(JSON.stringify(box.h.sharedStore["quota-resume.state"]));
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  box.h = first.h;
+  const eng = engine.createEngine(first.h.env);
+  await eng.tick();
+  first.h.advance(3 * 60_000);
+  const st = await eng.tick();
+  assert.equal(box.sends, 1, "the send still goes ahead exactly once");
+  assert.equal(st.history[0].outcome, "resumed");
+  assert.equal(Object.values(box.snapshot.episodeAttempts).reduce((a, b) => a + b, 0), 1, "attempt already in the shared state");
+  assert.equal(box.snapshot.queue[0].attempts, 1);
+
+  // The process died inside hc send: restart from the state saved at that moment, same turn.
+  const second = codexHarness({
+    nowMs: first.h.env.now(),
+    screenFor: () => CODEX_RELATIVE,
+    sharedInit: { "quota-resume.state": box.snapshot },
+  });
+  const eng2 = engine.createEngine(second.h.env);
+  for (let i = 0; i < 6; i++) {
+    await eng2.tick();
+    second.h.advance(engine.RETRY_BACKOFF_MS + 61_000);
+  }
+  assert.equal(hcOps(second.h, ["send", "keys"]).length, 0, "no second send for the same episode");
+});
+
+test("engine: a blocked refusal also takes the attempt back out of the saved state", async () => {
+  const { engine } = await loadCore();
+  const T = Date.parse("2026-11-26T15:00:00Z");
+  let sends = 0;
+  const { h } = codexHarness({
+    nowMs: T,
+    screenFor: () => CODEX_RELATIVE,
+    sendHandler: () => {
+      sends += 1;
+      return { code: 1, stdout: "", stderr: JSON.stringify({ error: { kind: "blocked", message: "terminal is blocked" } }) };
+    },
+  });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  h.advance(3 * 60_000);
+  await eng.tick();
+  assert.equal(sends, 1);
+  const saved = h.sharedStore["quota-resume.state"];
+  assert.deepEqual(saved.episodeAttempts, {}, "no attempt left in the shared state");
+  assert.equal(saved.queue[0].attempts, 0);
+  assert.equal(saved.queue[0].status, "waiting");
 });
 
 test("engine: a reset that passed less than 2h ago still resumes once and never again", async () => {
@@ -5165,6 +5226,57 @@ test("runner: a dry run replaces send and keys by a log line and writes no state
   assert.match(lines[0], /^queue: t1 codex resets 2026-12-26T19:27:00[+-]\d\d:\d\d \(usage limit reached\)$/);
 });
 
+test("runner: a failing hc ls is logged once when it starts and once when it recovers", async (t) => {
+  const runner = await loadRunner();
+  const dir = tmpDir(t);
+  const lsFails = { value: false };
+  const logs = [];
+  const fake = fakeHc({ terminals: [codexRow()], screens: { t1: fixture("codex-limit-dismissed.txt") }, lsFails });
+  const headless = runner.createHeadless({
+    run: fake.run,
+    stateFile: path.join(dir, "state.json"),
+    now: () => localMs(2026, 12, 26, 20, 0),
+    log: (m) => logs.push(m),
+  });
+  const lsLines = () => logs.filter((l) => /^hc ls /.test(l));
+  await headless.tick();
+  assert.deepEqual(lsLines(), []);
+  lsFails.value = true;
+  for (let i = 0; i < 4; i++) await headless.tick();
+  assert.equal(lsLines().length, 1, "one line for the whole outage");
+  assert.match(lsLines()[0], /^hc ls failed/);
+  lsFails.value = false;
+  await headless.tick();
+  await headless.tick();
+  assert.equal(lsLines().length, 2);
+  assert.match(lsLines()[1], /^hc ls works again/);
+  lsFails.value = true;
+  await headless.tick();
+  assert.equal(lsLines().length, 3, "a new outage logs again");
+});
+
+test("runner: logged lines never carry control characters, even from raw hc stderr", async (t) => {
+  const runner = await loadRunner();
+  assert.equal(runner.sanitizeLogLine("a\nb\r\nc\u001b[31md\u0007e\u0085f\u2028g"), "a b  c [31md e f g");
+
+  const dir = tmpDir(t);
+  let clock = localMs(2026, 12, 26, 20, 0);
+  const logs = [];
+  const fake = fakeHc({ terminals: [codexRow()], screens: { t1: fixture("codex-limit-dismissed.txt") } });
+  const run = async (cmd, args, o) => {
+    if (args[0] === "send") return { code: 1, stdout: "", stderr: "boom\nsecond line \u001b[31mred\u001b[0m\r\n" };
+    return fake.run(cmd, args, o);
+  };
+  const headless = runner.createHeadless({ run, stateFile: path.join(dir, "state.json"), now: () => clock, log: (m) => logs.push(m) });
+  await headless.tick();
+  clock += 61_000;
+  await headless.tick();
+  const failed = logs.find((l) => /^failed t1 codex/.test(l));
+  assert.ok(failed, logs.join("\n"));
+  assert.match(failed, /boom second line/);
+  for (const line of logs) assert.doesNotMatch(line, /[\u0000-\u001f\u007f-\u009f]/);
+});
+
 function runnerProcessFixture(t) {
   const dir = tmpDir(t);
   const bin = path.join(dir, "bin");
@@ -5263,4 +5375,35 @@ test("runner process: SIGTERM stops the loop cleanly with exit 0", async (t) => 
   child.kill("SIGTERM");
   assert.deepEqual(await exited, { code: 0, signal: null });
   assert.equal(fs.statSync(f.stateFile).mode & 0o777, 0o600);
+});
+
+test("runner process: a second runner exits 1 while the first runs, a dry run takes no lock, and a new one starts after SIGKILL", async (t) => {
+  const { spawn, spawnSync } = require("node:child_process");
+  const f = runnerProcessFixture(t);
+  const first = spawn(process.execPath, [f.script], { env: f.env, stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => first.kill("SIGKILL"));
+  let out = "";
+  first.stdout.on("data", (d) => {
+    out += d;
+  });
+  const deadline = Date.now() + 15_000;
+  while (!/^queued t1 /m.test(out) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.match(out, /^queued t1 /m, "first runner is up");
+
+  for (const args of [[], ["--once"]]) {
+    const second = spawnSync(process.execPath, [f.script, ...args], { encoding: "utf8", env: f.env, timeout: 20_000 });
+    assert.equal(second.status, 1, second.stderr);
+    assert.equal(second.stdout, "");
+    assert.match(second.stderr, /^another quota-resume is already running[^\n]*\n$/);
+  }
+  const dry = spawnSync(process.execPath, [f.script, "--dry-run"], { encoding: "utf8", env: f.env, timeout: 20_000 });
+  assert.equal(dry.status, 0, dry.stderr);
+
+  const exited = new Promise((resolve) => first.on("exit", (code, signal) => resolve({ code, signal })));
+  first.kill("SIGKILL");
+  assert.deepEqual(await exited, { code: null, signal: "SIGKILL" });
+  const third = spawnSync(process.execPath, [f.script, "--once"], { encoding: "utf8", env: f.env, timeout: 20_000 });
+  assert.equal(third.status, 0, third.stderr);
 });

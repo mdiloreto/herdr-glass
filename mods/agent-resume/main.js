@@ -22,6 +22,14 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const CONTROL = /[\x00-\x1f\x7f]/;
 const GAP_MS = 3000;
 
+// A lane's role reached Claude as variables of the shell herdr-spawn started,
+// which is gone; the labels it left hold the same values. Both are typed into
+// a shell, so only values herdr-spawn could have written count.
+const LANE_MODE = /^(unit|driver|orchestrator)$/;
+const LANE_OF = /^[A-Za-z0-9][A-Za-z0-9_:.-]*$/;
+const laneEnv = ({ lane_mode: mode = "", lane_of: of = "" }) =>
+  LANE_MODE.test(mode) && LANE_OF.test(of) ? `LANE_MODE=${mode} LANE_COORDINATOR=${of} ` : "";
+
 const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 export default class AgentResume extends View {
@@ -116,7 +124,7 @@ export default class AgentResume extends View {
       const dir = t.labels["claude.dir"];
       // Control characters in the folder would run as typed input in the shell.
       if (dir && CONTROL.test(dir)) continue;
-      const line = `${dir ? `cd ${quote(dir)} && ` : ""}\${HERDR_CLAUDE_BIN:-claude} --resume ${session}`;
+      const line = `${dir ? `cd ${quote(dir)} && ` : ""}${laneEnv(t.labels)}\${HERDR_CLAUDE_BIN:-claude} --resume ${session}`;
       this.pending.add(session);
       this.enqueue(cx, this.resume(t, session, line));
     }

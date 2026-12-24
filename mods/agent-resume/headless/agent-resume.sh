@@ -7,7 +7,8 @@
 # hc-session-end.sh), so a labelled shell is a session to resume. This does what the herdr-glass
 # agent-resume mod does, without needing an app window, so it can run at login.
 # Rules shared with the mod: the id must be a UUID, a session already running in another
-# terminal is never resumed, and the resume line is typed into the terminal's own shell.
+# terminal is never resumed, the resume line is typed into the terminal's own shell, and a
+# herdr-spawn lane gets back the LANE_* variables its lane_mode and lane_of labels record.
 set -euo pipefail
 
 wait_s="${HERDR_RESUME_WAIT_S:-60}"
@@ -43,7 +44,8 @@ for ((waited = 0; waited < wait_s; waited++)); do
   terminals=$(snapshot)
 done
 
-# One tab-separated row per labelled terminal: address, verdict, session, dir.
+# One tab-separated row per labelled terminal: address, verdict, session, lane variables, dir.
+# read merges empty tab-separated fields, so no lane is "-" and only the last field may be empty.
 # A terminal needs resuming when its foreground is a shell; any other foreground carrying the
 # label, or the id in its argv, means the session is already alive somewhere.
 plan=$(jq -r '
@@ -59,6 +61,9 @@ plan=$(jq -r '
       elif $busy | index($id) then "skip:session already running elsewhere"
       else "resume" end),
      $id,
+     (.labels | if (.lane_mode // "" | IN("unit", "driver", "orchestrator"))
+        and (.lane_of // "" | test("\\A[A-Za-z0-9][A-Za-z0-9_:.-]*\\z"))
+      then "LANE_MODE=\(.lane_mode) LANE_COORDINATOR=\(.lane_of)" else "-" end),
      (.labels["claude.dir"] // "" | if test("[[:cntrl:]]") then "" else . end)]
   | @tsv' <<<"$terminals")
 
@@ -66,7 +71,7 @@ quote() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 
 declare -A seen=()
 first=1
-while IFS=$'\t' read -r addr verdict session dir; do
+while IFS=$'\t' read -r addr verdict session lane dir; do
   [[ -n $addr ]] || continue
   if [[ $verdict == skip:* ]]; then
     log "skip $addr: ${verdict#skip:}"
@@ -79,6 +84,7 @@ while IFS=$'\t' read -r addr verdict session dir; do
   seen[$session]=$addr
   # The braces stay literal: the terminal's shell expands HERDR_CLAUDE_BIN, not this script.
   line="\${HERDR_CLAUDE_BIN:-claude} --resume $session"
+  [[ $lane == - ]] || line="$lane $line"
   [[ -n $dir && -d $dir ]] && line="cd $(quote "$dir") && $line"
   if ((dry_run)); then
     log "would resume $addr: $line"

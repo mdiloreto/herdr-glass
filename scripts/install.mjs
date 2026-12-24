@@ -655,48 +655,80 @@ function syncRuntime(req, o, usable) {
 
 const sdQuote = (s) => `"${s.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 
-function syncResumeUnits(o, usable) {
-  if (process.platform !== "linux" || !usable.has("agent-resume")) return;
+function syncResumeUnits(o, usable, touched = new Set()) {
+  const resume = usable.has("agent-resume");
+  const quota = usable.has("quota-resume");
+  if (process.platform !== "linux" || (!resume && !quota)) return;
   head("Systemd");
   const unitDir = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "systemd", "user");
-  const script = path.join(o.appHome, "mods", "agent-resume", "headless", "agent-resume.sh");
   const hcDir = onPath("hc") ? path.dirname(onPath("hc")) : null;
   const pathDirs = [...new Set([hcDir, "%h/.local/bin", "/usr/local/bin", "/usr/bin", "/bin"].filter(Boolean))];
-  const units = [
-    {
-      name: "herdr-glass-agent-resume.service",
+  const units = [];
+  if (resume) {
+    const script = path.join(o.appHome, "mods", "agent-resume", "headless", "agent-resume.sh");
+    units.push(
+      {
+        name: "herdr-glass-agent-resume.service",
+        text: [
+          "[Unit]",
+          "Description=Resume Claude sessions in herdr-core terminals that came back as bare shells after a restart",
+          `ConditionPathExists=${script}`,
+          "",
+          "[Service]",
+          "Type=oneshot",
+          `Environment="PATH=${pathDirs.join(":")}"`,
+          `ExecStart=${sdQuote(script)}`,
+          "NoNewPrivileges=true",
+          "",
+          "[Install]",
+          "WantedBy=default.target",
+          "",
+        ].join("\n"),
+      },
+      {
+        name: "herdr-glass-agent-resume.path",
+        text: [
+          "[Unit]",
+          "Description=Resume Claude sessions after each herdr-core start",
+          "",
+          "[Path]",
+          "PathModified=%h/.local/state/herdr-core/default/core.lock",
+          "Unit=herdr-glass-agent-resume.service",
+          "",
+          "[Install]",
+          "WantedBy=default.target",
+          "",
+        ].join("\n"),
+      },
+    );
+  }
+  const quotaUnit = "herdr-glass-quota-resume.service";
+  if (quota) {
+    // Same node that syncRuntime records for Insights, so the service does not depend on a login shell.
+    const real = realOr(process.execPath);
+    const node = allOnPath("node").find((p) => realOr(p) === real) || process.execPath;
+    const script = path.join(o.appHome, "mods", "quota-resume", "headless", "quota-resume.mjs");
+    units.push({
+      name: quotaUnit,
       text: [
         "[Unit]",
-        "Description=Resume Claude sessions in herdr-core terminals that came back as bare shells after a restart",
+        "Description=Resume Claude Code, Codex and OpenCode chats after a usage limit resets",
         `ConditionPathExists=${script}`,
         "",
         "[Service]",
-        "Type=oneshot",
-        `Environment="PATH=${pathDirs.join(":")}"`,
-        `ExecStart=${sdQuote(script)}`,
+        "Type=simple",
+        `Environment="PATH=${[...new Set([path.dirname(node), ...pathDirs])].join(":")}"`,
+        `ExecStart=${sdQuote(node)} ${sdQuote(script)}`,
+        "Restart=on-failure",
+        "RestartSec=30",
         "NoNewPrivileges=true",
         "",
         "[Install]",
         "WantedBy=default.target",
         "",
       ].join("\n"),
-    },
-    {
-      name: "herdr-glass-agent-resume.path",
-      text: [
-        "[Unit]",
-        "Description=Resume Claude sessions after each herdr-core start",
-        "",
-        "[Path]",
-        "PathModified=%h/.local/state/herdr-core/default/core.lock",
-        "Unit=herdr-glass-agent-resume.service",
-        "",
-        "[Install]",
-        "WantedBy=default.target",
-        "",
-      ].join("\n"),
-    },
-  ];
+    });
+  }
   const changed = [];
   for (const u of units) {
     const file = path.join(unitDir, u.name);
@@ -708,7 +740,14 @@ function syncResumeUnits(o, usable) {
     say(have === null ? "install" : "update", `systemd/user/${u.name}`);
     changed.push({ ...u, file });
   }
-  if (!apply || !changed.length) return;
+  const sc = onPath("systemctl");
+  // The quota service is opt-in: it is written but never enabled or started here.
+  const quotaEnabled = quota && sc ? spawnSync(sc, ["--user", "is-enabled", quotaUnit], { encoding: "utf8" }).status === 0 : false;
+  if (quota && sc && !quotaEnabled) {
+    say("warn", `${quotaUnit} is off; enable it with: systemctl --user enable --now ${quotaUnit}`);
+  }
+  const restartQuota = apply && quota && (changed.some((u) => u.name === quotaUnit) || touched.has("quota-resume"));
+  if (!apply || (!changed.length && !restartQuota)) return;
   let wrote = true;
   for (const u of changed) {
     try {
@@ -719,20 +758,24 @@ function syncResumeUnits(o, usable) {
     }
   }
   if (!wrote) return;
-  const sc = onPath("systemctl");
   if (!sc) {
-    say("warn", "systemctl not found on PATH: herdr-glass-agent-resume.path not enabled");
+    if (changed.some((u) => u.name.startsWith("herdr-glass-agent-resume"))) {
+      say("warn", "systemctl not found on PATH: herdr-glass-agent-resume.path not enabled");
+    }
     return;
   }
-  let ok = true;
-  for (const args of [["--user", "daemon-reload"], ["--user", "enable", "--now", "herdr-glass-agent-resume.path"]]) {
+  const systemctl = (args) => {
     const r = spawnSync(sc, args, { encoding: "utf8" });
-    if (r.status !== 0) {
-      say("failed", `systemctl ${args.join(" ")}: ${(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim()}`);
-      ok = false;
-    }
+    if (r.status === 0) return true;
+    say("failed", `systemctl ${args.join(" ")}: ${(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim()}`);
+    return false;
+  };
+  let ok = !changed.length || systemctl(["--user", "daemon-reload"]);
+  if (changed.some((u) => u.name.startsWith("herdr-glass-agent-resume"))) {
+    ok = systemctl(["--user", "enable", "--now", "herdr-glass-agent-resume.path"]) && ok;
+    if (ok) say("ok", "herdr-glass-agent-resume.path enabled");
   }
-  if (ok) say("ok", "herdr-glass-agent-resume.path enabled");
+  if (restartQuota) systemctl(["--user", "try-restart", quotaUnit]);
 }
 
 // ---- 7. herdr-app check ----------------------------------------------------
@@ -827,7 +870,7 @@ function run(o, req) {
   if (o.keys) syncKeys(o);
   syncHelpers(req, o, usable);
   syncRuntime(req, o, usable);
-  syncResumeUnits(o, usable);
+  syncResumeUnits(o, usable, touched);
   checkMods(app, o, touched);
   layoutRefs(o, shipped);
   if (apply && !isDeepStrictEqual(old, manifest)) atomicWrite(manFile, `${JSON.stringify(manifest, null, 2)}\n`);

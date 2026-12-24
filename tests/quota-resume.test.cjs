@@ -582,16 +582,16 @@ test("engine: live quota deferral and early recovery via usage-limits.state", as
   assert.equal(h.hcCalls.filter((a) => a[0] === "send").length, 1);
 });
 
-test("engine: rejects past resetsAt timestamps to prevent infinite retry loops", async () => {
+test("engine: rejects resetsAt timestamps older than the 2h stale window to prevent infinite retry loops", async () => {
   const { engine } = await loadCore();
   const baseMs = Date.parse("2026-11-26T15:00:00Z");
-  const pastResetSec = Math.floor(Date.parse("2026-11-26T14:00:00Z") / 1000);
+  const pastResetSec = Math.floor(Date.parse("2026-11-26T12:30:00Z") / 1000);
 
   const staleTranscript = JSON.stringify({
     type: "assistant",
     uuid: "err-stale",
     isApiErrorMessage: true,
-    timestamp: "2026-11-26T13:50:00Z",
+    timestamp: "2026-11-26T12:20:00Z",
     quotaLimits: { resetsAt: pastResetSec, type: "five_hour" },
   });
 
@@ -630,11 +630,6 @@ test("engine: pre-fire guardrails skip closed, shell, wrong session, busy, turn-
     {
       name: "busy working terminal",
       freshGet: makeFreshGet({ status: { app: "claude-code", state: "working" } }),
-      expected: "skipped-busy",
-    },
-    {
-      name: "blocked terminal",
-      freshGet: makeFreshGet({ status: { app: "claude-code", state: "blocked" } }),
       expected: "skipped-busy",
     },
     {
@@ -1788,8 +1783,9 @@ test("hardening A5/F5 (#1): detects verb-first, boxed multi-line, and OpenCode d
     h.advance(3 * MIN);
     const st = await eng.tick();
     assert.equal(h.hcCalls.filter((a) => a[0] === "send").length, 0, `must not send into ${tc.agent} draft`);
-    assert.equal(st.history[0].outcome, "skipped-replied");
-    assert.match(st.history[0].detail, /draft/i);
+    assert.equal(st.queue.length, 1, "a draft defers the entry instead of dropping it");
+    assert.equal(st.history.length, 0);
+    assert.equal(st.queue[0].resumeAtMs, h.env.now() + engine.RETRY_BACKOFF_MS);
   }
 
   // End-to-end (#12): All 5 previously-unlisted Codex placeholders queue and resume cleanly!
@@ -4087,8 +4083,8 @@ test("pr19-final (#2): due fire calls get -> get -> read -> send; draft appearin
     const fireOps = h.hcCalls.slice(beforeFireIdx).map((a) => a[0]);
     assert.deepEqual(fireOps, ["get", "get", "read"], "read after finalGet must catch the draft and skip send");
     assert.equal(h.hcCalls.filter((a) => a[0] === "send").length, 0);
-    assert.equal(st.history[0].outcome, "skipped-replied");
-    assert.match(st.history[0].detail, /draft/i);
+    assert.equal(st.queue.length, 1, "a draft defers the entry instead of dropping it");
+    assert.equal(st.history.length, 0);
   }
 });
 
@@ -4355,8 +4351,8 @@ test("pr19-final (#4): real banners & composer shapes (Claude /extra-usage + foo
     h.setNow(T0 + 4 * MIN);
     const st = await eng.tick();
     assert.equal(h.hcCalls.filter((a) => a[0] === "send").length, 0, "OpenCode draft must block send");
-    assert.equal(st.history[0].outcome, "skipped-replied");
-    assert.match(st.history[0].detail, /draft/i);
+    assert.equal(st.queue.length, 1, "a draft defers the entry instead of dropping it");
+    assert.equal(st.history.length, 0);
   }
 });
 
@@ -4442,4 +4438,829 @@ test("pr19-final (#5): reads status.msg (raw hc get --json shape without report)
     assert.equal(st.history[0].outcome, "skipped-replied");
     assert.equal(h.hcCalls.filter((a) => a[0] === "send").length, 0, "cleared status.msg on finalGet must send 0");
   }
+});
+
+// ---- headless quota-resume: screens, limit menus, engine flows, runner -----------------------
+
+const FIXTURE_DIR = path.join(root, "tests", "fixtures", "quota-resume");
+const fixture = (name) => fs.readFileSync(path.join(FIXTURE_DIR, name), "utf8");
+const localMs = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi, 0, 0).getTime();
+
+const CODEX_BANNER =
+  "■ You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at Dec 21st, 2026 6:57 PM.";
+const CODEX_FOOTER = "  GPT-6.1 Terra xhigh · ~/vscode/x\n  ⇐ for agents · ? for shortcuts\n";
+
+function wrapAt(text, width) {
+  const lines = [];
+  let cur = "";
+  for (const w of text.split(" ")) {
+    if (cur && cur.length + 1 + w.length > width) {
+      lines.push(cur);
+      cur = "  " + w;
+    } else {
+      cur = cur ? cur + " " + w : w;
+    }
+  }
+  lines.push(cur);
+  return lines.join("\n");
+}
+
+const codexScreen = (banner, composer = "› Ask Codex to do anything") =>
+  "\n  >_ OpenAI Codex (v0.180.0)\n     ~/vscode/x\n\n" + banner + "\n\n\n\n" + composer + "\n\n" + CODEX_FOOTER;
+
+test("screen: Codex footer is chrome, so the dismissed-menu fixture has no draft and keeps its banner", async () => {
+  const { screen } = await loadCore();
+  const dismissed = fixture("codex-limit-dismissed.txt");
+  assert.equal(screen.hasUnsentDraft(dismissed), false);
+  const hit = screen.detectScreenRateLimit({
+    agent: "codex",
+    address: "t1",
+    text: dismissed,
+    nowMs: localMs(2026, 12, 26, 19, 0),
+  });
+  assert.ok(hit, "banner above the Codex composer must be found");
+  assert.equal(hit.resetsAtMs, localMs(2026, 12, 26, 19, 27));
+  assert.equal(hit.isRelativeDuration, false);
+
+  // A real draft above the same footer is still a draft; so is a multi-line one.
+  assert.equal(screen.hasUnsentDraft(codexScreen(CODEX_BANNER, "› fix the failing tests")), true);
+  assert.equal(
+    screen.hasUnsentDraft(codexScreen(CODEX_BANNER, "› first line\n  second line")),
+    true,
+  );
+  // The other footer shape (lowercase model, path, session title).
+  assert.equal(
+    screen.hasUnsentDraft("banner\n\n› Ask Codex to do anything\n\n  gpt-5 default · /srv/x · some title\n"),
+    false,
+  );
+  assert.equal(
+    screen.hasUnsentDraft("banner\n\n› hold on\n\n  gpt-5 default · /srv/x · some title\n"),
+    true,
+  );
+});
+
+test("screen: limit menus are recognised only when they are the last block of the screen", async () => {
+  const { screen } = await loadCore();
+  const codexMenu = fixture("codex-limit-menu.txt");
+  const claudeMenu = fixture("claude-limit-menu.txt");
+
+  assert.equal(screen.detectLimitDialog({ agent: "codex", text: codexMenu }), "codex-model-switch");
+  assert.equal(screen.detectLimitDialog({ agent: "claude", text: claudeMenu }), "claude-limit-menu");
+  assert.equal(screen.detectLimitDialog({ agent: "claude", text: codexMenu }), null);
+  assert.equal(screen.detectLimitDialog({ agent: "codex", text: claudeMenu }), null);
+  assert.equal(screen.detectLimitDialog({ agent: "opencode", text: claudeMenu }), null);
+
+  // No composer under a menu: nothing to protect, and the banner is read from above it.
+  assert.equal(screen.hasUnsentDraft(codexMenu), false);
+  assert.equal(screen.hasUnsentDraft(claudeMenu), false);
+  const hit = screen.detectScreenRateLimit({
+    agent: "codex",
+    address: "t1",
+    text: codexMenu,
+    nowMs: localMs(2026, 12, 26, 19, 0),
+  });
+  assert.equal(hit?.resetsAtMs, localMs(2026, 12, 26, 19, 27));
+
+  const permission =
+    "● Bash(rm -rf build)\n\n  Bash command\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. Yes, and don't ask again\n    3. No, and tell Claude what to do differently (esc)\n\n  Esc to cancel\n";
+  assert.equal(screen.detectLimitDialog({ agent: "claude", text: permission }), null);
+
+  // The same words quoted in chat above a composer are not a dialog.
+  const quoted =
+    "● The menu looks like this:\n\n  What do you want to do?\n  ❯ 1. Stop and wait for limit to reset\n    2. Switch to usage credits\n\n  enter to confirm · esc to cancel\n\n❯ \n\n  ? for shortcuts\n";
+  assert.equal(screen.detectLimitDialog({ agent: "claude", text: quoted }), null);
+  assert.equal(
+    screen.detectLimitDialog({ agent: "claude", text: claudeMenu + "\n● Done.\n" }),
+    null,
+    "anything after the key hint means it is not the open dialog",
+  );
+  // Right words, missing pieces.
+  assert.equal(
+    screen.detectLimitDialog({
+      agent: "claude",
+      text: "  What do you want to do?\n  ❯ 1. Open settings\n    2. Quit\n\n  enter to confirm · esc to cancel\n",
+    }),
+    null,
+  );
+  assert.equal(
+    screen.detectLimitDialog({
+      agent: "claude",
+      text: "  What do you want to do?\n  ❯ 1. Stop and wait for limit to reset\n    2. Upgrade\n",
+    }),
+    null,
+    "no key hint",
+  );
+  assert.equal(
+    screen.detectLimitDialog({
+      agent: "codex",
+      text: "  Approaching rate limits\n  Switch to gpt-6-luna for lower credit usage?\n\n  › 1. Switch to gpt-6-luna\n    2. Switch to another model\n\n  enter select · esc back\n",
+    }),
+    null,
+    "no Keep current model option",
+  );
+  assert.equal(
+    screen.detectLimitDialog({
+      agent: "codex",
+      text: "  Approaching rate limits\n\n  › 1. Switch to gpt-6-luna\n    2. Keep current model\n\n  enter select · esc back\n",
+    }),
+    null,
+    "no Switch to <model> question",
+  );
+});
+
+test("screen: wrapped Codex banner gives the same reset time, fingerprint and snippet at every width", async () => {
+  const { screen } = await loadCore();
+  const nowMs = localMs(2026, 12, 21, 12, 0);
+  const results = [];
+  for (const width of [50, 60, 91, 200]) {
+    const wrapped = wrapAt(CODEX_BANNER, width);
+    if (width < 200) assert.ok(wrapped.split("\n").length > 1, "width " + width + " must wrap");
+    const hit = screen.detectScreenRateLimit({ agent: "codex", address: "t1", text: codexScreen(wrapped), nowMs });
+    assert.ok(hit, "banner found at width " + width);
+    assert.equal(hit.resetsAtMs, localMs(2026, 12, 21, 18, 57), "reset at width " + width);
+    results.push(hit);
+  }
+  for (const hit of results) {
+    assert.equal(hit.fingerprint, results[0].fingerprint);
+    assert.equal(hit.normalizedSnippet, results[0].normalizedSnippet);
+  }
+  // Prose guards are untouched: a wrapped sentence about a banner is still not one.
+  const prose = wrapAt("■ You\u2019ve hit your usage limit when the request fails and you should wait", 50);
+  assert.equal(screen.detectScreenRateLimit({ agent: "codex", address: "t1", text: codexScreen(prose), nowMs }), null);
+});
+
+// -- engine flows --------------------------------------------------------------------------
+
+const CLAUDE_RESET_SEC = Math.floor(Date.parse("2026-11-26T15:05:00Z") / 1000);
+const CLAUDE_ERR_LINE = JSON.stringify({
+  type: "assistant",
+  uuid: UUID_ERR,
+  isApiErrorMessage: true,
+  timestamp: "2026-11-26T14:59:30Z",
+  quotaLimits: { resetsAt: CLAUDE_RESET_SEC, rateLimitType: "five_hour" },
+});
+const PERMISSION_SCREEN =
+  "● Bash(rm -rf build)\n\n  Do you want to proceed?\n  ❯ 1. Yes\n    2. No, and tell Claude what to do differently (esc)\n\n  Esc to cancel\n";
+
+// A blocked Claude terminal whose transcript carries the limit error.
+function claudeBlockedHarness({ screenText, laterScreenText = screenText, closeOnEsc = true, workingOnGet = 0, sendHandler = null }) {
+  const ctl = { closed: false, gets: 0, reads: 0 };
+  const h = createHarness({
+    nowMs: Date.parse("2026-11-26T15:00:00Z"),
+    terminals: [makeTerminal({ status: "blocked", report: { app: "claude-code", state: "blocked", msg: null } })],
+    execHandler: async () => ({ code: 0, stdout: CLAUDE_ERR_LINE, stderr: "" }),
+    hcHandler: async (args) => {
+      if (args[0] === "get") {
+        ctl.gets += 1;
+        const state = workingOnGet && ctl.gets === workingOnGet ? "working" : ctl.closed ? "idle" : "blocked";
+        return { code: 0, stdout: JSON.stringify(makeFreshGet({ status: { app: "claude-code", state } })), stderr: "" };
+      }
+      if (args[0] === "read") {
+        ctl.reads += 1;
+        const open = ctl.reads === 1 ? screenText : laterScreenText;
+        return { code: 0, stdout: ctl.closed ? "❯ \n" : open, stderr: "" };
+      }
+      if (args[0] === "keys") {
+        if (closeOnEsc) ctl.closed = true;
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "send" && sendHandler) return sendHandler();
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  return { h, ctl, resetMs: CLAUDE_RESET_SEC * 1000 };
+}
+
+const hcOps = (h, names) => h.hcCalls.filter((a) => names.includes(a[0]));
+
+test("engine: blocked Claude on its limit menu gets exactly one Esc, then one send, in that order", async () => {
+  const { engine, protocol } = await loadCore();
+  const { h, resetMs } = claudeBlockedHarness({ screenText: fixture("claude-limit-menu.txt") });
+  const eng = engine.createEngine(h.env);
+
+  let st = await eng.tick();
+  assert.equal(st.queue.length, 1, "queued from the transcript while blocked");
+  assert.equal(st.queue[0].resetSource, "transcript");
+  assert.equal(hcOps(h, ["read", "keys", "send"]).length, 0, "detection never reads the screen of a blocked terminal");
+
+  h.setNow(resetMs + 60_000);
+  st = await eng.tick();
+  assert.deepEqual(hcOps(h, ["keys", "send"]), [
+    ["keys", "t1", "esc"],
+    ["send", "--if", "idle", "t1", protocol.DEFAULT_PROMPT],
+  ]);
+  assert.ok(h.sleepCalls.includes(engine.ESC_SETTLE_MS), "waits for the menu to close");
+  assert.equal(st.history[0].outcome, "resumed");
+  assert.equal(Object.values(st.episodeAttempts).reduce((a, b) => a + b, 0), 1, "Esc is not an attempt");
+});
+
+test("engine: blocked Claude on anything but the limit menu is left alone and retried until it expires", async () => {
+  const { engine } = await loadCore();
+  const { h, resetMs } = claudeBlockedHarness({ screenText: PERMISSION_SCREEN });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  assert.equal(eng.getState().queue.length, 1);
+
+  h.setNow(resetMs + 60_000);
+  let st = await eng.tick();
+  assert.equal(hcOps(h, ["keys", "send"]).length, 0, "no key and no text into a permission prompt");
+  assert.equal(st.queue.length, 1);
+  assert.equal(st.queue[0].status, "waiting");
+  assert.equal(st.queue[0].resumeAtMs, h.env.now() + engine.RETRY_BACKOFF_MS);
+  assert.equal(st.history.length, 0);
+  assert.deepEqual(st.claims, {});
+
+  h.advance(engine.RETRY_BACKOFF_MS + 1000);
+  st = await eng.tick();
+  assert.equal(hcOps(h, ["keys", "send"]).length, 0);
+
+  // The two-hour window ends it.
+  h.setNow(resetMs + 3 * 3_600_000);
+  st = await eng.tick();
+  assert.equal(st.queue.length, 0);
+  assert.equal(hcOps(h, ["keys", "send"]).length, 0);
+});
+
+test("engine: a blocked non-Claude terminal is never a candidate and never queued from its screen", async () => {
+  const { engine } = await loadCore();
+  const codexBlocked = makeTerminal({
+    status: "blocked",
+    program: { key: "codex", name: "Codex", agent: true, shell: false },
+    foreground: { pid: 200, name: "codex" },
+    report: { app: "codex", state: "blocked" },
+    labels: {},
+    argv: ["codex"],
+  });
+  assert.equal(engine.isCandidateTerminal(codexBlocked), false);
+  assert.equal(engine.isCandidateTerminal(makeTerminal({ status: "blocked" })), true);
+
+  const h = createHarness({
+    nowMs: localMs(2026, 12, 26, 19, 20),
+    terminals: [codexBlocked],
+    hcHandler: async (args) =>
+      args[0] === "read" ? { code: 0, stdout: fixture("codex-limit-menu.txt"), stderr: "" } : { code: 0, stdout: "", stderr: "" },
+  });
+  const eng = engine.createEngine(h.env);
+  const st = await eng.tick();
+  assert.equal(st.queue.length, 0);
+  assert.equal(hcOps(h, ["read", "keys", "send"]).length, 0);
+});
+
+function codexHarness({ nowMs, screenFor, sendHandler = null, onKeys = null }) {
+  const term = makeTerminal({
+    address: "t1",
+    turn: 10,
+    status: "idle",
+    program: { key: "codex", name: "Codex", agent: true, shell: false },
+    foreground: { pid: 200, name: "codex" },
+    report: { app: "codex", state: "idle" },
+    labels: {},
+    argv: ["codex"],
+  });
+  const ctl = { closed: false };
+  const h = createHarness({
+    nowMs,
+    terminals: [term],
+    hcHandler: async (args) => {
+      if (args[0] === "get") return { code: 0, stdout: JSON.stringify(term), stderr: "" };
+      if (args[0] === "read") return { code: 0, stdout: screenFor(ctl), stderr: "" };
+      if (args[0] === "keys") {
+        ctl.closed = true;
+        if (onKeys) onKeys(args);
+        return { code: 0, stdout: "", stderr: "" };
+      }
+      if (args[0] === "send" && sendHandler) return sendHandler(args);
+      return { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  return { h, ctl, term };
+}
+
+test("engine: the Codex model-switch menu is dismissed with Esc only, then the prompt is sent", async () => {
+  const { engine } = await loadCore();
+  const { h } = codexHarness({
+    nowMs: localMs(2026, 12, 26, 19, 20),
+    screenFor: (ctl) => fixture(ctl.closed ? "codex-limit-dismissed.txt" : "codex-limit-menu.txt"),
+  });
+  const eng = engine.createEngine(h.env);
+  let st = await eng.tick();
+  assert.equal(st.queue.length, 1, "banner above the menu is queued");
+  assert.equal(st.queue[0].resetsAtMs, localMs(2026, 12, 26, 19, 27));
+
+  h.setNow(localMs(2026, 12, 26, 19, 29));
+  st = await eng.tick();
+  const keys = hcOps(h, ["keys"]);
+  assert.deepEqual(keys, [["keys", "t1", "esc"]], "never Enter, never a number");
+  const order = hcOps(h, ["keys", "send"]).map((a) => a[0]);
+  assert.deepEqual(order, ["keys", "send"]);
+  assert.equal(st.history[0].outcome, "resumed");
+});
+
+test("engine: a terminal that turns working between the claim and Esc gets no key and no text", async () => {
+  const { engine } = await loadCore();
+  // gets: 1 pre-check, 2 final check, 3 re-check under the claim.
+  const { h, resetMs } = claudeBlockedHarness({ screenText: fixture("claude-limit-menu.txt"), workingOnGet: 3 });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  h.setNow(resetMs + 60_000);
+  const st = await eng.tick();
+  assert.equal(hcOps(h, ["keys", "send"]).length, 0);
+  assert.equal(st.queue.length, 1);
+  assert.equal(st.queue[0].status, "waiting");
+  assert.deepEqual(st.claims, {}, "the claim is released");
+});
+
+test("engine: a permission prompt that replaces the limit menu before Esc gets no key and no text", async () => {
+  const { engine } = await loadCore();
+  const { h, resetMs } = claudeBlockedHarness({
+    screenText: fixture("claude-limit-menu.txt"),
+    laterScreenText: PERMISSION_SCREEN,
+  });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  h.setNow(resetMs + 60_000);
+  const st = await eng.tick();
+  assert.equal(hcOps(h, ["keys", "send"]).length, 0);
+  assert.equal(st.queue[0].status, "waiting");
+  assert.deepEqual(st.claims, {}, "the claim is released");
+});
+
+test("engine: a dialog that does not close gets at most 3 Esc presses and never a send", async () => {
+  const { engine } = await loadCore();
+  const { h, resetMs } = claudeBlockedHarness({ screenText: fixture("claude-limit-menu.txt"), closeOnEsc: false });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  h.setNow(resetMs + 60_000);
+  let st;
+  for (let i = 0; i < 8; i++) {
+    st = await eng.tick();
+    h.advance(engine.RETRY_BACKOFF_MS + 1000);
+  }
+  assert.equal(hcOps(h, ["keys"]).length, engine.MAX_ESC_PRESSES);
+  assert.equal(hcOps(h, ["send"]).length, 0);
+  assert.equal(st.queue.length, 0);
+  assert.equal(st.history[0].outcome, "failed");
+  assert.deepEqual(st.episodeAttempts, {}, "Esc presses are not episode attempts");
+});
+
+const CODEX_RELATIVE = "Error: usage_limit_reached. Try again in 1m.\n› ";
+
+test("engine: an unsent draft defers the resume instead of dropping it, then it is sent once the draft is gone", async () => {
+  const { engine } = await loadCore();
+  const T = Date.parse("2026-11-26T15:00:00Z");
+  let screenText = CODEX_RELATIVE;
+  const { h } = codexHarness({ nowMs: T, screenFor: () => screenText });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  assert.equal(eng.getState().queue.length, 1);
+
+  screenText = "Error: usage_limit_reached. Try again in 1m.\n› hold on, let me edit the schema";
+  h.advance(3 * 60_000);
+  let st = await eng.tick();
+  assert.equal(hcOps(h, ["send"]).length, 0);
+  assert.equal(st.queue.length, 1);
+  assert.equal(st.history.length, 0);
+
+  screenText = CODEX_RELATIVE;
+  h.advance(engine.RETRY_BACKOFF_MS + 1000);
+  st = await eng.tick();
+  assert.equal(hcOps(h, ["send"]).length, 1);
+  assert.equal(st.history[0].outcome, "resumed");
+});
+
+test("engine: a send refused because the terminal is blocked is deferred and not counted as an attempt", async () => {
+  const { engine } = await loadCore();
+  const T = Date.parse("2026-11-26T15:00:00Z");
+  let sends = 0;
+  const { h } = codexHarness({
+    nowMs: T,
+    screenFor: () => CODEX_RELATIVE,
+    sendHandler: () => {
+      sends += 1;
+      return sends === 1
+        ? { code: 1, stdout: "", stderr: JSON.stringify({ error: { kind: "blocked", message: "terminal is blocked" } }) }
+        : { code: 0, stdout: "", stderr: "" };
+    },
+  });
+  const eng = engine.createEngine(h.env);
+  await eng.tick();
+  h.advance(3 * 60_000);
+  let st = await eng.tick();
+  assert.equal(sends, 1);
+  assert.equal(st.queue.length, 1);
+  assert.equal(st.queue[0].attempts, 0);
+  assert.equal(st.queue[0].status, "waiting");
+  assert.deepEqual(st.episodeAttempts, {});
+  assert.equal(st.history.length, 0);
+  assert.deepEqual(st.claims, {});
+
+  h.advance(engine.RETRY_BACKOFF_MS + 1000);
+  st = await eng.tick();
+  assert.equal(sends, 2);
+  assert.equal(st.history[0].outcome, "resumed");
+
+  // Any other refusal keeps today's behaviour: failed, no retry.
+  const other = codexHarness({
+    nowMs: T,
+    screenFor: () => CODEX_RELATIVE,
+    sendHandler: () => ({ code: 1, stdout: "", stderr: "boom" }),
+  });
+  const eng2 = engine.createEngine(other.h.env);
+  await eng2.tick();
+  other.h.advance(3 * 60_000);
+  st = await eng2.tick();
+  assert.equal(st.queue.length, 0);
+  assert.equal(st.history[0].outcome, "failed");
+});
+
+test("engine: a reset that passed less than 2h ago still resumes once and never again", async () => {
+  const { engine } = await loadCore();
+
+  // Claude transcript error whose reset was an hour ago.
+  const nowMs = Date.parse("2026-11-26T15:00:00Z");
+  const pastSec = Math.floor(Date.parse("2026-11-26T14:00:00Z") / 1000);
+  const err = JSON.stringify({
+    type: "assistant",
+    uuid: UUID_ERR,
+    isApiErrorMessage: true,
+    timestamp: "2026-11-26T13:30:00Z",
+    quotaLimits: { resetsAt: pastSec, rateLimitType: "five_hour" },
+  });
+  const h = createHarness({
+    nowMs,
+    terminals: [makeTerminal()],
+    execHandler: async () => ({ code: 0, stdout: err, stderr: "" }),
+    hcHandler: async (args) =>
+      args[0] === "get"
+        ? { code: 0, stdout: JSON.stringify(makeFreshGet()), stderr: "" }
+        : { code: 0, stdout: args[0] === "read" ? "❯ \n" : "", stderr: "" },
+  });
+  const eng = engine.createEngine(h.env);
+  let st = await eng.tick();
+  assert.equal(st.queue.length, 1);
+  assert.equal(st.queue[0].resumeAtMs, nowMs + 60_000, "queued for now + delay, not for the past reset");
+  h.advance(61_000);
+  await eng.tick();
+  assert.equal(hcOps(h, ["send"]).length, 1);
+  for (let i = 0; i < 12; i++) {
+    h.advance(engine.RETRY_BACKOFF_MS + 1000);
+    st = await eng.tick();
+  }
+  assert.equal(hcOps(h, ["send"]).length, 1, "the same error never fires twice");
+  assert.equal(st.queue.length, 0);
+
+  // Codex screen banner with an explicit date.
+  const codex = codexHarness({
+    nowMs: localMs(2026, 12, 26, 20, 0),
+    screenFor: () => fixture("codex-limit-dismissed.txt"),
+  });
+  const eng2 = engine.createEngine(codex.h.env);
+  st = await eng2.tick();
+  assert.equal(st.queue.length, 1);
+  codex.h.advance(61_000);
+  await eng2.tick();
+  assert.equal(hcOps(codex.h, ["send"]).length, 1);
+  for (let i = 0; i < 12; i++) {
+    codex.h.advance(engine.RETRY_BACKOFF_MS + 1000);
+    st = await eng2.tick();
+  }
+  assert.equal(hcOps(codex.h, ["send"]).length, 1, "the same banner never fires twice");
+  assert.equal(st.queue.length, 0);
+
+  // Older than 2h: ignored.
+  const old = codexHarness({
+    nowMs: localMs(2026, 12, 26, 22, 0),
+    screenFor: () => fixture("codex-limit-dismissed.txt"),
+  });
+  const eng3 = engine.createEngine(old.h.env);
+  st = await eng3.tick();
+  assert.equal(st.queue.length, 0);
+});
+
+test("engine: a past time-of-day banner is never queued (it rolls to tomorrow instead)", async () => {
+  const { screen } = await loadCore();
+  const nowMs = localMs(2026, 12, 26, 20, 0);
+  const tod = screen.detectScreenRateLimit({
+    agent: "claude",
+    address: "t1",
+    text: "You've hit your limit · resets 7pm\n❯ ",
+    nowMs,
+  });
+  assert.equal(tod.isAbsoluteTimeOfDay, true);
+  assert.ok(tod.resetsAtMs > nowMs);
+  const rel = screen.detectScreenRateLimit({
+    agent: "codex",
+    address: "t1",
+    text: "Error: usage_limit_reached. Try again in 5m.\n› ",
+    nowMs,
+  });
+  assert.equal(rel.isRelativeDuration, true);
+});
+
+// -- runner ----------------------------------------------------------------------------------
+
+async function loadRunner() {
+  return import(pathToFileURL(path.join(modDir, "headless", "quota-resume.mjs")).href);
+}
+
+function tmpDir(t) {
+  const dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "qr-headless-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function fakeHc({ terminals, screens = {}, getFails = new Set(), lsFails = { value: false } }) {
+  const calls = [];
+  const run = async (cmd, args) => {
+    calls.push([cmd, ...args]);
+    if (cmd !== "hc") return { code: 3, stdout: "", stderr: "" };
+    if (args[0] === "ls") {
+      if (lsFails.value) return { code: 1, stdout: "", stderr: "down" };
+      return { code: 0, stdout: JSON.stringify({ terminals: terminals.map((x) => ({ address: x.address, agent: x.agent })) }), stderr: "" };
+    }
+    if (args[0] === "get") {
+      const term = terminals.find((x) => x.address === args[1]);
+      if (!term || getFails.has(args[1])) return { code: 1, stdout: "", stderr: "gone" };
+      return { code: 0, stdout: JSON.stringify(term.get), stderr: "" };
+    }
+    if (args[0] === "read") return { code: 0, stdout: screens[args[1]] ?? "", stderr: "" };
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  return { run, calls };
+}
+
+const codexRow = (address = "t1") => ({
+  address,
+  agent: "codex",
+  get: {
+    address,
+    state: "live",
+    status: "idle",
+    turn: 5,
+    foreground: { pid: 9, name: "codex", argv: ["codex"] },
+    labels: {},
+  },
+});
+
+test("runner: maps hc ls/get rows to engine terminals, skips shells and remote addresses, reuses the last known object", async (t) => {
+  const runner = await loadRunner();
+  const dir = tmpDir(t);
+  const claudeGet = { address: "t1", state: "live", status: "idle", turn: 3, foreground: { pid: 1, name: "claude" }, labels: {} };
+  const fake = fakeHc({
+    terminals: [
+      { address: "t1", agent: "claude", get: claudeGet },
+      { address: "t2", agent: "zsh", get: {} },
+      { address: "m1/t3", agent: "claude", get: {} },
+      { address: "t4", agent: "vim", get: { address: "t4", state: "live", foreground: { pid: 2, name: "vim" } } },
+    ],
+  });
+  const headless = runner.createHeadless({ run: fake.run, stateFile: path.join(dir, "state.json"), log: () => {} });
+  const list = await headless.collect();
+  assert.deepEqual(
+    fake.calls.filter((c) => c[1] === "get").map((c) => c[2]),
+    ["t1", "t4"],
+    "no get for the shell or the remote address",
+  );
+  assert.deepEqual(list.map((x) => [x.address, x.program]), [
+    ["t1", { agent: "claude", shell: false }],
+    ["t4", { agent: null, shell: false }],
+  ]);
+
+  const fails = new Set(["t1"]);
+  const again = runner.createHeadless({
+    run: fakeHc({ terminals: [{ address: "t1", agent: "claude", get: claudeGet }], getFails: fails }).run,
+    stateFile: path.join(dir, "other.json"),
+    log: () => {},
+  });
+  assert.deepEqual(await again.collect(), [], "a failed get with nothing known yet is skipped");
+  const flaky = { fail: false };
+  const run2 = async (cmd, args) => {
+    if (args[0] === "get" && flaky.fail) return { code: 1, stdout: "", stderr: "x" };
+    return fake.run(cmd, args);
+  };
+  const third = runner.createHeadless({ run: run2, stateFile: path.join(dir, "third.json"), log: () => {} });
+  await third.collect();
+  flaky.fail = true;
+  const kept = await third.collect();
+  assert.equal(kept[0].address, "t1", "the last known object is used when one get fails");
+});
+
+test("runner: hcEnv drops the variables that name a parent terminal", async () => {
+  const runner = await loadRunner();
+  const env = runner.hcEnv({ PATH: "/bin", HOME: "/h", HC_TERMINAL_ID: "t9", HC_TERMINAL_SOCKET: "/s", HC_SCOPE: "x", OTHER: "1" });
+  assert.deepEqual(env, { PATH: "/bin", HOME: "/h", OTHER: "1" });
+  assert.equal(
+    runner.stateFilePath({ XDG_STATE_HOME: "/x" }),
+    path.join("/x", "herdr-glass", "quota-resume", "state.json"),
+  );
+});
+
+test("runner: state is written atomically at mode 0600, restored enabled, and quiet ticks log nothing", async (t) => {
+  const runner = await loadRunner();
+  const dir = tmpDir(t);
+  const stateFile = path.join(dir, "sub", "state.json");
+  let clock = localMs(2026, 12, 26, 20, 0);
+  const logs = [];
+  const fake = fakeHc({ terminals: [codexRow()], screens: { t1: fixture("codex-limit-dismissed.txt") } });
+  const headless = runner.createHeadless({ run: fake.run, stateFile, now: () => clock, log: (m) => logs.push(m) });
+
+  assert.equal(await headless.tick(), true);
+  assert.equal(headless.engine.getState().enabled, true, "running the service is the opt-in");
+  assert.equal(fs.statSync(stateFile).mode & 0o777, 0o600);
+  assert.deepEqual(fs.readdirSync(path.dirname(stateFile)), ["state.json"], "no temp file left behind");
+  const saved = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+  assert.equal(saved.queue.length, 1);
+  assert.equal(saved.queue[0].address, "t1");
+  assert.deepEqual(logs.filter((l) => /^queued /.test(l)).length, 1);
+  assert.match(logs.find((l) => /^queued /.test(l)), /^queued t1 codex resets 2026-12-26T19:27:00[+-]\d\d:\d\d \(usage limit reached\)$/);
+  assert.equal(logs.some((l) => /hit your usage limit|Visit/.test(l)), false, "no screen text in logs");
+
+  logs.length = 0;
+  clock += 1000;
+  await headless.tick();
+  assert.deepEqual(logs, [], "a quiet tick logs nothing");
+
+  // Restart: the queue comes back and stays enabled even if the file says otherwise.
+  saved.enabled = false;
+  fs.writeFileSync(stateFile, JSON.stringify(saved));
+  const restored = runner.createHeadless({ run: fake.run, stateFile, now: () => clock, log: () => {} });
+  assert.equal(restored.engine.getState().enabled, true);
+  assert.equal(restored.engine.getState().queue.length, 1);
+
+  // Resuming logs one line for the outcome.
+  clock += 61_000;
+  logs.length = 0;
+  await headless.tick();
+  assert.equal(logs.filter((l) => /^resumed /.test(l)).length, 1);
+  assert.equal(fake.calls.filter((c) => c[1] === "send").length, 1);
+});
+
+test("runner: a failing hc ls skips the tick and keeps the queue", async (t) => {
+  const runner = await loadRunner();
+  const dir = tmpDir(t);
+  const lsFails = { value: false };
+  const fake = fakeHc({ terminals: [codexRow()], screens: { t1: fixture("codex-limit-dismissed.txt") }, lsFails });
+  const headless = runner.createHeadless({
+    run: fake.run,
+    stateFile: path.join(dir, "state.json"),
+    now: () => localMs(2026, 12, 26, 20, 0),
+    log: () => {},
+  });
+  await headless.tick();
+  assert.equal(headless.engine.getState().queue.length, 1);
+  lsFails.value = true;
+  assert.equal(await headless.tick(), false);
+  assert.equal(headless.engine.getState().queue.length, 1, "an empty list would have dropped it");
+  lsFails.value = false;
+  assert.equal(await headless.tick(), true);
+  assert.equal(headless.engine.getState().queue.length, 1);
+});
+
+test("runner: a corrupt state file is moved aside, not fatal", async (t) => {
+  const runner = await loadRunner();
+  const dir = tmpDir(t);
+  const stateFile = path.join(dir, "state.json");
+  fs.writeFileSync(stateFile, "{not json");
+  const logs = [];
+  const fake = fakeHc({ terminals: [] });
+  const headless = runner.createHeadless({ run: fake.run, stateFile, log: (m) => logs.push(m) });
+  assert.equal(fs.existsSync(stateFile), false);
+  assert.equal(fs.readFileSync(stateFile + ".bad", "utf8"), "{not json");
+  assert.ok(logs.some((l) => /corrupt/.test(l)));
+  assert.equal(await headless.tick(), true);
+});
+
+test("runner: a dry run replaces send and keys by a log line and writes no state", async (t) => {
+  const runner = await loadRunner();
+  const dir = tmpDir(t);
+  const stateFile = path.join(dir, "state", "state.json");
+  let clock = localMs(2026, 12, 26, 20, 0);
+  const logs = [];
+  const fake = fakeHc({ terminals: [codexRow()], screens: { t1: fixture("codex-limit-dismissed.txt") } });
+  const headless = runner.createHeadless({
+    run: fake.run,
+    stateFile,
+    now: () => clock,
+    log: (m) => logs.push(m),
+    dryRun: true,
+  });
+  await headless.tick();
+  clock += 61_000;
+  await headless.tick();
+  assert.equal(fake.calls.some((c) => c[1] === "send" || c[1] === "keys"), false, "nothing reaches hc");
+  assert.ok(logs.some((l) => /^dry-run: would run hc send t1$/.test(l)), logs.join("\n"));
+  assert.equal(fs.existsSync(path.dirname(stateFile)), false, "no state file or directory");
+
+  const lines = [];
+  const queued = runner.createHeadless({
+    run: fakeHc({ terminals: [codexRow()], screens: { t1: fixture("codex-limit-dismissed.txt") } }).run,
+    stateFile,
+    now: () => localMs(2026, 12, 26, 20, 0),
+    log: () => {},
+    dryRun: true,
+  });
+  await queued.tick();
+  queued.printQueue((l) => lines.push(l));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^queue: t1 codex resets 2026-12-26T19:27:00[+-]\d\d:\d\d \(usage limit reached\)$/);
+});
+
+function runnerProcessFixture(t) {
+  const dir = tmpDir(t);
+  const bin = path.join(dir, "bin");
+  fs.mkdirSync(bin);
+  const log = path.join(dir, "hc.log");
+  const fix = path.join(dir, "fix");
+  fs.mkdirSync(fix);
+  const future = new Date(Date.now() + 2 * 86_400_000);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const when = months[future.getMonth()] + " " + future.getDate() + "th, " + future.getFullYear() + " 7:27 PM";
+  fs.writeFileSync(
+    path.join(fix, "screen.txt"),
+    "\u25a0 You\u2019ve hit your usage limit. Visit https://chatgpt.com/settings/usage to purchase more credits or try again at " + when + ".\n\n\n\u203a Ask Codex to do anything\n\n  GPT-6.1 Terra xhigh \u00b7 ~/x\n",
+  );
+  fs.writeFileSync(path.join(fix, "ls.json"), JSON.stringify({ terminals: [{ address: "t1", agent: "codex" }, { address: "t2", agent: "zsh" }] }));
+  fs.writeFileSync(
+    path.join(fix, "get.json"),
+    JSON.stringify({ address: "t1", state: "live", status: "idle", turn: 5, foreground: { pid: 9, name: "codex", argv: ["codex"] }, labels: {} }),
+  );
+  const script =
+    "#!/bin/sh\n" +
+    'echo "$@" >> "' + log + '"\n' +
+    'echo "env HC_TERMINAL_ID=${HC_TERMINAL_ID-unset} HC_SCOPE=${HC_SCOPE-unset}" >> "' + log + '"\n' +
+    'case "$1" in\n' +
+    '  ls) cat "' + fix + '/ls.json" ;;\n' +
+    '  get) cat "' + fix + '/get.json" ;;\n' +
+    '  read) cat "' + fix + '/screen.txt" ;;\n' +
+    "  *) exit 0 ;;\n" +
+    "esac\n";
+  fs.writeFileSync(path.join(bin, "hc"), script, { mode: 0o755 });
+  for (const tool of ["sh", "cat"]) {
+    for (const d of ["/usr/bin", "/bin"]) {
+      if (fs.existsSync(path.join(d, tool))) {
+        fs.symlinkSync(path.join(d, tool), path.join(bin, tool));
+        break;
+      }
+    }
+  }
+  // The mods directory is reached through a symlink in the installed layout.
+  const link = path.join(dir, "mods");
+  fs.symlinkSync(path.join(root, "mods"), link);
+  const script_ = path.join(link, "quota-resume", "headless", "quota-resume.mjs");
+  const env = {
+    PATH: bin,
+    HOME: dir,
+    XDG_STATE_HOME: path.join(dir, "state"),
+    HC_TERMINAL_ID: "tparent",
+    HC_SCOPE: "parent",
+  };
+  return { dir, log, script: script_, env, stateFile: path.join(dir, "state", "herdr-glass", "quota-resume", "state.json") };
+}
+
+test("runner process: --dry-run through a symlinked mods dir prints the queue, sends nothing, writes nothing, hides the parent terminal", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const f = runnerProcessFixture(t);
+  const r = spawnSync(process.execPath, [f.script, "--dry-run"], { encoding: "utf8", env: f.env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^queue: t1 codex resets \d{4}-\d\d-\d\dT19:27:00[+-]\d\d:\d\d \(usage limit reached\)$/m);
+  const log = fs.readFileSync(f.log, "utf8");
+  assert.doesNotMatch(log, /^(send|keys) /m);
+  assert.match(log, /env HC_TERMINAL_ID=unset HC_SCOPE=unset/);
+  assert.equal(log.split("\n").filter((l) => /^get /.test(l)).length, 1, "no get for the shell row");
+  assert.equal(fs.existsSync(path.join(f.dir, "state")), false);
+});
+
+test("runner process: --once writes state at 0600; unknown arguments print usage and exit 2", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const f = runnerProcessFixture(t);
+  const once = spawnSync(process.execPath, [f.script, "--once"], { encoding: "utf8", env: f.env });
+  assert.equal(once.status, 0, once.stderr);
+  assert.match(once.stdout, /^queued t1 codex resets /m);
+  assert.equal(fs.statSync(f.stateFile).mode & 0o777, 0o600);
+  assert.doesNotMatch(fs.readFileSync(f.log, "utf8"), /^(send|keys) /m);
+
+  const bad = spawnSync(process.execPath, [f.script, "--bogus"], { encoding: "utf8", env: f.env });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /^usage:/);
+  assert.equal(bad.stdout, "");
+});
+
+test("runner process: SIGTERM stops the loop cleanly with exit 0", async (t) => {
+  const { spawn } = require("node:child_process");
+  const f = runnerProcessFixture(t);
+  const child = spawn(process.execPath, [f.script], { env: f.env, stdio: ["ignore", "pipe", "pipe"] });
+  t.after(() => child.kill("SIGKILL"));
+  let out = "";
+  child.stdout.on("data", (d) => {
+    out += d;
+  });
+  const deadline = Date.now() + 15_000;
+  while (!/^queued t1 /m.test(out) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.match(out, /^queued t1 /m, "first tick ran");
+  const exited = new Promise((resolve) => child.on("exit", (code, signal) => resolve({ code, signal })));
+  child.kill("SIGTERM");
+  assert.deepEqual(await exited, { code: 0, signal: null });
+  assert.equal(fs.statSync(f.stateFile).mode & 0o777, 0o600);
 });

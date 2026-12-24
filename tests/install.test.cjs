@@ -294,6 +294,90 @@ test("agent-resume headless units warn without systemctl and still install files
   assert.doesNotMatch(r.out, /failed\s+systemd\//);
 });
 
+const addQuotaResume = (f) => {
+  write(path.join(f.pack, "mods", "quota-resume", "mod.json"), JSON.stringify({ place: "none", title: "Quota resume" }));
+  write(path.join(f.pack, "mods", "quota-resume", "main.js"), "// quota-resume\n");
+  write(path.join(f.pack, "mods", "quota-resume", "headless", "quota-resume.mjs"), "// fixture runner\n");
+};
+
+test("quota-resume headless unit: written, never enabled or started, restarted only when its code changes", (t) => {
+  if (process.platform !== "linux") return t.skip("systemd user units are Linux only");
+  const f = build(t);
+  addQuotaResume(f);
+  const scLog = path.join(f.tmp, "systemctl.log");
+  // is-enabled answers "not enabled"; everything else succeeds.
+  write(
+    path.join(f.bin, "systemctl"),
+    `#!/bin/sh\necho "$*" >> "${scLog}"\ncase "$*" in *is-enabled*) exit 1 ;; esac\n`,
+    0o755,
+  );
+  const unitDir = path.join(f.tmp, ".config", "systemd", "user");
+  const unit = path.join(unitDir, "herdr-glass-quota-resume.service");
+  const script = path.join(f.app, "mods", "quota-resume", "headless", "quota-resume.mjs");
+  const calls = () => (fs.existsSync(scLog) ? read(scLog).trim().split("\n") : []);
+  const mutating = () => calls().filter((c) => !/is-enabled/.test(c));
+
+  const check = run(f, []);
+  assert.equal(check.status, 1);
+  assert.match(check.out, /install\s+systemd\/user\/herdr-glass-quota-resume\.service/);
+  assert.match(check.out, /warn\s+herdr-glass-quota-resume\.service is off; enable it with: systemctl --user enable --now herdr-glass-quota-resume\.service/);
+  assert.equal(fs.existsSync(unitDir), false);
+  assert.deepEqual(mutating(), []);
+
+  const applied = run(f, ["--apply"]);
+  assert.match(applied.out, /install\s+systemd\/user\/herdr-glass-quota-resume\.service/);
+  assert.match(applied.out, /warn\s+herdr-glass-quota-resume\.service is off; enable it with: systemctl --user enable --now herdr-glass-quota-resume\.service/);
+  assert.equal(fs.statSync(unit).mode & 0o777, 0o644);
+  const text = read(unit);
+  assert.ok(text.includes(`ConditionPathExists=${script}`));
+  assert.match(text, /^Type=simple$/m);
+  assert.ok(text.includes(`ExecStart="${path.join(f.bin, "node")}" "${script}"`), text);
+  assert.match(text, /^Environment="PATH=[^"]*"$/m);
+  assert.ok(text.split("\n").find((l) => l.startsWith("Environment=")).includes(`PATH=${f.bin}:%h/.local/bin:/usr/local/bin:/usr/bin:/bin`));
+  assert.match(text, /^Restart=on-failure$/m);
+  assert.match(text, /^RestartSec=30$/m);
+  assert.match(text, /^NoNewPrivileges=true$/m);
+  assert.match(text, /^WantedBy=default\.target$/m);
+  assert.deepEqual(mutating(), ["--user daemon-reload", "--user try-restart herdr-glass-quota-resume.service"]);
+  assert.doesNotMatch(applied.out, /failed\s+systemd\//);
+  assert.equal(
+    calls().some((c) => /\b(enable|start|reenable|link)\b/.test(c.replace("try-restart", "")) && !/is-enabled/.test(c)),
+    false,
+    "the opt-in service is never enabled or started by the installer",
+  );
+
+  stampHelper(f);
+  const second = run(f, ["--apply"]);
+  assert.equal(second.status, 0, second.out);
+  assert.match(second.out, /ok\s+systemd\/user\/herdr-glass-quota-resume\.service/);
+  assert.deepEqual(mutating(), ["--user daemon-reload", "--user try-restart herdr-glass-quota-resume.service"], "nothing changed, nothing restarted");
+
+  // New runner code in the pack: the unit is unchanged but a running service must pick the code up.
+  write(path.join(f.pack, "mods", "quota-resume", "headless", "quota-resume.mjs"), "// fixture runner v2\n");
+  const third = run(f, ["--apply"]);
+  assert.match(third.out, /update\s+mods\/quota-resume/);
+  assert.deepEqual(mutating(), [
+    "--user daemon-reload",
+    "--user try-restart herdr-glass-quota-resume.service",
+    "--user try-restart herdr-glass-quota-resume.service",
+  ]);
+});
+
+test("quota-resume headless unit: no enable hint when it is already enabled, and no unit without the mod", (t) => {
+  if (process.platform !== "linux") return t.skip("systemd user units are Linux only");
+  const f = build(t);
+  addQuotaResume(f);
+  write(path.join(f.bin, "systemctl"), "#!/bin/sh\nexit 0\n", 0o755);
+  const r = run(f, ["--apply"]);
+  assert.doesNotMatch(r.out, /is off; enable it/);
+
+  const g = build(t);
+  write(path.join(g.bin, "systemctl"), "#!/bin/sh\nexit 0\n", 0o755);
+  const none = run(g, ["--apply"]);
+  assert.doesNotMatch(none.out, /quota-resume/);
+  assert.equal(fs.existsSync(path.join(g.tmp, ".config", "systemd", "user", "herdr-glass-quota-resume.service")), false);
+});
+
 test("local edit survives a pack update and is reported", (t) => {
   const f = build(t);
   run(f, ["--apply"]);

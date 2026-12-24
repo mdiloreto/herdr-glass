@@ -9,10 +9,10 @@ const ANSI_CSI = /\x1B\[[0-?]*[ -/]*[@-~]/g;
 const ANSI_ESC = /\x1B(?:[()][0-9A-Za-z]|[@-Z\\-_])/g;
 const INVISIBLE = /[\u0000-\u0008\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
 const BOX_EDGE = /^[\s─━═│┃┌┐└┘├┤┬┴┼╭╮╰╯╹╻╺╸▀▄]+|[\s─━═│┃┌┐└┘├┤┬┴┼╭╮╰╯╹╻╺╸▀▄]+$/g;
-const DIVIDER_ONLY = /^[\s─━═│┃┌┐└┘├┤┬┴┼╭╮╰╯╹╻╺╸▀▄\-_=~·•*]+$/;
+const DIVIDER_ONLY = /^[\s─━═│┃┌┐└┘├┤┬┴┼╭╮╰╯╹╻╺╸▀▄▔\-_=~·•*]+$/;
 
 const PROMPT_LINE_RE = /^[>❯›»]\s*(.*)$/;
-const HORIZONTAL_DIVIDER_RE = /^[\s─━═╹╻╺╸▀▄\-_=~·•*]+$/;
+const HORIZONTAL_DIVIDER_RE = /^[\s─━═╹╻╺╸▀▄▔\-_=~·•*]+$/;
 const BOX_BOTTOM_RE = /^\s*[╰└][─━═]*[╯┘]\s*$/;
 const BOX_TOP_RE = /^\s*[╭┌][─━═]*[╮┐]\s*$/;
 const BOX_SIDE_RE = /^\s*[│║](.*?)[│║]?\s*$/;
@@ -54,6 +54,8 @@ const FOOTER_CHROME_PATTERNS = [
   /^\s*(?:tip:\s*)?new\s+task\?\s+\/clear\b/i,
   /^\s*(?:claude|sonnet|opus|haiku|gpt-[0-9]|o[134]|codex|opencode)[\w.\-\s]*\s*[|·•\/]\s*(?:(?:ctx\s*[:=]\s*)?\d+%|\$[\d.]+|\d+[kKmM]?\s*tokens?)/i,
   /^\s*\d+%\s+(?:context|left|used)\b/i,
+  // Codex composer footer: "<model words> · <~ or / path>[ · <session title>]".
+  /^[A-Za-z][\w.\-]*(?:\s+[\w.\-]+){0,4}\s+·\s+[~\/]\S*(?:\s+·\s+.*)?$/,
   /^\s*esc\s+to\s+(?:interrupt|cancel|close)/i,
   /^\s*enter\s+to\s+(?:send|submit|confirm)/i,
   /^[✻✽✶✢]\s+\S+(?:\s+\S+){0,2}\s+for\s+\d+[smhd]/i,
@@ -233,6 +235,118 @@ function isRawTrailingFooter(rawLine) {
   return FOOTER_CHROME_PATTERNS.some((re) => re.test(cleaned));
 }
 
+// Interactive limit menus that Esc dismisses without choosing anything. Both are matched
+// strictly (title, numbered options, key hint, last block of the screen) because the caller
+// presses a key on a positive answer.
+const CLAUDE_LIMIT_DIALOG = {
+  kind: "claude-limit-menu",
+  title: /^what do you want to do\?$/i,
+  lead: null,
+  hint: /^enter to confirm\s*·\s*esc to cancel$/i,
+  options: [/^stop and wait for limit to reset\b/i, /^wait here, then continue automatically/i],
+};
+const CODEX_LIMIT_DIALOG = {
+  kind: "codex-model-switch",
+  title: /^approaching rate limits$/i,
+  lead: /^switch to \S.* for lower credit usage\?$/i,
+  hint: /^enter select\s*·\s*esc back$/i,
+  options: [/^keep current model\b/i],
+};
+const DIALOG_OPTION_RE = /^(?:[❯›>]\s*)?(\d{1,2})\.\s+(\S.*)$/;
+const DIALOG_LOOKBACK_LINES = 16;
+
+function locateDialog(spec, rawLines) {
+  let hint = rawLines.length - 1;
+  while (hint >= 0) {
+    const c = cleanLine(rawLines[hint]);
+    if (c && !DIVIDER_ONLY.test(c)) break;
+    hint -= 1;
+  }
+  if (hint < 0 || !spec.hint.test(cleanLine(rawLines[hint]))) return null;
+
+  let titleIdx = -1;
+  for (let i = hint - 1; i >= Math.max(0, hint - DIALOG_LOOKBACK_LINES); i--) {
+    if (spec.title.test(cleanLine(rawLines[i]))) {
+      titleIdx = i;
+      break;
+    }
+  }
+  if (titleIdx === -1) return null;
+
+  const body = [];
+  for (let i = titleIdx + 1; i < hint; i++) {
+    const c = cleanLine(rawLines[i]);
+    if (c) body.push(c);
+  }
+  let k = 0;
+  if (spec.lead) {
+    if (body.length === 0 || !spec.lead.test(body[0])) return null;
+    k = 1;
+  }
+  const options = [];
+  for (; k < body.length; k++) {
+    const m = DIALOG_OPTION_RE.exec(body[k]);
+    if (m) {
+      if (Number(m[1]) !== options.length + 1) return null;
+      options.push(m[2]);
+    } else if (options.length === 0) {
+      return null;
+    }
+    // Non-numbered lines after an option are its wrapped description.
+  }
+  if (options.length < 2) return null;
+  if (!spec.options.some((re) => options.some((o) => re.test(o)))) return null;
+  return { kind: spec.kind, startLine: titleIdx };
+}
+
+function locateLimitDialog(agent, text) {
+  const spec = agent === "claude" ? CLAUDE_LIMIT_DIALOG : agent === "codex" ? CODEX_LIMIT_DIALOG : null;
+  if (!spec) return null;
+  return locateDialog(spec, stripAnsi(text).split(/\r?\n/));
+}
+
+/**
+ * Returns "claude-limit-menu", "codex-model-switch" or null. Positive only when the whole
+ * dialog is the last block of the screen.
+ */
+export function detectLimitDialog({ agent, text }) {
+  return locateLimitDialog(agent, text)?.kind ?? null;
+}
+
+const CODEX_WRAP_MAX_LINES = 6;
+const WRAP_BLOCK_START_RE = /^[■›>❯»•·▪▸▹►⚠!*⎿╭╰┌└-]/;
+
+function isWrapContinuation(line) {
+  if (!line || DIVIDER_ONLY.test(line) || WRAP_BLOCK_START_RE.test(line)) return false;
+  return !FOOTER_CHROME_PATTERNS.some((re) => re.test(line));
+}
+
+// Codex hard-wraps its error banner to the pane width. Rejoin the wrapped lines so the
+// reset time, fingerprint and snippet do not depend on the width.
+function joinWrappedCodexBanners(text) {
+  const lines = stripAnsi(text).split(/\r?\n/);
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const first = cleanLine(lines[i]);
+    if (!first || !CODEX_PATTERNS.some((p) => p.re.test(first))) {
+      out.push(lines[i]);
+      continue;
+    }
+    let acc = first;
+    let j = i + 1;
+    while (j < lines.length && j - i < CODEX_WRAP_MAX_LINES) {
+      if (/[.!]$/.test(acc) && parseResetTimeInfo(acc) !== null) break;
+      const next = cleanLine(lines[j]);
+      if (!isWrapContinuation(next)) break;
+      acc = `${acc} ${next}`;
+      j += 1;
+    }
+    out.push(acc);
+    i = j - 1;
+  }
+  return out.join("\n");
+}
+
 function hasDraftInLines(lines) {
   const nonEmpty = lines.map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (nonEmpty.length === 0) return false;
@@ -248,6 +362,8 @@ function hasDraftInLines(lines) {
 export function hasUnsentDraft(screenText) {
   const stripped = stripAnsi(screenText);
   if (!stripped) return false;
+  // An open limit menu replaces the composer, so there is nothing typed to lose.
+  if (locateLimitDialog("claude", stripped) || locateLimitDialog("codex", stripped)) return false;
   const rawLines = stripped.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (rawLines.length === 0) return false;
 
@@ -514,7 +630,7 @@ function resolveCalendarTime({ year, month, day, hour, minute, second = 0, tzRaw
 
 /**
  * Parses a reset time or relative retry duration from rate-limit banner text.
- * Returns `{ resetsAtMs, isAbsoluteTimeOfDay }` or null if none found.
+ * Returns `{ resetsAtMs, isAbsoluteTimeOfDay, isRelativeDuration }` or null if none found.
  */
 function parseResetTimeInfo(text, nowMs = Date.now()) {
   const s = stripAnsi(text);
@@ -524,19 +640,21 @@ function parseResetTimeInfo(text, nowMs = Date.now()) {
   const isoMatch = /\b(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))\b/i.exec(s);
   if (isoMatch) {
     const ms = Date.parse(isoMatch[1]);
-    if (Number.isFinite(ms)) return { resetsAtMs: ms, isAbsoluteTimeOfDay: false };
+    if (Number.isFinite(ms)) return { resetsAtMs: ms, isAbsoluteTimeOfDay: false, isRelativeDuration: false };
   }
 
   // 2. Relative durations: "in 4m 30s", "in 2h 15m", "in 45 seconds", "after 30s", "retry-after: 120"
   const relContext = /\b(?:in|after|retry[- ]?after\s*[:=]?\s*)\s*((?:\d+\s*(?:days?|d|hours?|hrs?|hr|h|minutes?|mins?|min|m|seconds?|secs?|sec|s)(?:\s*(?:,|and)?\s*)?)+)\b/i.exec(s);
   if (relContext) {
     const totalMs = parseDurationMs(relContext[1]);
-    if (totalMs > 0) return { resetsAtMs: nowMs + totalMs, isAbsoluteTimeOfDay: false };
+    if (totalMs > 0) return { resetsAtMs: nowMs + totalMs, isAbsoluteTimeOfDay: false, isRelativeDuration: true };
   }
   const bareRetryAfter = /\bretry[- ]?after\s*[:=]\s*(\d+)\b/i.exec(s);
   if (bareRetryAfter) {
     const secs = Number(bareRetryAfter[1]);
-    if (Number.isFinite(secs) && secs > 0) return { resetsAtMs: nowMs + secs * 1000, isAbsoluteTimeOfDay: false };
+    if (Number.isFinite(secs) && secs > 0) {
+      return { resetsAtMs: nowMs + secs * 1000, isAbsoluteTimeOfDay: false, isRelativeDuration: true };
+    }
   }
 
   // 3. Explicit date + time: "Oct 15, 3pm (UTC)", "Nov 26, 2026 7:00 PM", "Nov 26 at 19:00 GMT-0330"
@@ -564,6 +682,7 @@ function parseResetTimeInfo(text, nowMs = Date.now()) {
           hasExplicitDate: true,
         }),
         isAbsoluteTimeOfDay: false,
+        isRelativeDuration: false,
       };
     }
   }
@@ -592,6 +711,7 @@ function parseResetTimeInfo(text, nowMs = Date.now()) {
             hasExplicitDate: false,
           }),
           isAbsoluteTimeOfDay: true,
+          isRelativeDuration: false,
         };
       }
     }
@@ -709,7 +829,13 @@ export function detectScreenRateLimit({ agent, address = "", text, reportMsg = n
   if (!AGENT_PATTERNS[agent]) return null;
 
   const scope = typeof address === "string" ? address : "";
-  const region = extractBottomRegion(text, BOTTOM_REGION_LINES);
+  let screenText = text;
+  const dialog = locateLimitDialog(agent, screenText);
+  if (dialog) {
+    screenText = stripAnsi(screenText).split(/\r?\n/).slice(0, dialog.startLine).join("\n");
+  }
+  if (agent === "codex") screenText = joinWrappedCodexBanners(screenText);
+  const region = extractBottomRegion(screenText, BOTTOM_REGION_LINES);
   // Search from bottom upwards so the most recent banner wins.
   for (let i = region.length - 1; i >= 0; i--) {
     const line = region[i];
@@ -736,12 +862,14 @@ export function detectScreenRateLimit({ agent, address = "", text, reportMsg = n
     const resetInfo = parseResetTimeInfo(snippet, nowMs);
     const resetsAtMs = resetInfo ? resetInfo.resetsAtMs : null;
     const isAbsoluteTimeOfDay = Boolean(resetInfo?.isAbsoluteTimeOfDay);
+    const isRelativeDuration = Boolean(resetInfo?.isRelativeDuration);
     const normalized = normalizeBannerLine(line);
     const normalizedSnippet = normalizeBannerLine(snippet);
     return {
       reason: match.reason,
       resetsAtMs,
       isAbsoluteTimeOfDay,
+      isRelativeDuration,
       matchedLine: line,
       normalizedSnippet,
       // Terminal-scoped and timestamp-independent so stale banners never mint new fingerprints.
@@ -757,11 +885,13 @@ export function detectScreenRateLimit({ agent, address = "", text, reportMsg = n
       const resetInfo = parseResetTimeInfo(cleanMsg, nowMs);
       const resetsAtMs = resetInfo ? resetInfo.resetsAtMs : null;
       const isAbsoluteTimeOfDay = Boolean(resetInfo?.isAbsoluteTimeOfDay);
+      const isRelativeDuration = Boolean(resetInfo?.isRelativeDuration);
       const normalized = normalizeBannerLine(cleanMsg);
       return {
         reason: match.reason,
         resetsAtMs,
         isAbsoluteTimeOfDay,
+        isRelativeDuration,
         matchedLine: cleanMsg,
         normalizedSnippet: normalized,
         fingerprint: `report:${scope}:${agent}:${match.key}:${stableHash(normalized)}`,

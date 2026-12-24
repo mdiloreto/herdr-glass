@@ -30,6 +30,10 @@ const LANE_OF = /^[A-Za-z0-9][A-Za-z0-9_:.-]*$/;
 const laneEnv = ({ lane_mode: mode = "", lane_of: of = "" }) =>
   LANE_MODE.test(mode) && LANE_OF.test(of) ? `LANE_MODE=${mode} LANE_COORDINATOR=${of} ` : "";
 
+// A Claude started by a wrapper script has that script's shell in the
+// foreground until it reports itself, but not the terminal's own shell.
+const bareShell = (t) => t.program?.shell && (!t.foreground?.pid || t.foreground.pid === t.pid);
+
 const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 // Claude rebuilds the system prompt from its launch options at each compaction,
@@ -85,7 +89,7 @@ export default class AgentResume extends View {
       const cur = terminals().find((c) => c.address === t.address);
       const lost =
         cur?.state === "live" &&
-        cur.program?.shell &&
+        bareShell(cur) &&
         cur.pid === t.pid &&
         cur.labels?.["claude.session"] === session &&
         !terminals().some(
@@ -129,7 +133,7 @@ export default class AgentResume extends View {
         continue;
       }
       if (!session) continue;
-      if (!t.pid || !t.foreground || !t.program?.shell) {
+      if (!t.pid || !t.foreground || !bareShell(t)) {
         if (t.program?.agent && t.pid) next[t.address] = { session, pid: t.pid };
         else if (before) next[t.address] = before;
         continue;

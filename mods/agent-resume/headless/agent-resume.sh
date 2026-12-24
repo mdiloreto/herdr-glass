@@ -32,7 +32,7 @@ local_addresses() { hc ls --json | jq -r '.terminals[].address | select(contains
 
 snapshot() {
   local addr
-  while IFS= read -r addr; do hc get "$addr" --json; done < <(local_addresses) | jq -s '.'
+  while IFS= read -r addr; do hc get "$addr" --json || true; done < <(local_addresses) | jq -s '.'
 }
 
 hc server status >/dev/null 2>&1 || hc server start >/dev/null
@@ -49,10 +49,12 @@ done
 # read merges empty tab-separated fields, so no lane or goal is "-" and only the last field may be empty.
 # Another session opened later in a lane's terminal keeps the lane's labels but not the session name
 # herdr-spawn gave the lane, and gets no goal.
-# A terminal needs resuming when its foreground is a shell; any other foreground carrying the
-# label, or the id in its argv, means the session is already alive somewhere.
-plan=$(jq -r '
-  def shell: (.foreground.name // "") | IN("zsh", "bash", "sh", "dash", "fish", "nu", "ksh", "tcsh");
+# A terminal needs resuming when its foreground is its own shell; any other foreground carrying the
+# label, or the id in its argv, means the session is already alive somewhere. The pids tell the
+# terminal's shell from the shell of a wrapper script that runs Claude.
+plan() { jq -r '
+  def shell: .foreground.pid == .pid
+    and ((.foreground.name // "") | IN("zsh", "bash", "sh", "dash", "fish", "nu", "ksh", "tcsh"));
   def session: .labels["claude.session"] // "";
   def lane: .labels | if (.lane_mode // "" | IN("unit", "driver", "orchestrator"))
       and (.lane_of // "" | test("\\A[A-Za-z0-9][A-Za-z0-9_:.-]*\\z"))
@@ -72,7 +74,8 @@ plan=$(jq -r '
         and (.name // "") != "" and .labels["claude.title"] == "lane-" + (.name | ltrimstr("lane-"))
       then .labels.goal_id else "-" end),
      (.labels["claude.dir"] // "" | if test("[[:cntrl:]]") then "" else . end)]
-  | @tsv' <<<"$terminals")
+  | @tsv'; }
+rows=$(plan <<<"$terminals")
 
 quote() { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 
@@ -103,9 +106,20 @@ while IFS=$'\t' read -r addr verdict session lane goal dir; do
   fi
   ((first)) || sleep "$gap_s"
   first=0
+  # The app's mod resumes the same sessions meanwhile, and a second line would reach Claude as a message.
+  # A failed read says nothing about the session, so look again before giving it up.
+  for _ in 1 2 3; do
+    now=$'\n'$(snapshot | plan) || now=
+    [[ $now == *$'\n'"$addr"$'\t'* ]] && break
+    sleep 1
+  done
+  if [[ $now != *$'\n'"$addr"$'\tresume\t'"$session"$'\t'* ]]; then
+    log "skip $addr: no longer a bare shell with session $session"
+    continue
+  fi
   if hc send "$addr" "$line" >/dev/null; then
     log "resumed $addr: $line"
   else
     log "failed to resume $addr"
   fi
-done <<<"$plan"
+done <<<"$rows"

@@ -11,6 +11,7 @@ import {
   MAX_HANDLED_BANNERS,
   MAX_HANDLED_FINGERPRINTS,
   MAX_PROMOTED_EPISODES,
+  MAX_STALE_SEND_AGE_MS,
   MAX_TERMINAL_COOLDOWNS,
   STATE_KEY,
   SUPPORTED_AGENTS,
@@ -23,6 +24,7 @@ import {
   parseCommand,
 } from "./protocol.mjs";
 import {
+  detectLimitDialog,
   detectScreenRateLimit,
   extractScreenText,
   hasUnsentDraft,
@@ -50,6 +52,8 @@ export const MAX_EPISODE_ATTEMPTS = 1;
 export const MAX_GET_FAILURES = 12;
 export const MAX_IO_FAILURES = 12;
 export const RETRY_BACKOFF_MS = 30_000;
+export const MAX_ESC_PRESSES = 3;
+export const ESC_SETTLE_MS = 1_500;
 export const MAX_GLOBAL_IN_FLIGHT = 32;
 const HUNG_OP_EVICT_MULTIPLIER = 2;
 const HUNG_OP_EVICT_SKIPPED_TICKS = 3;
@@ -427,11 +431,14 @@ export function isCandidateTerminal(terminal) {
   if (machineOf(terminal.address) !== null) return false;
   if (!terminal.program?.agent || terminal.program?.shell) return false;
   const status = terminalStatusWord(terminal);
-  if (!IDLE_STATES.has(status)) return false;
   if (terminal.foreground !== undefined && identifyForegroundAgent(terminal.foreground) === null) {
     return false;
   }
-  return identifyAgent(terminal) !== null;
+  const agent = identifyAgent(terminal);
+  if (agent === null) return false;
+  // A Claude limit menu reports `blocked`; only its transcript can queue it.
+  if (status === "blocked") return agent === "claude";
+  return IDLE_STATES.has(status);
 }
 
 export function inspectionSignature(terminal) {
@@ -1012,14 +1019,22 @@ export function createEngine(env) {
     mergeExternalBookkeeping(ext, atMs);
   }
 
-  function publish(force = false) {
+  // `undoAttemptKey`: an attempt this instance just published and is taking back, so the merge below
+  // must not read the stale count back from the shared copy.
+  function publish(force = false, undoAttemptKey = null) {
     if (closed) return false;
     const atMs = now();
     // Always merge external bookkeeping (claims, attempts, cooldowns, cancels) before writing
     // so a stale writer (e.g. clear-history on another instance) never erases another instance's active claim.
     const raw = env.shared(STATE_KEY);
     if (raw && typeof raw === "object") {
-      mergeExternalBookkeeping(normalizeState(raw, atMs), atMs);
+      const ext = normalizeState(raw, atMs);
+      if (undoAttemptKey) {
+        const mine = state.episodeAttempts[undoAttemptKey];
+        if (mine) ext.episodeAttempts[undoAttemptKey] = mine;
+        else delete ext.episodeAttempts[undoAttemptKey];
+      }
+      mergeExternalBookkeeping(ext, atMs);
     }
     pruneTransientMaps(atMs);
     const key = stateComparableKey(state);
@@ -1283,7 +1298,9 @@ export function createEngine(env) {
     }
 
     const freshStatus = terminalStatusWord(fresh);
-    if (!IDLE_STATES.has(freshStatus)) {
+    // A blocked Claude may be showing its limit menu; fireEntry presses nothing unless the screen proves it.
+    const statusOk = IDLE_STATES.has(freshStatus) || (freshStatus === "blocked" && entry.agent === "claude");
+    if (!statusOk) {
       recordOutcome(entry, "skipped-busy", `Terminal is ${freshStatus ?? "busy"}`, atMs);
       return { ok: false, outcome: "skipped-busy" };
     }
@@ -1410,6 +1427,11 @@ export function createEngine(env) {
       }
     }
 
+    // A blocked terminal is queued from its transcript only, never from what the screen shows.
+    if (terminalStatusWord(terminal) === "blocked") {
+      return { ok: transcriptOk, detected: null };
+    }
+
     // Screen banner detection (Claude fallback when transcript unavailable, Codex, OpenCode).
     const sRes = await readTerminalScreen(terminal.address, afterFn);
     if (closed || !sRes.ok) {
@@ -1462,6 +1484,7 @@ export function createEngine(env) {
         matchedLine: detected.matchedLine,
         matchedSnippet: detected.normalizedSnippet ?? null,
         isAbsoluteTimeOfDay: Boolean(detected.isAbsoluteTimeOfDay),
+        isRelativeDuration: Boolean(detected.isRelativeDuration),
       },
     };
   }
@@ -1655,10 +1678,22 @@ export function createEngine(env) {
       if (!state.enabled || !state.settings.agents[agent]) continue;
       if (queuedAddrs.has(t.address) || state.queue.some((q) => q.address === t.address)) continue;
 
-      // Reject stale errors whose reset time has already passed (avoid infinite retry loops).
-      if (!Number.isFinite(detected.resetsAtMs) || detected.resetsAtMs <= nowMs) {
+      // A reset that passed while nobody was watching still resumes, as long as it is recent and
+      // its date is real. Time-of-day and relative banners roll forward, so they are never "past".
+      let resumeAtMs = detected.resetsAtMs + state.settings.delaySec * 1000;
+      if (!Number.isFinite(detected.resetsAtMs)) {
         log(`ignoring past resetsAt for ${t.address} (${detected.resetsAtMs})`);
         continue;
+      }
+      if (detected.resetsAtMs <= nowMs) {
+        const trusted =
+          detected.resetSource === "transcript" ||
+          (detected.resetSource === "screen" && !detected.isAbsoluteTimeOfDay && !detected.isRelativeDuration);
+        if (!trusted || nowMs - detected.resetsAtMs >= MAX_STALE_SEND_AGE_MS) {
+          log(`ignoring past resetsAt for ${t.address} (${detected.resetsAtMs})`);
+          continue;
+        }
+        resumeAtMs = nowMs + state.settings.delaySec * 1000;
       }
 
       // Require an authoritative detection-time turn so turn checks can never be silently disabled.
@@ -1712,7 +1747,7 @@ export function createEngine(env) {
         where,
         detectedAtMs: nowMs,
         resetsAtMs: detected.resetsAtMs,
-        resumeAtMs: detected.resetsAtMs + state.settings.delaySec * 1000,
+        resumeAtMs,
         resetSource: detected.resetSource,
         reason: detected.reason,
         errorTurn: turn,
@@ -1830,7 +1865,96 @@ export function createEngine(env) {
     return true;
   }
 
-  async function fireEntry(entry, afterFn = defaultAfter, { manual = false } = {}) {
+  function waitMs(ms, sleepFn, afterFn) {
+    if (typeof sleepFn === "function") return Promise.resolve(sleepFn(ms));
+    if (typeof env.sleep === "function") return Promise.resolve(env.sleep(ms));
+    return new Promise((resolve) => {
+      const wake = () => {
+        activeWaitRejectors.delete(wake);
+        resolve();
+      };
+      activeWaitRejectors.add(wake);
+      if (!scheduleAfter(ms, wake, afterFn)) wake();
+    });
+  }
+
+  // Puts a claimed entry back in the queue untouched so a later tick tries again.
+  function deferClaimed(entry, claimKey) {
+    entry.status = "waiting";
+    entry.resumeAtMs = now() + RETRY_BACKOFF_MS;
+    entry.lastCheckMs = now();
+    releaseOwnClaim(claimKey);
+    publish(true);
+    return { sent: false, outcome: "deferred" };
+  }
+
+  // Dismisses a recognised limit menu with Esc only: Enter or a number would pick the highlighted
+  // option, which can switch the model or stop the wait. Esc is not an episode attempt.
+  async function dismissLimitDialog(entry, claimKey, expectedStatus, afterFn, sleepFn) {
+    const defer = () => ({ ok: false, res: deferClaimed(entry, claimKey) });
+    const cancelled = () => ({ ok: false, res: { sent: false, outcome: "cancelled" } });
+
+    if ((entry.escPresses ?? 0) >= MAX_ESC_PRESSES) {
+      const atMs = now();
+      const detail = `Limit menu still open after ${MAX_ESC_PRESSES} Esc presses`;
+      releaseOwnClaim(claimKey);
+      recordOutcome(entry, "failed", detail, atMs);
+      notify({
+        title: `Couldn't resume ${AGENT_LABELS[entry.agent] ?? entry.agent}`,
+        body: `${entry.title || entry.address}: ${detail}`,
+        level: "error",
+      });
+      publish(true);
+      return { ok: false, res: { sent: false, outcome: "failed" } };
+    }
+
+    const unchanged = (t) =>
+      Boolean(t) &&
+      t.state === "live" &&
+      typeof t.turn === "number" &&
+      t.turn === entry.errorTurn &&
+      (entry.agent !== "claude" || !entry.sessionId || t.labels?.["claude.session"] === entry.sessionId) &&
+      identifyForegroundAgent(t.foreground) === entry.agent;
+
+    const before = await fetchFreshTerminal(entry.address, afterFn);
+    if (closed) return cancelled();
+    if (!before.ok || !unchanged(before.terminal) || terminalStatusWord(before.terminal) !== expectedStatus) {
+      return defer();
+    }
+    // The menu may have given way to another dialog since the first read; Esc there would answer it.
+    const shown = await readTerminalScreen(entry.address, afterFn);
+    if (closed) return cancelled();
+    if (!shown.ok || !detectLimitDialog({ agent: entry.agent, text: shown.text })) return defer();
+
+    entry.escPresses = (entry.escPresses ?? 0) + 1;
+    try {
+      await runHc(["keys", entry.address, "esc"], {
+        opKey: `${entry.address}:keys`,
+        timeoutMs: hcTimeoutMs,
+        after: afterFn,
+        address: entry.address,
+      });
+    } catch {
+      // The re-read below decides whether anything changed.
+    }
+    if (closed) return cancelled();
+    await waitMs(ESC_SETTLE_MS, sleepFn, afterFn);
+    if (closed) return cancelled();
+
+    const after = await fetchFreshTerminal(entry.address, afterFn);
+    if (closed) return cancelled();
+    if (!after.ok || !unchanged(after.terminal) || !IDLE_STATES.has(terminalStatusWord(after.terminal))) {
+      return defer();
+    }
+    const screen = await readTerminalScreen(entry.address, afterFn);
+    if (closed) return cancelled();
+    if (!screen.ok || detectLimitDialog({ agent: entry.agent, text: screen.text }) || hasUnsentDraft(screen.text)) {
+      return defer();
+    }
+    return { ok: true, status: terminalStatusWord(after.terminal) };
+  }
+
+  async function fireEntry(entry, afterFn = defaultAfter, { manual = false, sleep: sleepFn = null } = {}) {
     if (closed) return { sent: false, outcome: "cancelled" };
     drainPendingSyncCommand();
     syncFromShared(now());
@@ -2009,9 +2133,19 @@ export function createEngine(env) {
     }
     entry.screenFailures = 0;
 
+    const dialogKind = detectLimitDialog({ agent: entry.agent, text: sRes.text });
+    if (finalValid.status === "blocked" && !dialogKind) {
+      // Blocked on something other than the limit menu (a permission prompt, a question): leave it alone.
+      entry.resumeAtMs = now() + RETRY_BACKOFF_MS;
+      entry.lastCheckMs = now();
+      return { sent: false, outcome: "deferred" };
+    }
+
     if (hasUnsentDraft(sRes.text)) {
-      recordOutcome(entry, "skipped-replied", "Unsent draft detected in terminal input", now());
-      return { sent: false, outcome: "skipped-replied" };
+      // The user may still send or clear it; the turn check and expiry end the wait.
+      entry.resumeAtMs = now() + RETRY_BACKOFF_MS;
+      entry.lastCheckMs = now();
+      return { sent: false, outcome: "deferred" };
     }
 
     if (!isTranscriptVerified) {
@@ -2101,13 +2235,20 @@ export function createEngine(env) {
       return { sent: false, outcome: "cancelled" };
     }
 
+    let sendStatus = finalValid.status;
+    if (dialogKind) {
+      const dismissed = await dismissLimitDialog(entry, claimKey, finalValid.status, afterFn, sleepFn);
+      if (!dismissed.ok) return dismissed.res;
+      sendStatus = dismissed.status;
+    }
+
     // `hc send --if` in herdr-core currently accepts only `idle|working`.
     // Adding `hc send --if done` in herdr-core would close the window where a `done`/`error`
     // terminal transitions to `working` while herdr-core holds delivery.
     // Until then, `done`/`error` sends rely on pre-send `hc get` + screen draft checks without `--force`
     // (so herdr-core still refuses `blocked` terminals).
     const sendArgs =
-      finalValid.status === "idle"
+      sendStatus === "idle"
         ? ["send", "--if", "idle", entry.address, DEFAULT_PROMPT]
         : ["send", entry.address, DEFAULT_PROMPT];
 
@@ -2117,6 +2258,8 @@ export function createEngine(env) {
       // Record attempt only once `hc send` actually starts running so pre-send crashes recover after claim TTL.
       entry.attempts += 1;
       recordEpisodeAttempt(episodeKey);
+      // Saved before the send: a kill during `hc send` must not leave a state that would send again.
+      publish(true);
       sendRes = await runHc(sendArgs, {
         opKey: `${entry.address}:send`,
         timeoutMs: hcSendTimeoutMs,
@@ -2163,6 +2306,15 @@ export function createEngine(env) {
     }
 
     const errDetail = (sendRes?.stderr || sendRes?.stdout || "hc send failed").trim();
+    if (/"kind"\s*:\s*"blocked"/.test(`${sendRes?.stderr ?? ""} ${sendRes?.stdout ?? ""}`)) {
+      // Refused because the terminal is blocked: nothing was typed, so this is not an attempt.
+      entry.attempts = Math.max(0, entry.attempts - 1);
+      const left = (state.episodeAttempts[episodeKey] ?? 1) - 1;
+      if (left > 0) state.episodeAttempts[episodeKey] = left;
+      else delete state.episodeAttempts[episodeKey];
+      publish(true, episodeKey);
+      return deferClaimed(entry, claimKey);
+    }
     if (/status_mismatch/i.test(errDetail)) {
       recordOutcome(entry, "skipped-busy", errDetail, doneAtMs);
       publish(true);
@@ -2179,7 +2331,7 @@ export function createEngine(env) {
     return { sent: false, outcome: "failed" };
   }
 
-  async function fireReadyEntries(nowMs, sleepFn, afterFn = defaultAfter) {
+  async function fireReadyEntries(nowMs, sleepFn, afterFn = defaultAfter, fireSleep = null) {
     if (closed) return;
     drainPendingSyncCommand();
     syncFromShared(nowMs);
@@ -2217,7 +2369,7 @@ export function createEngine(env) {
           }
         }
       }
-      const res = await fireEntry(entry, afterFn);
+      const res = await fireEntry(entry, afterFn, { sleep: fireSleep });
       if (closed) return;
       if (res.sent) {
         sentInBatch += 1;
@@ -2226,7 +2378,7 @@ export function createEngine(env) {
     }
   }
 
-  async function processCommand(rawCmd, { after: cmdAfter } = {}) {
+  async function processCommand(rawCmd, { after: cmdAfter, sleep: cmdSleep } = {}) {
     if (closed) return false;
     const afterFn = typeof cmdAfter === "function" ? cmdAfter : defaultAfter;
     const cmd = parseCommand(rawCmd);
@@ -2253,7 +2405,7 @@ export function createEngine(env) {
       }
       publish(true);
       if (entry && entry.status !== "resuming") {
-        await fireEntry(entry, afterFn, { manual: true });
+        await fireEntry(entry, afterFn, { manual: true, sleep: cmdSleep });
         if (closed) return false;
         publish(true);
       }
@@ -2275,7 +2427,7 @@ export function createEngine(env) {
     // 1. Handle any pending UI command first.
     const pendingCmd = env.shared(COMMAND_KEY);
     if (pendingCmd) {
-      await processCommand(pendingCmd, { after: afterFn });
+      await processCommand(pendingCmd, { after: afterFn, sleep: tickSleep });
       if (closed) return cloneState(state);
     }
 
@@ -2298,7 +2450,7 @@ export function createEngine(env) {
     reconcileQueueWithUsageLimits(nowMs);
 
     // 6. Fire ready entries with strict guardrails and 2000ms staggering.
-    await fireReadyEntries(now(), sleepFn, afterFn);
+    await fireReadyEntries(now(), sleepFn, afterFn, tickSleep ?? null);
     if (closed) return cloneState(state);
 
     // 7. Publish updated shared state if changed.
